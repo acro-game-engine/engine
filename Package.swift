@@ -131,6 +131,8 @@ let textureCodecWasmFlags: [CXXSetting] = wasmBuild
 //   `.whitespaces`), loaded as EngineCore's dependency, out of files that import WASIFoundation.
 let wasiFoundationTargets: [Target] = wasmBuild ? [.target(name: "WASIFoundation")] : []
 let wasiFoundationDependency: [Target.Dependency] = wasmBuild ? ["WASIFoundation"] : []
+// A product too, for games' and samples' WebAssembly builds, whose modules import it the same way.
+let wasiFoundationProducts: [Product] = wasmBuild ? [.library(name: "WASIFoundation", targets: ["WASIFoundation"])] : []
 // They're also compiled with WebAssembly SIMD (`-msimd128`, which Swift's code generation takes
 // from the Clang options): `SIMD3<Float>` / `SIMD4<Float>` math (Vec3, Quat, Mat4: physics,
 // animation, culling) becomes f32x4 instructions instead of one lane at a time. Every browser
@@ -308,7 +310,7 @@ let package = Package(
         .library(name: "Engine", type: engineProductType, targets: engineDLLs ? ["Engine"] : engineModules),
         .library(name: "EngineMCP", targets: ["EngineMCP"]),
         .executable(name: "GameRunner", targets: ["GameRunner"]),
-    ] + databaseProducts + botProducts,
+    ] + databaseProducts + botProducts + wasiFoundationProducts,
     dependencies: webPackages + cryptoPackages + databasePackages,
     // `as [Target]`: without it Swift 6.0's type checker gives up on this expression.
     targets: vulkanTargets + databaseTargets + botTargets + wasmSpikeTargets + wasmCheckTargets + netZoneTargets + wasiFoundationTargets + quicTargets + ([

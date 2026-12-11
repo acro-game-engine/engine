@@ -228,7 +228,7 @@ public final class Input {
     }
 
     /// Updates the composition. `selection` is a UTF-16 range inside `text`; empty text cancels it.
-    package func setComposition(_ text: String, selectedUTF16 selection: Range<Int>) {
+    public func setComposition(_ text: String, selectedUTF16 selection: Range<Int>) {
         guard isTextInputActive else { return }
         let text = TextOffsets.sanitized(text)
         composition = text.isEmpty ? nil

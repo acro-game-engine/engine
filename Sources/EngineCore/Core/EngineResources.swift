@@ -8,7 +8,7 @@ extension Bundle {
     /// The engine's resource bundle: shaders under `Shaders/`, fonts under `Fonts/`. The engine
     /// is several modules, but its resources live in this one, so code in any of them loads
     /// them through this rather than its own `Bundle.module`.
-    package static var engineResources: Bundle {
+    public static var engineResources: Bundle {
         #if os(WASI)
         // SwiftPM's `Bundle.module` locates resources from `Bundle.main`, which traps under WASI.
         // Spike: the resource folder is mounted at `ENGINE_RESOURCES` (default /engine).
@@ -32,7 +32,7 @@ extension Bundle {
     /// lookup. Under WASI, Foundation's version drops the extension's last character
     /// (swift-corelibs-foundation, Swift 6.4.2: "Inter-Regular.ttf" comes back as
     /// "Inter-Regular.tt"), so there the path is built directly.
-    package func engineResourceURL(_ name: String, withExtension ext: String?, subdirectory: String?) -> URL? {
+    public func engineResourceURL(_ name: String, withExtension ext: String?, subdirectory: String?) -> URL? {
         #if os(WASI)
         var url = bundleURL
         if let subdirectory { url.appendPathComponent(subdirectory, isDirectory: true) }
