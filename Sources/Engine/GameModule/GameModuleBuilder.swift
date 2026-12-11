@@ -10,6 +10,9 @@ import EngineRendering
 import EngineScene
 import EngineText
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 /// Builds a game's SwiftPM target and links it into a game module (see GameModule.swift for
 /// why the link is ours and not SwiftPM's).
@@ -166,8 +169,9 @@ public struct GameModuleBuilder: Sendable {
     }
 
     /// The engine's modules (Package.swift's `engineModules`): `Engine` re-exports the rest.
-    static let engineModules = ["EngineCore", "EngineScene", "EngineGraphics", "EngineBackends", "EngineText", "EnginePhysics",
-                                "EngineAudio", "EngineAssets", "EngineMeshBuild", "EngineNet", "EngineUI", "EngineRendering", "Engine"]
+    static let engineModules = ["EngineCore", "EngineScene", "EngineGameplay", "EngineGraphics", "EngineBackends", "EngineText", "EnginePhysics",
+                                "EngineAudio", "EngineAssets", "EngineMeshBuild", "EngineNet", "EngineUI", "EngineRendering",
+                                "EngineViewport", "EngineKit", "EngineGameUI", "Engine"]
 
     /// The modules that are DLLs of their own on Windows (all but Engine, which the host links in).
     static var engineDLLModules: [String] { Array(engineModules.dropLast()) }

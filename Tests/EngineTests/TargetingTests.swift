@@ -1,6 +1,9 @@
 import Foundation
 import Testing
 @testable import Engine
+@testable import EngineViewport
+@testable import EngineKit
+@testable import EngineGameUI
 @testable import EngineCore
 @testable import EngineScene
 @testable import EngineAssets

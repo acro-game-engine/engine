@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Item tables: the item definitions of inventories (EngineScene/Gameplay/Items) as a data table,
 // edited in the Data Table tab and with the `table.*` tools like any other. A table is an item

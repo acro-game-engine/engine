@@ -8,6 +8,9 @@ import JavaScriptKit
 import EngineAssets
 import EngineCore
 import EngineGraphics
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // The exported game's runtime in a browser (Web/loader.js starts it). A browser can't block in
 // a loop, so `main` starts the game and returns: `WebFrameDriver` then runs one engine frame

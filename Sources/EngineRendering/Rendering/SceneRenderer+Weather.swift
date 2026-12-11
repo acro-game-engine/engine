@@ -7,6 +7,7 @@ import EngineAssets
 import EngineCore
 import EngineGraphics
 import EngineScene
+import EngineGameplay
 
 /// `SceneRenderer`'s weather (ACRO_NEEDS item 25; the model is EngineScene's `world.weather`).
 ///

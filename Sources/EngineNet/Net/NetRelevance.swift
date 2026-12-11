@@ -22,6 +22,7 @@ import EngineCore
 import EngineGraphics
 import EnginePhysics
 import EngineScene
+import EngineGameplay
 
 /// One distance band: entities within `distance` of the viewpoint are updated at most `rate`
 /// times per second (and get priority by distance under a budget).

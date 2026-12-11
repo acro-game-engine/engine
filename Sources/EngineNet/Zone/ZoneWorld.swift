@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Multi-zone worlds (ACRO_NEEDS 16, docs/Server.md "Multi-zone worlds"): one world split over
 // several zone server processes, each owning a region of the map.

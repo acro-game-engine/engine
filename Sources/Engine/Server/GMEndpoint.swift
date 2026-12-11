@@ -7,6 +7,9 @@ import FoundationNetworking
 import EngineCore
 import EngineMCP
 import EngineNet
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Live operations (ACRO_NEEDS 35, docs/LiveOps.md "The GM endpoint"): the GM tools as a remote MCP
 // server (Streamable HTTP, `/mcp`) on a dedicated server or the world service.

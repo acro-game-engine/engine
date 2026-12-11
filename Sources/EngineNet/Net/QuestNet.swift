@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Networked quests (ACRO_NEEDS 12). The server owns every quest record:
 //

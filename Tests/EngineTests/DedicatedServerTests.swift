@@ -7,6 +7,9 @@ import Testing
 @testable import EngineGraphics
 @testable import EngineNet
 @testable import EngineScene
+@testable import EngineViewport
+@testable import EngineKit
+@testable import EngineGameUI
 
 // The dedicated server (docs/Server.md): the fixed tick, typed messages a game module
 // registers, avatars, the health endpoint, the graceful shutdown, structured logs, the server

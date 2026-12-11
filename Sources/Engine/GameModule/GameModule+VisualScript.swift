@@ -10,6 +10,9 @@ import EnginePhysics
 import EngineRendering
 import EngineScene
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Visual scripts and game code together: game modules add nodes, Swift sends events to graphs
 // and listens for theirs, and hosts install the VM with the game's input, log and scene switching.

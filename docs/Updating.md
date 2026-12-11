@@ -1,6 +1,6 @@
 # Updating the editor
 
-An editor installed from a [release](https://github.com/thenatespack/Acro/releases) can update itself
+An editor installed from a [release](https://github.com/acro-game-engine/editor/releases) can update itself
 to the latest published release. The code is in `Sources/EditorCore/EngineUpdater.swift` (the mechanics)
 and `Sources/EditorCore/EditorUpdater.swift` (commands, the session's job and `Editor --update`).
 
@@ -50,7 +50,7 @@ the next release by hand once.
 
 ## How it works
 
-1. **Check.** `GET https://api.github.com/repos/thenatespack/Acro/releases/latest` returns the latest
+1. **Check.** `GET https://api.github.com/repos/acro-game-engine/editor/releases/latest` returns the latest
    published release (GitHub never returns drafts or prereleases there). `ACRO_UPDATE_REPO=<owner>/<name>`
    points the check at a fork, and `ACRO_UPDATE_API=<url>` at another API root (a test server). It is
    newer when its tag's MAJOR.MINOR.PATCH is greater than `EngineVersion.current`.
@@ -75,6 +75,16 @@ the next release by hand once.
 
 ## Releasing
 
-Nothing to do beyond the usual `Scripts/release-local.sh`. The archives carry the marker, and the
-Release workflow publishes `SHA256SUMS.txt`. An update is offered only once the release is published
-(not while it's a draft), so editors never see a release whose Windows files are still building.
+The editor's downloads come from the editor repository's Release workflow
+([.github/workflows/release.yml](https://github.com/acro-game-engine/editor/blob/main/.github/workflows/release.yml)):
+
+1. Here, move the CHANGELOG's Unreleased entries under `## [X.Y.Z] - date` (X.Y.Z from `Scripts/version.sh`),
+   commit, and run `Scripts/release-local.sh`: it tags `vX.Y.Z` and pushes it. Publish the engine's
+   source release with `gh release create vX.Y.Z --notes-file <the changelog section>`.
+2. In the editor, do the same with its CHANGELOG, then `git tag vX.Y.Z && git push origin main vX.Y.Z`.
+   The tag push starts the workflow. It builds the macOS, Linux and Windows archives against the
+   engine's tag of the same name, then publishes the release with every archive and `SHA256SUMS.txt`
+   in one step, so editors never see a release with files missing.
+
+Editors from 0.79.5 and earlier looked for releases in the old repository (thenatespack/Acro) and
+can't update themselves: install 1.0.0 by hand once.

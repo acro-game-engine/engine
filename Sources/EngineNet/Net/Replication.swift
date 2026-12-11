@@ -35,6 +35,7 @@ import EngineCore
 import EngineGraphics
 import EnginePhysics
 import EngineScene
+import EngineGameplay
 
 /// One input command from a client: its sequence number (1, 2, ... per client) and the game's
 /// bytes (for characters, `NetCharacterInput.encoded()`).

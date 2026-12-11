@@ -5,6 +5,9 @@ import FoundationNetworking
 #endif
 import EngineCore
 import EngineNet
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Live operations (ACRO_NEEDS 35, docs/LiveOps.md "Crash reports"): crash reports from game
 // clients reach the account service. The engine's `CrashReporter` (EngineCore) already catches

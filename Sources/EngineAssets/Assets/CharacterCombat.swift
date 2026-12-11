@@ -6,6 +6,7 @@ import Foundation
 import EngineCore
 import EnginePhysics
 import EngineScene
+import EngineGameplay
 
 // The `.character` file's `combat` section (Character Builder):
 //

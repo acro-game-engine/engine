@@ -1,3 +1,4 @@
+import EngineGameplay
 // Networking (ACRO_NEEDS item 4): WebSocket transports, so browsers (which can't send UDP) can
 // join a server. Each datagram is one binary WebSocket message, so everything above the
 // transport is unchanged: WebSocket is reliable and ordered, which the replication layer

@@ -8,6 +8,10 @@ import EngineCore
 import EngineMCP
 import EngineNet
 import EngineScene
+import EngineGameplay
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Live operations (ACRO_NEEDS 35, docs/LiveOps.md "GM tools"): the game master tools on a dedicated
 // (or zone) server, run on its world from the tick. The remote MCP endpoint (`GMEndpoint`), the

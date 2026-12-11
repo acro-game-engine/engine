@@ -11,6 +11,9 @@ import Testing
 @testable import EngineNet
 @testable import EngineUI
 @testable import EngineRendering
+@testable import EngineViewport
+@testable import EngineKit
+@testable import EngineGameUI
 
 private func approx(_ a: Vec4, _ b: Vec4, _ eps: Float = 1e-5) -> Bool {
     ((a - b) * (a - b)).sum() < eps

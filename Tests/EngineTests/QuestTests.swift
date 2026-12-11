@@ -1,8 +1,12 @@
 import Foundation
 import Testing
 @testable import Engine
+@testable import EngineViewport
+@testable import EngineKit
+@testable import EngineGameUI
 @testable import EngineCore
 @testable import EngineScene
+@testable import EngineGameplay
 @testable import EngineAssets
 
 /// Quests, objectives and per-player phasing (ACRO_NEEDS 12) on the World API:

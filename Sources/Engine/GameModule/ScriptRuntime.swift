@@ -7,6 +7,9 @@ import EngineAssets
 import EngineCore
 import EnginePhysics
 import EngineScene
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // The state behind `Script`'s events (start, destroy, physics, custom events, timers), per
 // play session of a world.

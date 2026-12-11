@@ -6,6 +6,7 @@ import Foundation
 import EngineAssets
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Animators in scene files: clips from the asset database and rigs bound from the hierarchy.
 //

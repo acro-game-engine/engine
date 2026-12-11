@@ -22,16 +22,20 @@ let headless = env["ENGINE_HEADLESS"].map { $0 != "0" && !$0.isEmpty } ?? false
 let engineDependencies: [String: [String]] = [
     "EngineCore": [],
     "EngineScene": ["EngineCore"],
+    "EngineGameplay": ["EngineScene"],
     "EngineGraphics": ["EngineCore"],
     "EngineBackends": ["EngineGraphics"],
     "EngineText": ["EngineScene", "EngineGraphics"],
     "EnginePhysics": ["EngineScene", "EngineGraphics"],
     "EngineAudio": ["EngineScene"],
-    "EngineAssets": ["EnginePhysics", "EngineAudio"],
+    "EngineAssets": ["EnginePhysics", "EngineAudio", "EngineGameplay"],
     "EngineMeshBuild": ["EngineAssets"],
-    "EngineNet": ["EnginePhysics"],
-    "EngineUI": ["EngineText", "EngineBackends", "EnginePhysics"],
+    "EngineNet": ["EnginePhysics", "EngineGameplay"],
+    "EngineUI": ["EngineText", "EngineBackends", "EnginePhysics", "EngineGameplay"],
     "EngineRendering": ["EngineAssets", "EngineText"],
+    "EngineViewport": ["EngineRendering", "EngineUI"],
+    "EngineKit": ["EngineViewport", "EngineRendering", "EngineMeshBuild", "EngineUI", "EngineNet", "EngineAudio", "EngineBackends"],
+    "EngineGameUI": ["EngineViewport", "EngineRendering", "EngineUI", "EngineNet", "EngineAudio", "EngineBackends"],
 ]
 // The C libraries as (package, product): the vendored ones are in Sources/Package.swift, the
 // system ones' module maps in Windows/Package.swift. Each is linked into the one DLL that uses it.

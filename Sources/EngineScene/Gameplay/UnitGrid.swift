@@ -1,4 +1,5 @@
-// The shared spatial index of units (ACRO_NEEDS item 6): every entity with `Health` on a uniform
+// The shared spatial index of units (ACRO_NEEDS item 6; `World.unitsNear` in EngineGameplay
+// fills and queries it): every entity with `Health` on a uniform
 // grid on the XZ plane, so "who is near here" costs the units in a few cells instead of a scan
 // of every unit. Mob aggro (`aggroCandidate`), social aggro (`callForHelp`), tab targeting,
 // area abilities (`abilityTargets`), a staying pet's target, a spawner's dynamic respawn
@@ -48,29 +49,28 @@ public final class UnitGrid {
 
     private static func key(_ x: Int32, _ z: Int32) -> Int64 { Int64(x) << 32 | Int64(UInt32(bitPattern: z)) }
 
-    func rebuildIfNeeded(_ world: World) {
+    /// Builds the grid from `units()` (each unit's entity, world position and whether it counts
+    /// as a player) unless it was already built in this stage run. EngineGameplay's
+    /// `World.unitsNear` gives it the entities with `Health`.
+    public func rebuildIfNeeded(_ world: World, units: () -> [(entity: Entity, position: Vec3, isPlayer: Bool)]) {
         if world.stageRun != 0, built == world.stageRun { return }
-        rebuild(world)
+        rebuild(units())
         built = world.stageRun == 0 ? nil : world.stageRun
     }
 
-    private func rebuild(_ world: World) {
+    private func rebuild(_ units: [(entity: Entity, position: Vec3, isPlayer: Bool)]) {
         rebuilds += 1
-        var items: [(key: Int64, entity: Entity, x: Float, z: Float)] = []
-        items.reserveCapacity(entities.count)
-        // Another zone server's units, mirrored read-only (ACRO_NEEDS 16), aren't units here: mobs
-        // don't aggro on them, area effects and tab targeting skip them.
-        let mirrors = world.count(of: ZoneMirror.self) > 0
-        world.query(Health.self) { entity, _ in
-            if mirrors, world.has(ZoneMirror.self, for: entity) { return }
-            let p = world.abilityPosition(entity)
-            items.append((Self.key(cell(p.x), cell(p.z)), entity, p.x, p.z))
+        var items: [(key: Int64, entity: Entity, x: Float, z: Float, isPlayer: Bool)] = []
+        items.reserveCapacity(units.count)
+        for unit in units {
+            let p = unit.position
+            items.append((Self.key(cell(p.x), cell(p.z)), unit.entity, p.x, p.z, unit.isPlayer))
         }
         Self.sortItems(&items)
         entities = items.map(\.entity)
         xs = items.map(\.x)
         zs = items.map(\.z)
-        players = entities.map { world.isPlayerUnit($0) }
+        players = items.map(\.isPlayer)
         cells.removeAll(keepingCapacity: true)
         var start = 0
         while start < items.count {
@@ -82,7 +82,7 @@ public final class UnitGrid {
     }
 
     /// The units within `radius` (+ `slack`, on the XZ plane) of `point` as built, sorted by entity index.
-    func units(near point: Vec3, radius: Float, playersOnly: Bool) -> [Entity] {
+    public func units(near point: Vec3, radius: Float, playersOnly: Bool) -> [Entity] {
         guard !entities.isEmpty, radius >= 0 else { return [] }
         guard radius.isFinite else {
             var all = entities.indices.filter { !playersOnly || players[$0] }.map { entities[$0] }
@@ -116,7 +116,7 @@ public final class UnitGrid {
     }
 
     // Nonisolated: a closure in main-actor code checks the executor on every comparison.
-    nonisolated private static func sortItems(_ items: inout [(key: Int64, entity: Entity, x: Float, z: Float)]) {
+    nonisolated private static func sortItems(_ items: inout [(key: Int64, entity: Entity, x: Float, z: Float, isPlayer: Bool)]) {
         items.sort { $0.key != $1.key ? $0.key < $1.key : $0.entity.index < $1.entity.index }
     }
 
@@ -126,15 +126,6 @@ public final class UnitGrid {
 }
 
 extension World {
-    /// The units (entities with `Health`, dead ones too) within about `radius` meters of `point`
-    /// on the XZ plane, sorted by entity index, from the unit grid (`unitGrid`): a superset
-    /// (positions as of the grid's build, `slack` further), so test exact distances on live
-    /// positions. `playersOnly`: only units `isPlayerUnit` counted as players when it was built.
-    public func unitsNear(_ point: Vec3, radius: Float, playersOnly: Bool = false) -> [Entity] {
-        unitGrid.rebuildIfNeeded(self)
-        return unitGrid.units(near: point, radius: radius, playersOnly: playersOnly)
-    }
-
     /// Runs `body` as a stage run when no stage is running (a system called outside
     /// `update(dt:)`, a server handling a tick's requests), so the unit grid is built once for
     /// the call instead of once per query.

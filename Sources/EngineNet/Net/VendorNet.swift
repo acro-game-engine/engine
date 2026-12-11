@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Networked vendors (ACRO_NEEDS 11). Server-authoritative like inventories: a client opens a
 // vendor (`VendorRequest` op `open`) and gets a `VendorWindow` (offers with stock, its buyback

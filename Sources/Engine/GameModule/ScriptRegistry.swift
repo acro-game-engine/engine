@@ -1,3 +1,6 @@
+import EngineViewport
+import EngineKit
+import EngineGameUI
 #if !os(WASI)
 import Foundation
 

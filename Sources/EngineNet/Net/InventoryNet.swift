@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Networked inventories (ACRO_NEEDS 10). The server owns every inventory: clients send typed
 // requests (move, split, equip, unequip, destroy, use, sort, drop, loot) and predict nothing.

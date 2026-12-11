@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // `.weather` files (ACRO_NEEDS item 25): the importer validates a `WeatherProfile` (problems
 // become warnings); `World.useWeatherAssets` lets `world.weather` read them by path or

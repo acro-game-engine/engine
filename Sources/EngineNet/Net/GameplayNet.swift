@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // The networked gameplay services as one bundle per side, so hosts don't wire six servers by
 // hand. A dedicated server (`DedicatedServer`, the exported `GameServer`), editor network play

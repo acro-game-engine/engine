@@ -8,6 +8,7 @@ import EngineCore
 import EngineGraphics
 import EnginePhysics
 import EngineScene
+import EngineGameplay
 
 /// The glTF 2.0 JSON document, decoded with `Codable`. Only the parts the importer reads are
 /// modelled; unknown properties (cameras, `extras`, unknown extensions) are ignored by the

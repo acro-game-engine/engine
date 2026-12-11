@@ -8,8 +8,12 @@ import EngineNet
 import EnginePhysics
 import EngineRendering
 import EngineScene
+import EngineGameplay
 import EngineText
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Building a game module quickly, and games made of several targets.
 //

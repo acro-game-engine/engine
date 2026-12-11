@@ -8,6 +8,7 @@ import EngineCore
 import EngineGraphics
 import EnginePhysics
 import EngineScene
+import EngineGameplay
 import EngineText
 
 /// The timing of hover tooltips, free of widgets and clocks so it can be tested with injected

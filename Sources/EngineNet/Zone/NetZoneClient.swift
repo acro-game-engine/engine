@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // The client side of zone handoffs (ACRO_NEEDS 16, docs/Networking.md "Zone handoff"): one
 // world, one set of typed-message handlers and gameplay clients, and the connection to whichever

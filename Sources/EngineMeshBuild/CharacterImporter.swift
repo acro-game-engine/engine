@@ -8,6 +8,7 @@ import EngineCore
 import EngineGraphics
 import EnginePhysics
 import EngineScene
+import EngineGameplay
 import EngineAssets
 
 /// Imports `.character` files (a `CharacterBuild` as JSON):

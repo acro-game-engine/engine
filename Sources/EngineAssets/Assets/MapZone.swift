@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Zone maps (`.mapzone`, ACRO_NEEDS 30): a zone's map baked in the editor (`map.bake`, the
 // **Bake Map** buttons) from its terrain and scene: the zone's world bounds, a tile pyramid of

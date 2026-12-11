@@ -14,6 +14,9 @@ import EngineRendering
 import EngineScene
 import EngineText
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Game code as a dynamic library ("game module") that a host — the editor, or `GameRunner` —
 // loads at run time, so the editor can load any game and reload its code without restarting.

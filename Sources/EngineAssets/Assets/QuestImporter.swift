@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 /// Imports a `.quest` file (EngineScene/Gameplay/Quests): checks that it decodes and warns about
 /// problems on its own (no objectives, impossible counts, objectives missing what they need,

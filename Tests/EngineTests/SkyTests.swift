@@ -4,6 +4,7 @@ import Testing
 @testable import EngineCore
 @testable import EngineNet
 @testable import EngineScene
+@testable import EngineGameplay
 
 /// Time of day, sky profiles and the world clock online (ACRO_NEEDS item 23).
 @MainActor @Suite struct SkyTests {

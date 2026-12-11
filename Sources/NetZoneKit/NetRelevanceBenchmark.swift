@@ -10,6 +10,7 @@ import Glibc
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 import EngineNet
 
 // The interest-management benchmark (ACRO_NEEDS item 2 "done when": 300 simulated clients and

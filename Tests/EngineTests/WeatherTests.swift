@@ -5,6 +5,7 @@ import Testing
 @testable import EngineNet
 @testable import EngineRendering
 @testable import EngineScene
+@testable import EngineGameplay
 
 // Weather (ACRO_NEEDS 25): the deterministic schedule (servers agree), transitions and zone
 // blending, lightning, surfaces, gameplay modifiers, replication to clients and the occlusion

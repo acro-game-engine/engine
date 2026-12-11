@@ -11,6 +11,10 @@ import FoundationNetworking
 import EngineCore
 import EngineNet
 import EngineScene
+import EngineGameplay
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // The world service of a multi-zone world (ACRO_NEEDS 16; docs/Server.md "Multi-zone worlds";
 // `GameRunner world run --world world.json`). One process per realm that

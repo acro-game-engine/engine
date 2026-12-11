@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 /// Imports a `.spawner` file (EngineScene/Gameplay/NPC/Spawner.swift): checks that it decodes
 /// and warns about problems (impossible numbers, no prefab, prefabs and paths that aren't in the

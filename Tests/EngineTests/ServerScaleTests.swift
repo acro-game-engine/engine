@@ -6,6 +6,7 @@ import Testing
 @testable import EngineNet
 @testable import EngineRendering
 @testable import EngineScene
+@testable import EngineGameplay
 import NetZoneKit
 
 /// Server-scale simulation (ACRO_NEEDS item 6): snapshots built on the job system give the same

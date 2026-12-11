@@ -8,6 +8,9 @@ import EngineCore
 import EngineRendering
 import EngineScene
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Visual script nodes that link graphs to more of the builders' runtime pieces:
 // - path followers (`PathFollower` on a `.path`): play, pause, resume, stop, seek, read where it

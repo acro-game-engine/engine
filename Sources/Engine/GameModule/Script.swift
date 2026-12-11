@@ -14,6 +14,9 @@ import EngineRendering
 import EngineScene
 import EngineText
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 /// A component with its own code: the simplest way to give entities behavior.
 ///

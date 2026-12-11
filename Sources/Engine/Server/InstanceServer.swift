@@ -3,6 +3,10 @@ import Foundation
 import EngineCore
 import EngineNet
 import EngineScene
+import EngineGameplay
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // One instance's server (ACRO_NEEDS 17; docs/Server.md "Instances"): the role of a
 // `DedicatedServer` an `InstanceHost` made for one copy of a dungeon, raid, battleground or arena.

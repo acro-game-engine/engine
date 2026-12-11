@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // The MMO HUD kit of the UI / HUD Builder (ACRO_NEEDS 27): the value keys the gameplay HUD
 // (`GameplayHUD`, Engine) writes, the shapes the HUD widgets read, checks for bad bindings and

@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Races (ACRO_NEEDS 31, Roadmap 18A): what a `CharacterAppearance` may be. A `.race` file (JSON
 // under Assets/, or a built-in race: RaceBuiltIns.swift) names the body template and style, its

@@ -19,6 +19,9 @@ import EngineRendering
 import EngineScene
 import EngineText
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 /// A game module loaded into this process (`GameModuleLoader.load`).
 ///

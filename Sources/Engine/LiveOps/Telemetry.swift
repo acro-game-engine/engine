@@ -5,6 +5,10 @@ import FoundationNetworking
 #endif
 import EngineNet
 import EngineScene
+import EngineGameplay
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Live operations (ACRO_NEEDS 35, Roadmap 14B basics, docs/LiveOps.md "Telemetry"): opt-in client
 // telemetry. Off unless the player said yes (`TelemetryConsent`: a game's settings screen calls

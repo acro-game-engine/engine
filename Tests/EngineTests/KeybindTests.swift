@@ -5,6 +5,9 @@ import Testing
 @testable import EngineScene
 @testable import EngineAssets
 @testable import EngineUI
+@testable import EngineViewport
+@testable import EngineKit
+@testable import EngineGameUI
 
 // Keybinds (ACRO_NEEDS 29): bindings as text, conflicts and their resolution, the player's
 // overrides saved and loaded, matching (modifiers, chords, wheel, contexts), rebinding (cancel,

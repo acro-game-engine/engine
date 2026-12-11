@@ -1,3 +1,6 @@
+import EngineViewport
+import EngineKit
+import EngineGameUI
 // Kept out of GameModuleLoader.swift so builds without run-time loading (WebAssembly) have it.
 
 /// Errors from building, linking and loading game modules.

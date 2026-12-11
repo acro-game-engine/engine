@@ -3,6 +3,7 @@ import Testing
 @testable import Engine
 @testable import EngineCore
 @testable import EngineScene
+@testable import EngineGameplay
 
 // Instances (ACRO_NEEDS 17): lockout clocks and saves, the matchmaker, Elo, enrage timers,
 // capture points, and the director's queue and portal rules against a hub (no network). The

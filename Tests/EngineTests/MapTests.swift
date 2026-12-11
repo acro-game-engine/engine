@@ -5,6 +5,9 @@ import Testing
 @testable import EngineCore
 @testable import EngineScene
 @testable import EngineUI
+@testable import EngineViewport
+@testable import EngineKit
+@testable import EngineGameUI
 
 // Minimap and world map (ACRO_NEEDS 30): world ↔ map transforms, the tile pyramid and its
 // importer, fog of war (reveal, persistence, owner-only replication), markers by quest state and

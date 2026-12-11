@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Faction tables: the factions and reactions of `FactionTable` (EngineScene/Gameplay/Targeting/
 // Factions.swift) as a data table, edited in the Data Table tab and with the `table.*` tools like

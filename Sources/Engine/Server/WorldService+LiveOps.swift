@@ -6,6 +6,10 @@ import FoundationNetworking
 import EngineCore
 import EngineMCP
 import EngineNet
+import EngineGameplay
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Live operations at the world service (ACRO_NEEDS 35, docs/LiveOps.md): one GM endpoint for the
 // realm. Each call is routed by its tool's `GMRouting`: to the zone server hosting the player (found

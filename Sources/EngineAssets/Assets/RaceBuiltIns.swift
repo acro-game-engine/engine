@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // The built-in races: eight placeholder races with two body types each, all from the humanoid
 // template's realistic body, told apart by proportions, face shape, colors and parts (stylized:

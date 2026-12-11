@@ -4,6 +4,10 @@ import EngineAssets
 import EngineCore
 import EngineNet
 import EngineScene
+import EngineGameplay
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // A dedicated server's zone role in a multi-zone world (ACRO_NEEDS 16; docs/Server.md
 // "Multi-zone worlds"): `--world world.json --zone <id>` makes the server own one region of the

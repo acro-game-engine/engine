@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Networked corpse loot and group rolls (ACRO_NEEDS 11). The server owns all loot:
 //

@@ -10,6 +10,9 @@ import EngineRendering
 import EngineScene
 import EngineText
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Building a Linux game in Docker (`GameExportOptions.useDocker`, the Export Game dialog's
 // "Build in Docker"): the same generated player package, compiled by the Linux Swift toolchain

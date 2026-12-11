@@ -1,6 +1,9 @@
 import EngineAssets
 import EngineCore
 import EngineScene
+import EngineViewport
+import EngineKit
+import EngineGameUI
 #if os(WASI)
 import WASIFoundation
 #else

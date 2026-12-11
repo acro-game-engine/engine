@@ -6,6 +6,7 @@ import Foundation
 import EngineAudio
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // The weather's sounds (ACRO_NEEDS item 25): ambient loops that crossfade with the weather and
 // thunder after each lightning flash, delayed by the distance at the speed of sound (343 m/s).

@@ -3,6 +3,10 @@
 import Foundation
 import EngineCore
 import EngineScene
+import EngineGameplay
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Where a dedicated server's gameplay state persists (docs/Server.md "Database"): the inventory,
 // quest and character stores, picked by flags. `--database postgres://…` (or ACRO_DATABASE_URL)

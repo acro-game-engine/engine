@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 /// Imports an `.ability` file (EngineScene/Gameplay/Abilities): checks that it decodes and warns
 /// about problems (impossible numbers, effects missing what they need, formulas that don't parse,

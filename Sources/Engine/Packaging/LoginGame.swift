@@ -7,6 +7,9 @@ import Foundation
 import EngineCore
 import EngineNet
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // The login, character select and character create screens (ACRO_NEEDS 15, docs/Accounts.md
 // "Client"), built with the UI kit and the game theme, in front of a networked game: when the

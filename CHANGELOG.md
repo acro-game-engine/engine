@@ -4,7 +4,15 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-11
+
+The first release of the split repositories. The editor's downloads, and the releases its updater installs, are now published by [acro-game-engine/editor](https://github.com/acro-game-engine/editor/releases); this repository's releases are the engine's source.
+
 ### Changed
+- Clean release builds of the engine are about 8% faster (228 s to 210 s on an M-series Mac): the modules on its longest build chain are split so more of them compile in parallel. `import Engine` still brings in everything, so games and the editor don't change.
+  - **EngineGameplay** (new): the gameplay systems that were in EngineScene (abilities, attributes, targeting, damage, items, loot, quests, social, instances, NPCs and mobs, weather, zones). It compiles alongside EnginePhysics and EngineAudio; EngineScene keeps the ECS, jobs, persistence and streaming. `World.unitGrid` stays in EngineScene, filled by EngineGameplay's `World.unitsNear` (`UnitGrid.rebuildIfNeeded(_:units:)` takes the units), and so do the behavior tree LOD's settings and stats.
+  - **EngineViewport**, **EngineKit** and **EngineGameUI** (new), out of `Engine`: EngineViewport has the viewport tools' shared math (`ViewportProjection`, `ScenePicker`, `ViewportBillboards`, click and tab targeting); EngineKit the editor viewport tools (gizmos, selection outlines), the gameplay systems' engine side (combat, interaction, character appearance, character creator), visual script nodes, LiveOps and server helpers and the debug overlay; EngineGameUI the game HUD, settings screens, UI Builder views, dialogue widgets and the asset cooker. `Engine` keeps the `Engine` class, game modules, packaging, the dedicated and zone servers and playtests.
+  - Windows: each new module is a DLL of its own (Sources/<Module>/Package.swift, `Scripts/sync-windows-packages.sh`), and game modules link their import libraries (`GameModuleBuilder.engineModules`).
 - The repository is split into three under [acro-game-engine](https://github.com/acro-game-engine): [engine](https://github.com/acro-game-engine/engine) (this one: the Engine modules, EngineMCP, GameRunner, NetZone, EngineDB, AcroAuth, AcroLoginServer, AcroBots, the web player page and the WebAssembly checks), [editor](https://github.com/acro-game-engine/editor) (Editor, EditorCore, the builder modules, EditorTests, Evals, docs/Builders.md and docs/MCPTools.md) and [samples](https://github.com/acro-game-engine/samples) (Demo, SampleGame and Projects/SampleGame, Orbfall, the WasmPlayer spike). The editor and samples depend on this package by path (`../engine`) or by URL. Earlier history is in [thenatespack/Acro](https://github.com/thenatespack/Acro), which the version links below point to.
 - Games depend on the engine as `.product(name: "Engine", package: "engine")`. Tools find the engine's package as a dependency of the host's build too (`GameExporter.enginePackage(forBuildIn:)`, from SwiftPM's `workspace-state.json`): an editor built in its own package finds the engine for fast game builds and scene-only exports.
 - Engine releases are source only: `Scripts/release-local.sh` tags and pushes. The editor's archives (`Scripts/package-release.sh`, `package-release.ps1`, the Windows installer) moved to the editor; the Demo-based scripts (`render-scenes.sh`, `check-quicksave.sh`, `web-player.sh`, `wasm-size.sh`) to the samples; the Mesh Builder's human reference generators (`make-human-reference.py`, `make-realistic-human.py`) to the editor.
@@ -19,6 +27,7 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 - The editor updates itself from the engine's GitHub Releases (docs/Updating.md). The editor commands are `update.check`, `update.install` and `update.restart`; the command line is `Editor --update [--check]`. Once a day at startup, the editor offers a newer release (Install, Skip This Version, Not Now; the editor setting `checkForUpdates`, Settings ▸ Startup). Downloads are checked against the release's `SHA256SUMS.txt` and unpacked next to the install. A helper swaps them in after the editor quits and can restart it. A Windows MSI install runs the new MSI. Release archives now carry `acro-install.json`, which tells the updater which archive the install came from. Editors built from source only report updates. `NetDigest.sha256` / `sha256Hex` (EngineNet).
 
 ### Fixed
+- `World.addGameplay` set up character appearances twice.
 - The WebAssembly build compiles again: the profiler's game tools no longer use `NSString` and capture files aren't written atomically on WASI.
 
 ## [0.79.5] - 2026-12-05
@@ -419,7 +428,8 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 First versioned release. Includes the Metal and Vulkan renderers, entity-component system, editor, MCP server, game modules with hot reload, asset pipeline, physics, audio, networking, packaging, decals, and planar reflections.
 
-[Unreleased]: https://github.com/thenatespack/Acro/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/acro-game-engine/engine/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/acro-game-engine/engine/releases/tag/v1.0.0
 [0.36.0]: https://github.com/thenatespack/Acro/compare/v0.18.1...v0.36.0
 [0.18.1]: https://github.com/thenatespack/Acro/compare/v0.17.1...v0.18.1
 [0.17.1]: https://github.com/thenatespack/Acro/compare/v0.14.1...v0.17.1

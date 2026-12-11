@@ -7,6 +7,9 @@ import EngineBackends
 import EngineCore
 import EngineGraphics
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 /// Another OS window next to the main one, for UI (an editor's popped-out panel). It has its
 /// own `input` (its events only) and its own `ui` draw list, which the engine draws into the

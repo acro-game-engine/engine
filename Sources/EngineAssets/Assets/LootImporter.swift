@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 /// Imports a `.loot` table (EngineScene/Gameplay/Loot): checks that it decodes and warns about
 /// problems (impossible chances and counts, entries giving two things, formulas that don't parse,

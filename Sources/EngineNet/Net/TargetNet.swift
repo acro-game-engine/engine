@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Networked targeting, threat and combat state (ACRO_NEEDS 9). The server decides; clients ask
 // and show.

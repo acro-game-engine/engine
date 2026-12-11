@@ -1,6 +1,9 @@
 import Foundation
 import EngineAssets
 import EngineCore
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Exporting a dedicated server (`Editor --build-server`, `game.buildServer`; docs/Server.md):
 // GameExporter with `server` set, for Linux x86_64 and / or arm64 (built in Docker unless this

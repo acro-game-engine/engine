@@ -7,6 +7,7 @@ import EngineAssets
 import EngineCore
 import EnginePhysics
 import EngineScene
+import EngineGameplay
 
 // Runs `.behavior` trees on entities while the world's systems run (play mode, built games).
 //

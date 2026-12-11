@@ -33,10 +33,11 @@ let vulkanEnabled = !headlessBuild
 // the module everyone imports: it re-exports the rest (Sources/Engine/Exports.swift). Bottom
 // up: EngineCore (math, input, logging, resources) → EngineScene (ECS, jobs, persistence) and
 // EngineGraphics (the device API) → EngineBackends (Metal/Vulkan, windows), EngineText,
-// EnginePhysics, EngineAudio → EngineAssets (database, importers, prefab component data),
+// EnginePhysics, EngineAudio, EngineGameplay (items, quests, social, NPCs...) → EngineAssets (database, importers, prefab component data),
 // EngineNet, EngineUI → EngineRendering, and beside it EngineMeshBuild (the Mesh Builder's
-// algorithms and the importers that run them) → Engine (the Engine class, packaging, game
-// modules, editor tools).
+// algorithms and the importers that run them) → EngineViewport → EngineKit (editor tools,
+// gameplay systems, LiveOps) and EngineGameUI (HUD, settings, UI Builder views) → Engine (the
+// Engine class, packaging, game modules, servers).
 var backendDependencies: [Target.Dependency] = []
 var engineSwiftSettings: [SwiftSetting] = []
 var vulkanTargets: [Target] = []
@@ -197,8 +198,9 @@ let engineDLLs = ProcessInfo.processInfo.environment["ACRO_ENGINE_DLLS"].map { $
 let engineProductType: Product.Library.LibraryType? = engineDLLs ? .dynamic : nil
 
 // The engine's modules, bottom up; the Engine product has all of them (only Engine with `engineDLLs`).
-let engineModules = ["EngineCore", "EngineScene", "EngineGraphics", "EngineBackends", "EngineText", "EnginePhysics", "EngineAudio",
-                     "EngineAssets", "EngineMeshBuild", "EngineNet", "EngineUI", "EngineRendering", "Engine"]
+let engineModules = ["EngineCore", "EngineScene", "EngineGameplay", "EngineGraphics", "EngineBackends", "EngineText", "EnginePhysics", "EngineAudio",
+                     "EngineAssets", "EngineMeshBuild", "EngineNet", "EngineUI", "EngineRendering", "EngineViewport", "EngineKit",
+                     "EngineGameUI", "Engine"]
 // On Windows each of these has its own package (Sources/<Module>/Package.swift, excluded from the
 // targets here).
 let engineModulePackages = Array(engineModules.dropLast())
@@ -342,6 +344,11 @@ let package = Package(
         .target(name: "EngineCore", dependencies: zlibDependency + ["CStbImage"] + wasiFoundationDependency, exclude: ["Package.swift"], resources: [.copy("Shaders"), .copy("Fonts")],
                 swiftSettings: engineSwiftSettings, linkerSettings: windowsLinkerSettings),
         .target(name: "EngineScene", dependencies: ["EngineCore"], exclude: ["Package.swift"], swiftSettings: engineSwiftSettings, linkerSettings: windowsLinkerSettings),
+        // The gameplay systems (items, loot, quests, social, instances, NPCs, weather...). Only the
+        // asset, network, UI and higher modules need them, so they compile alongside EnginePhysics,
+        // EngineAudio and EngineText instead of making all of those wait.
+        .target(name: "EngineGameplay", dependencies: ["EngineScene"], exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
+                linkerSettings: windowsLinkerSettings),
         .target(name: "EngineGraphics", dependencies: ["EngineCore"] + textureCodecDependency, exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
                 linkerSettings: windowsLinkerSettings),
         .target(name: "EngineBackends", dependencies: ["EngineGraphics"] + backendDependencies + webDependencies, exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
@@ -353,23 +360,36 @@ let package = Package(
                 linkerSettings: windowsLinkerSettings),
         .target(name: "EngineAudio", dependencies: ["EngineScene", "CAudio"] + webDependencies, exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
                 linkerSettings: windowsLinkerSettings),
-        .target(name: "EngineAssets", dependencies: ["EnginePhysics", "EngineAudio"], exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
+        .target(name: "EngineAssets", dependencies: ["EnginePhysics", "EngineAudio", "EngineGameplay"], exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
                 linkerSettings: windowsLinkerSettings),
         // The Mesh Builder's algorithms (sculpting, looks, AO, LOD, foliage...) and the importers
         // that run them. Nothing below Engine depends on it, so it compiles alongside EngineRendering.
         .target(name: "EngineMeshBuild", dependencies: ["EngineAssets"], exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
                 linkerSettings: windowsLinkerSettings),
         // WebAssembly: the browser's WebSocket (JavaScriptKit) is the client transport.
-        .target(name: "EngineNet", dependencies: ["EnginePhysics"] + zlibDependency + webDependencies + cryptoDependencies + quicDependencies, exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
+        .target(name: "EngineNet", dependencies: ["EnginePhysics", "EngineGameplay"] + zlibDependency + webDependencies + cryptoDependencies + quicDependencies, exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
                 linkerSettings: windowsLinkerSettings),
-        .target(name: "EngineUI", dependencies: ["EngineText", "EngineBackends", "EnginePhysics"], exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
+        .target(name: "EngineUI", dependencies: ["EngineText", "EngineBackends", "EnginePhysics", "EngineGameplay"], exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
                 linkerSettings: windowsLinkerSettings),
         .target(name: "EngineRendering", dependencies: ["EngineAssets", "EngineText"], exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
                 linkerSettings: windowsLinkerSettings),
+        // The parts of the game layer the `Engine` class doesn't need, split out of Engine so they
+        // compile in parallel (EngineGameUI alongside EngineMeshBuild and EngineKit) instead of in
+        // Engine's one long job: EngineViewport (the viewport tools' shared projection math, which
+        // both use), EngineKit (editor viewport tools, gameplay systems, visual script nodes,
+        // LiveOps, server helpers, debug overlays) and EngineGameUI (the game HUD, settings
+        // screens, UI Builder views, dialogue widgets, the asset cooker).
+        .target(name: "EngineViewport", dependencies: ["EngineRendering", "EngineUI"], exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
+                linkerSettings: windowsLinkerSettings),
+        .target(name: "EngineKit", dependencies: ["EngineViewport", "EngineRendering", "EngineMeshBuild", "EngineUI", "EngineNet", "EngineAudio", "EngineBackends"],
+                exclude: ["Package.swift"], swiftSettings: engineSwiftSettings, linkerSettings: windowsLinkerSettings),
+        .target(name: "EngineGameUI", dependencies: ["EngineViewport", "EngineRendering", "EngineUI", "EngineNet", "EngineAudio", "EngineBackends"],
+                exclude: ["Package.swift"], swiftSettings: engineSwiftSettings, linkerSettings: windowsLinkerSettings),
         // EngineMCP (Foundation only) lets any game host an MCP server (`EngineConfig.mcp`).
         .target(
             name: "Engine",
-            dependencies: ["EngineRendering", "EngineMeshBuild", "EngineUI", "EngineNet", "EngineBackends", "EngineAudio", "EngineMCP"] + backendDependencies + webDependencies,
+            dependencies: ["EngineRendering", "EngineMeshBuild", "EngineUI", "EngineNet", "EngineBackends", "EngineAudio", "EngineMCP",
+                           "EngineViewport", "EngineKit", "EngineGameUI"] + backendDependencies + webDependencies,
             // WebAssembly: no processes, dynamic loading or Docker. Exporting and building or loading
             // game modules are editor-side; a web build links its game statically.
             exclude: wasmBuild ? ["Packaging/GameExporter.swift", "Packaging/GameExporterDocker.swift", "Packaging/GameServerExport.swift", "GameModule/GameModuleBuilder.swift",

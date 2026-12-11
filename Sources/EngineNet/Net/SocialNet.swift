@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Networked social services (ACRO_NEEDS 18): chat, friends and ignores, groups and raids, guilds,
 // custom channels, mail and the guild bank, server-authoritative over typed messages. The server

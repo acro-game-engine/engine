@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Networked abilities (ACRO_NEEDS 8): the server runs casts (World.cast, EngineScene/Gameplay/
 // Abilities); clients send typed requests and show what the server reports.

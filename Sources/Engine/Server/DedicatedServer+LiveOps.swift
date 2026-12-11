@@ -5,6 +5,9 @@ import EngineCore
 import EngineMCP
 import EngineNet
 import EngineScene
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Live operations on a dedicated (or zone) server (ACRO_NEEDS 35, docs/LiveOps.md): the GM tools
 // (`gm`, the endpoint, chat commands, the world service's forwarded calls), roles from connect

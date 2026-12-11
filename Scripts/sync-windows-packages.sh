@@ -8,8 +8,8 @@ set -e
 cd "$(dirname "$0")/.."
 master=Sources/EngineCore/Package.swift
 status=0
-for module in EngineScene EngineGraphics EngineBackends EngineText EnginePhysics EngineAudio EngineAssets EngineMeshBuild \
-              EngineNet EngineUI EngineRendering; do
+for module in EngineScene EngineGameplay EngineGraphics EngineBackends EngineText EnginePhysics EngineAudio EngineAssets EngineMeshBuild \
+              EngineNet EngineUI EngineRendering EngineViewport EngineKit EngineGameUI; do
     manifest=Sources/$module/Package.swift
     if cmp -s "$master" "$manifest"; then continue; fi
     if [ "$1" = "--check" ]; then

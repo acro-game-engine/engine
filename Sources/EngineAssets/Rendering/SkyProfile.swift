@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Sky profiles (ACRO_NEEDS item 23, Roadmap 4A): the contents of a `.sky` file (JSON, every key
 // optional) describe a physically based atmosphere, a volumetric cloud layer and tints by time of

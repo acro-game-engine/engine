@@ -7,6 +7,9 @@ import EngineAssets
 import EngineCore
 import EngineScene
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Visual script nodes for UI layouts (`.ui` shown by a `UIBuildView`): show and hide layouts,
 // set the values their bars and texts read, press buttons, and an event for button presses.

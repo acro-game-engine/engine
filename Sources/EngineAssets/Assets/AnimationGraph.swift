@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // The `.animgraph` file (Animation Graph Builder): an `Animator` state machine as JSON.
 //

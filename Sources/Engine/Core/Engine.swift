@@ -14,6 +14,9 @@ import EngineRendering
 import EngineScene
 import EngineText
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 public struct EngineConfig: Sendable {
     public var title: String

@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Game menus and HUDs: the contents of a `.ui` file (JSON, every key optional). Widgets are a
 // flat list; each names its `parent` ("" is the screen), and siblings keep the list's order.

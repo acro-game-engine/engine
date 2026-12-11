@@ -182,10 +182,14 @@ Rendering changes are checked with the demo scenes in [samples](https://github.c
 | `Sources/Engine/` | The `Engine` module games import: the `Engine` class, game modules, packaging, and editor tools; it re-exports the modules below |
 | `Sources/EngineCore/` | Math, input, logging, and the engine's shaders and fonts |
 | `Sources/EngineScene/` | Scene/ECS, jobs, and persistence |
+| `Sources/EngineGameplay/` | Gameplay systems: abilities, attributes, targeting, items, loot, quests, social, instances, NPCs, weather |
 | `Sources/EngineGraphics/`, `Sources/EngineBackends/` | The graphics device API, and the Metal and Vulkan backends and windows |
 | `Sources/EngineAssets/` | Asset database, importers, and the component data prefabs hold |
 | `Sources/EngineMeshBuild/` | The Mesh Builder's algorithms (shapes, sculpting, looks, foliage, LOD) and the importers that run them (mesh builds, terrain, grid maps, paths, characters, procedural textures) |
 | `Sources/EngineRendering/` | Scene renderer, animation, particles, and sprites |
+| `Sources/EngineViewport/` | The viewport tools' shared projection, ray and pointer math |
+| `Sources/EngineKit/` | Editor viewport tools (picking, gizmos, outlines), gameplay systems, visual script nodes, LiveOps and server helpers, debug overlays |
+| `Sources/EngineGameUI/` | The game HUD, settings screens, UI Builder views, dialogue widgets, and the asset cooker |
 | `Sources/EnginePhysics/`, `Sources/EngineAudio/`, `Sources/EngineNet/`, `Sources/EngineUI/`, `Sources/EngineText/` | Physics (3D and 2D), audio, networking, UI widgets, and text |
 | `Sources/GameRunner/` | Runs a game module standalone, as a client or as a dedicated server |
 | `Sources/EngineDB/`, `Sources/AcroAuth/`, `Sources/AcroLoginServer/`, `Sources/AcroBotKit/`, `Sources/AcroBots/` | Server side: PostgreSQL persistence, the account service, bots and load testing |

@@ -12,8 +12,12 @@ import EngineNet
 import EnginePhysics
 import EngineRendering
 import EngineScene
+import EngineGameplay
 import EngineText
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // The runtime of an exported game (GameExporter.swift): one executable with Engine and the
 // game module linked in statically, and an asset pack. Its generated `main.swift` is just

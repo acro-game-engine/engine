@@ -5,6 +5,9 @@ import EngineAssets
 import EngineCore
 import EngineNet
 import EngineScene
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // The runtime of an exported dedicated server (`Editor --build-server`, `game.buildServer`;
 // GameExporter with `server`): one executable with Engine (built headless: no Vulkan, GLFW or

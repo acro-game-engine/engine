@@ -11,6 +11,10 @@ import EngineCore
 import EngineNet
 import EnginePhysics
 import EngineScene
+import EngineGameplay
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // A dedicated game server (docs/Server.md): a game module's world simulated at a fixed tick
 // (20 Hz by default) with no window, GPU or audio, served to clients by a `NetServer` over UDP

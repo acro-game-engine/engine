@@ -8,6 +8,7 @@ import EngineCore
 import EngineGraphics
 import EnginePhysics
 import EngineScene
+import EngineGameplay
 import EngineText
 
 /// Where copy / cut / paste go. `SystemClipboard` (the default) is the OS clipboard via

@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Stat tables: the stat definitions of `Attributes` (EngineScene/Gameplay/Attributes.swift) as a
 // data table, edited in the Data Table tab and with the `table.*` tools like any other. A table

@@ -3,6 +3,7 @@ import Testing
 @testable import Engine
 @testable import EngineCore
 @testable import EngineScene
+@testable import EngineGameplay
 
 /// Gameplay persistence without a database (ACRO_NEEDS 14): one transaction across the stores
 /// (`MemoryGameStore`, `World.gameplayTransactionStore`), trades, character records and the save

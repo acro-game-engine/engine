@@ -3,6 +3,10 @@ import Foundation
 import EngineCore
 import EngineNet
 import EngineScene
+import EngineGameplay
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // An instance host (ACRO_NEEDS 17; docs/Server.md "Instances"): one process that runs instances
 // for the director (`GameRunner … --server --world world.json --instance-host <id>`).

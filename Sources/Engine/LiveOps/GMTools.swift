@@ -7,6 +7,9 @@ import Foundation
 #if !os(WASI)
 import EngineMCP
 import EngineNet
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // Live operations (ACRO_NEEDS 35, docs/LiveOps.md "GM tools"): the game master tools, one list for
 // the remote MCP endpoint (a dedicated server's or the world service's) and the in-game chat

@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Weather online (ACRO_NEEDS item 25): the server owns each zone's weather and sends it as a
 // small typed message, like the clock (TimeOfDayNet.swift).

@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // The world's clock online (ACRO_NEEDS item 23): the server owns `TimeOfDay` and sends it as a
 // small typed message, so every player sees the same sun, moon and sky.

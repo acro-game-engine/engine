@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import EngineCore
 @testable import EngineScene
+@testable import EngineGameplay
 @testable import EngineNet
 import NetZoneKit
 

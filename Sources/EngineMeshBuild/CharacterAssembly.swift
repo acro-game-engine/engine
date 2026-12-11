@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 import EngineAssets
 
 // Builds a character from a race and a `CharacterAppearance` (ACRO_NEEDS 31) at run time, fast

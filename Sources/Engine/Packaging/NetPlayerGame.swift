@@ -11,6 +11,9 @@ import EngineNet
 import EnginePhysics
 import EngineRendering
 import EngineScene
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // An exported game as a client of a dedicated server (docs/Server.md): the player's
 // `--connect <address>` (the web page's `?server=wss://host:7778`, or the project's

@@ -5,6 +5,9 @@ import Testing
 @testable import EngineScene
 @testable import EngineAssets
 @testable import EngineUI
+@testable import EngineViewport
+@testable import EngineKit
+@testable import EngineGameUI
 
 // The MMO HUD kit (ACRO_NEEDS 27): the HUD widgets of `.ui` layouts, the gameplay HUD that binds
 // them to a world, drag and drop between windows, cooldown sweeps, the virtualized list and

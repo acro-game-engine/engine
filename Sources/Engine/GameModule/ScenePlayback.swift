@@ -12,8 +12,12 @@ import EngineNet
 import EnginePhysics
 import EngineRendering
 import EngineScene
+import EngineGameplay
 import EngineText
 import EngineUI
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 /// Plays scene files with a game module outside the editor, the way the editor's play mode
 /// does: the play systems (physics and 2D physics when the scene has colliders, sprite

@@ -2,6 +2,9 @@
 import Foundation
 import EngineAssets
 import EngineCore
+import EngineViewport
+import EngineKit
+import EngineGameUI
 
 // The Web export (`CookPlatform.web`): the game as one static folder any web server can host.
 //

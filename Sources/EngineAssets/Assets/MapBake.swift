@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineCore
 import EngineScene
+import EngineGameplay
 
 // Baking zone maps (ACRO_NEEDS 30): what a map is made from (`MapBakeSource`: the terrains placed
 // in a scene, its paths, its buildings and water, its flight routes), the CPU renderer of the

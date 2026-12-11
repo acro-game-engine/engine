@@ -12,6 +12,9 @@ import Testing
 @testable import EngineNet
 @testable import EngineUI
 @testable import EngineRendering
+@testable import EngineViewport
+@testable import EngineKit
+@testable import EngineGameUI
 
 // TransformGizmo: placement, handle hit-testing, drag math, cancel and undo.
 
