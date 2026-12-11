@@ -146,7 +146,7 @@ sudo apt install libvulkan-dev libglfw3-dev zlib1g-dev pkg-config glslc
 
 ### Windows
 
-Windows builds need Swift for Windows, the LunarG Vulkan SDK, GLFW, and zlib. Set `VULKAN_SDK`, `GLFW_DIR`, and `ZLIB_DIR` to their install locations before building; the package uses the headers and libraries under those folders. This setup is configured but has not yet been tested on a Windows machine.
+Windows builds need Swift for Windows, the LunarG Vulkan SDK, GLFW, and zlib. Set `VULKAN_SDK`, `GLFW_DIR`, and `ZLIB_DIR` to their install locations before building; the package uses the headers and libraries under those folders.
 
 ```bat
 set GLFW_DIR=C:\glfw-3.4.bin.WIN64
