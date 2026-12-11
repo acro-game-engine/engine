@@ -330,13 +330,13 @@ extension AssetJSON {
 
 /// The names of the built-in importers that live in EngineMeshBuild (it depends on this module,
 /// so code here can't name their types). Each importer's `name` returns its constant.
-package enum BuiltInImporterName {
-    package static let meshBuild = "meshbuild"
-    package static let terrain = "terrain"
-    package static let gridMap = "gridmap"
-    package static let pathBuild = "path"
-    package static let character = "character"
-    package static let groom = "groom"
+public enum BuiltInImporterName {
+    public static let meshBuild = "meshbuild"
+    public static let terrain = "terrain"
+    public static let gridMap = "gridmap"
+    public static let pathBuild = "path"
+    public static let character = "character"
+    public static let groom = "groom"
 }
 
 /// Adds the built-in importers that live in EngineMeshBuild (the Mesh Builder and the importers
