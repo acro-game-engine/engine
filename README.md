@@ -235,4 +235,4 @@ Acro is licensed under the [Mozilla Public License 2.0](LICENSE). You can use it
 
 Bundled third-party code, fonts, icons, models and sounds keep their own licenses, listed next to them (for example `Sources/CTextureCodec/LICENSES.md` and `Sources/EngineCore/Fonts/Inter-LICENSE.txt`).
 
-The Acro name, logo and app icon are trademarks of The Acro Authors and are not covered by the MPL. Using them to refer to Acro, including "Made with Acro" credits, is welcome; see the [trademark policy](https://github.com/acro-game-engine/branding/blob/main/TRADEMARKS.md). The official logo files are in [acro-game-engine/branding](https://github.com/acro-game-engine/branding).
+The Acro name, logo and app icon are trademarks of the Acro Team and are not covered by the MPL. Using them to refer to Acro, including "Made with Acro" credits, is welcome; see the [trademark policy](https://github.com/acro-game-engine/branding/blob/main/TRADEMARKS.md). The official logo files are in [acro-game-engine/branding](https://github.com/acro-game-engine/branding).
