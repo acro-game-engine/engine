@@ -62,7 +62,7 @@ public enum JSONValue: Hashable, Sendable, Codable {
     }
 
     /// Encodes `value` (outside a scene file, so entities stay live handles).
-    package static func encoding<T: Encodable>(_ value: T) throws -> JSONValue {
+    public static func encoding<T: Encodable>(_ value: T) throws -> JSONValue {
         try parse(SceneCoder.encoder().encode(value))
     }
 
@@ -71,7 +71,7 @@ public enum JSONValue: Hashable, Sendable, Codable {
     /// [index, generation]}` is an entity), without going through `init(from:)`: a `Decoder`
     /// can only find a value's type by trying each one, and every miss throws. Prefab sync and
     /// undo turn whole components into `JSONValue`s this way, many times per edit.
-    package static func parse(_ data: Data) throws -> JSONValue {
+    public static func parse(_ data: Data) throws -> JSONValue {
         try data.withUnsafeBytes { raw in
             var parser = JSONValueParser(bytes: raw.bindMemory(to: UInt8.self))
             let value = try parser.value()
@@ -82,7 +82,7 @@ public enum JSONValue: Hashable, Sendable, Codable {
     }
 
     /// Decodes a `T` from this value (outside a scene file).
-    package func decode<T: Decodable>(_ type: T.Type) throws -> T {
+    public func decode<T: Decodable>(_ type: T.Type) throws -> T {
         try SceneCoder.decoder().decode(T.self, from: SceneCoder.encoder().encode(self))
     }
 }
