@@ -319,8 +319,8 @@ public struct GameExporter: Sendable {
     /// The engine's package is `build.enginePackage`, else found from `engineSearchStarts`
     /// (default: the working directory and the running executable's folder): at or above one
     /// (the engine's own checkout, e.g. GameRunner from its `.build`), or among the dependencies
-    /// of the package whose build a start is in (an editor built from source, which depends on
-    /// the engine by path or URL).
+    /// of the package whose build a start is in, or whose `.build` a start holds (an editor built
+    /// from source, which depends on the engine by path or URL).
     @MainActor
     static func sceneOnlyOptions(for project: Project, build: GameBuildSettings, scenes: [String]?, output: URL?, target: CookTarget?,
                                  configuration: BuildConfiguration = .release, architecture: BuildArchitecture = .current,
@@ -331,7 +331,10 @@ public struct GameExporter: Sendable {
         } else {
             let starts = engineSearchStarts ?? [URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
                                                  URL(fileURLWithPath: CommandLine.arguments.first ?? "").deletingLastPathComponent()]
-            guard let found = starts.lazy.compactMap({ Self.enginePackage(above: $0) ?? Self.enginePackage(forBuildIn: $0) }).first else {
+            guard let found = starts.lazy.compactMap({
+                Self.enginePackage(above: $0) ?? Self.enginePackage(forBuildIn: $0)
+                    ?? Self.enginePackage(forBuildIn: $0.appendingPathComponent(".build", isDirectory: true))
+            }).first else {
                 throw GameExportError.noEnginePackage(starts.map(\.path).joined(separator: " or "))
             }
             engine = found

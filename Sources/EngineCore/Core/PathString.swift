@@ -9,7 +9,7 @@ import Foundation
 /// NSString's.
 extension String {
     /// `NSString.lastPathComponent`: "a/b.txt" → "b.txt", "a/b/" → "b", "/" → "/".
-    package var pathLastComponent: String {
+    public var pathLastComponent: String {
         #if os(WASI)
         let trimmed = Self.trimmingTrailingSlashes(self)
         if trimmed == "/" || trimmed.isEmpty { return trimmed }

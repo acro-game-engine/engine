@@ -145,7 +145,7 @@ extension World {
     }
 
     /// Gives every entity in `entity`'s subtree an id (see `ensureID`).
-    package func ensureIDs(inSubtreeOf entity: Entity) {
+    public func ensureIDs(inSubtreeOf entity: Entity) {
         var stack = [entity]
         while let next = stack.popLast() {
             ensureID(of: next)

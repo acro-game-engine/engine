@@ -96,7 +96,7 @@ public struct MeshBuildRepeat: Codable, Equatable, Sendable {
 
 extension MeshBuildAxis {
     /// The axes a loft section along this axis spans, [across, other]: y → (x, z), z → (x, y), x → (z, y).
-    package var sectionAxes: (u: Int, v: Int) {
+    public var sectionAxes: (u: Int, v: Int) {
         switch self {
         case .y: (0, 2)
         case .z: (0, 1)
