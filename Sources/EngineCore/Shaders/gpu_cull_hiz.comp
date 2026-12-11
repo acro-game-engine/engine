@@ -1,0 +1,38 @@
+#version 450
+
+// One level of the hierarchical depth (Hi-Z) pyramid of GPU culling (SceneRenderer+GPUCulling.swift).
+// Each texel of the destination level holds the farthest depth of the 2x2 texels below it (the
+// level below's size halved, rounded up, so the last row and column of an odd-sized level are
+// covered too): max with a standard depth buffer, min with reversed Z. Level 0 reads the occluder
+// depth pass (texture 1, full render size); the levels above read the level below from storage
+// buffer 0, which holds every level one after another, row by row (offsets in floats).
+// The pyramid is conservative: a box whose nearest depth is behind a texel's farthest is hidden
+// behind something at every pixel of that texel.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 2, binding = 9) uniform texture2D occluderDepth;
+layout(set = 2, binding = 17) uniform sampler pointSampler;
+layout(set = 2, binding = 24, std430) buffer Pyramid {
+    float depth[];
+} pyramid;
+
+layout(push_constant) uniform Push {
+    ivec4 source;       // xy: size, z: offset in the pyramid (floats), w: 1 read the depth texture, 0 the pyramid
+    ivec4 destination;  // xy: size, z: offset in the pyramid, w: 1 reversed Z (farthest is the smallest)
+} pc;
+
+float readSource(ivec2 p) {
+    p = min(p, pc.source.xy - 1);
+    if (pc.source.w == 1) return texelFetch(sampler2D(occluderDepth, pointSampler), p, 0).r;
+    return pyramid.depth[pc.source.z + p.y * pc.source.x + p.x];
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= pc.destination.x || p.y >= pc.destination.y) return;
+    ivec2 s = p * 2;
+    float a = readSource(s), b = readSource(s + ivec2(1, 0)), c = readSource(s + ivec2(0, 1)), d = readSource(s + ivec2(1, 1));
+    float farthest = pc.destination.w == 1 ? min(min(a, b), min(c, d)) : max(max(a, b), max(c, d));
+    pyramid.depth[pc.destination.z + p.y * pc.destination.x + p.x] = farthest;
+}

@@ -1,0 +1,25 @@
+#version 450
+
+// The precipitation occlusion map for the lit shaders (SceneRenderer+Weather.swift): copies the
+// top-down depth map (rendered from straight above the camera, the topmost surface per texel)
+// into storage buffer 0, one float per texel, row by row, so the weather variants of the mesh
+// shaders (weather_surface.glsl), which have no texture slot left, can read it.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 2, binding = 9) uniform texture2D occlusionDepth;
+layout(set = 2, binding = 17) uniform sampler pointSampler;
+layout(set = 2, binding = 24, std430) writeonly buffer Heights {
+    float depth[];
+} heights;
+
+layout(push_constant) uniform Push {
+    ivec4 size;  // x: texels per side
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    int n = pc.size.x;
+    if (p.x >= n || p.y >= n) return;
+    heights.depth[p.y * n + p.x] = texelFetch(sampler2D(occlusionDepth, pointSampler), p, 0).r;
+}

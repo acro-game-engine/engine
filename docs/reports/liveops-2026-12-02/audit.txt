@@ -1,0 +1,21 @@
+ id |              at               |     actor_name     | role | via |     action     |              target              | zone  | result  |                           message                            
+----+-------------------------------+--------------------+------+-----+----------------+----------------------------------+-------+---------+--------------------------------------------------------------
+  1 | 2026-12-02 18:17:11.767549+00 | g***@proof.invalid | gm   | mcp | gm.teleport    | Botaab                           | west  | ok      | Botaab moved from (-122.2, 0.1, -54.2) to (-30.0, 0.1, 20.0)
+  2 | 2026-12-02 18:17:12.11585+00  | g***@proof.invalid | gm   | mcp | gm.summon      | Botaac                           | west  | ok      | Botaac moved from (-125.9, 0.1, -54.6) to (-28.5, 0.1, 20.0)
+  3 | 2026-12-02 18:17:12.280554+00 | g***@proof.invalid | gm   | mcp | gm.giveItem    | Botaab                           | west  | ok      | gave Botaab 1 ltSword (now 1)
+  4 | 2026-12-02 18:17:12.479657+00 | g***@proof.invalid | gm   | mcp | gm.giveItem    | Botaab                           | west  | ok      | gave Botaab 3 ltPelt (now 3)
+  5 | 2026-12-02 18:17:12.694043+00 | g***@proof.invalid | gm   | mcp | gm.spawn       | LoadTest Wolf                    | west  | ok      | spawned 2 LoadTest Wolf at (-31.3, 0.1, 24.9)
+  6 | 2026-12-02 18:17:13.304112+00 | g***@proof.invalid | gm   | mcp | gm.despawn     | 6e6574776f726b000000000000000074 | east  | refused | no entity 6e6574776f726b000000000000000074 on east
+  7 | 2026-12-02 18:17:13.357339+00 | g***@proof.invalid | gm   | mcp | gm.despawn     | 6e6574776f726b000000000000000074 | west  | ok      | despawned Wolf
+  8 | 2026-12-02 18:17:13.746462+00 | g***@proof.invalid | gm   | mcp | gm.setLevel    | Botaab                           | west  | ok      | Botaab's level: null → 12
+  9 | 2026-12-02 18:17:14.292592+00 | g***@proof.invalid | gm   | mcp | gm.revive      | Botaab                           | west  | ok      | Botaab wasn't dead; health restored
+ 10 | 2026-12-02 18:17:14.473325+00 | g***@proof.invalid | gm   | mcp | gm.announce    | everyone                         | west  | ok      | announced: Live-ops proof: a GM is testing the tools.
+ 11 | 2026-12-02 18:17:14.758093+00 | g***@proof.invalid | gm   | mcp | gm.mute        | Botaad                           | west  | ok      | muted Botaad for 5 minutes
+ 12 | 2026-12-02 18:17:15.070093+00 | g***@proof.invalid | gm   | mcp | gm.takeItem    | Botaab                           | west  | ok      | took 1 ltSword from Botaab (now 0; in the item history)
+ 13 | 2026-12-02 18:17:15.44294+00  | g***@proof.invalid | gm   | mcp | gm.restoreItem | Botaab                           | west  | ok      | restored 1 ltSword to Botaab
+ 14 | 2026-12-02 18:17:15.624962+00 | g***@proof.invalid | gm   | mcp | gm.restoreItem | Botaab                           | west  | refused | entry 1 was already restored by g***@proof.invalid
+ 15 | 2026-12-02 18:17:15.83998+00  | g***@proof.invalid | gm   | mcp | gm.kick        | Botaae                           | west  | ok      | kicked Botaae: proof: kicked by a GM
+ 16 | 2026-12-02 18:17:16.185067+00 | g***@proof.invalid | gm   | mcp | gm.kick        | Botaaf                           | east  | ok      | kicked Botaaf: banned
+ 17 | 2026-12-02 18:17:16.190262+00 | g***@proof.invalid | gm   | mcp | gm.ban         | Botaaf                           | world | ok      | banned Botaaf (account 7, ban 1) for 1.0 hours; kicked
+(17 rows)
+

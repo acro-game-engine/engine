@@ -1,0 +1,12 @@
+.build/
+.build-wasm/
+.swiftpm/
+*.xcodeproj
+DerivedData/
+.DS_Store
+.prompt
+logos/*
+Assets/*
+# Build output (exports, release folders)
+/Build/
+ACRO_NEEDS.md

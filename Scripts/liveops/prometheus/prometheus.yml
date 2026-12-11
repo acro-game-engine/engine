@@ -1,0 +1,25 @@
+# Prometheus for an Acro realm (docs/LiveOps.md "Metrics"). The targets are the local proof's
+# (Scripts/liveops-proof.sh): two zone servers' health ports, the world service, the login service.
+# For a real realm, list your zone servers (or use file_sd_configs / your cloud's discovery) and keep
+# these ports on a private network.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: acro-zone
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:8101", "host.docker.internal:8102"]
+
+  - job_name: acro-world
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:9090"]
+
+  - job_name: acro-login
+    metrics_path: /metrics
+    # With ACRO_METRICS_TOKEN set on the login service:
+    # authorization: {credentials_file: /etc/prometheus/metrics-token}
+    static_configs:
+      - targets: ["host.docker.internal:8443"]

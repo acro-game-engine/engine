@@ -1,0 +1,18 @@
+#version 300 es
+// Generated from debug_line.frag by Scripts/compile-shaders.sh — do not edit.
+// Edit the GLSL and rerun the script (needs glslc and spirv-cross).
+// spirv-fnv1a64: 4c9e2afb3c0fc84e
+// glsl-fnv1a64: 786f7f4e864cddb9
+precision highp float;
+precision highp int;
+
+in vec2 acro_v1;
+in highp float acro_vnpw;
+layout(location = 0) out vec4 _37;
+in vec4 acro_v0;
+
+void main()
+{
+    _37 = vec4(acro_v0.xyz, acro_v0.w * (clamp((max((acro_v1 / acro_vnpw).y, 0.5) + 0.5) - abs((acro_v1 / acro_vnpw).x), 0.0, 1.0) * min((acro_v1 / acro_vnpw).y * 2.0, 1.0)));
+}
+

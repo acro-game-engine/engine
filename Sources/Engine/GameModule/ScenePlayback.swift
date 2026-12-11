@@ -1,0 +1,227 @@
+#if os(WASI)
+import WASIFoundation
+#else
+import Foundation
+#endif
+import EngineAssets
+import EngineAudio
+import EngineBackends
+import EngineCore
+import EngineGraphics
+import EngineNet
+import EnginePhysics
+import EngineRendering
+import EngineScene
+import EngineText
+import EngineUI
+
+/// Plays scene files with a game module outside the editor, the way the editor's play mode
+/// does: the play systems (physics and 2D physics when the scene has colliders, sprite
+/// animation when the scene has animators, skeletal `Animator`s with clips from the assets
+/// (`addSceneAnimationSystem`), spatial audio whenever `audio` is set, the built-in
+/// animators) and the module's systems, over one world. Spatial audio starts even when the
+/// scene has no `AudioEmitter`: a module spawns emitters while it runs. Switches scenes when
+/// game code calls `context.loadScene(_:)`: `applyPendingScene()`
+/// (called by the host between world updates) clears the world, loads the new scene and
+/// restarts the systems. Used by exported games (`GamePlayer`) and `GameRunner`.
+///
+/// The world stays the same object across scenes (the engine and renderer keep it); entity
+/// handles from the old scene go stale.
+@MainActor
+public final class ScenePlayback {
+    public let world: World
+    public let module: GameModule
+    public let context: GameContext
+    /// Gravity and the fixed timestep, applied to the world and each scene's physics.
+    public var runtime: ProjectRuntimeSettings
+    /// Sound for `AudioEmitter`s; nil: none.
+    public var audio: AudioSystem?
+    /// Where emitters' clips load from.
+    public var assets: () -> AssetDatabase?
+    /// Shows `DialoguePlayer` conversations (e.g. a `DialogueBox` in the host's UI); nil: none shown,
+    /// game code can still drive them through `world.dialogues`.
+    public var dialoguePresenter: (any DialoguePresenter)?
+    /// Where `UILayoutPlayer` layouts show (the host's `UIContext.root`); nil: the game UI layer
+    /// has no parent widget (game code can still set its values). See `GameUILayer`.
+    public var uiRoot: Widget?
+    /// Loads layout images (`UIBuildView.imageLoader(renderer:assets:)`).
+    public var uiImages: ((String) -> GPUTexture?)?
+    /// The game UI layer (`world.gameUI`), while systems run.
+    public private(set) var gameUI: GameUILayer?
+    /// A scene file's bytes for a path given to `loadScene`.
+    public let sceneData: @MainActor (String) throws -> Data
+    /// Writes a line to the host's log.
+    public var log: @MainActor (String) -> Void
+    /// How a scene's `WorldStreaming` runs: cells streamed around the source (games), or every
+    /// cell's main level loaded at start (servers: `GameServer` sets it).
+    public var worldStreamingMode: WorldStreamingMode = .stream
+    /// Where the world streams around instead of the scene's `WorldStreamingSource`s (a networked
+    /// client's own avatar); applied each time a scene starts.
+    public var worldStreamingSource: (@MainActor () -> Vec3?)?
+
+    public private(set) var physics: PhysicsWorld?
+    public private(set) var physics2D: PhysicsWorld2D?
+    private var spatialAudio: SpatialAudioHandle?
+    private var timelines: TimelinePlayerSystem?
+    private var pathFollowers: PathFollowerSystem?
+    private var systemsAdded = false
+    /// The scene's visual scripts (`VisualScript` components), while systems run.
+    public private(set) var visualScripts: VisualScriptRuntime?
+
+    private static let spriteSystem = "scenePlayback.spriteAnimation"
+    private static let behaviorSystem = "scenePlayback.behaviorTrees"
+    private static let animationSystem = "scenePlayback.sceneAnimation"
+
+    public init(module: GameModule, context: GameContext, world: World = World(), runtime: ProjectRuntimeSettings = ProjectRuntimeSettings(),
+                audio: AudioSystem? = nil, assets: @escaping () -> AssetDatabase? = { nil },
+                log: @escaping @MainActor (String) -> Void = { print($0) },
+                sceneData: @escaping @MainActor (String) throws -> Data) {
+        self.module = module
+        self.context = context
+        self.world = world
+        self.runtime = runtime
+        self.audio = audio
+        self.assets = assets
+        self.log = log
+        self.sceneData = sceneData
+    }
+
+    /// The asset database of the project a scene file is in (the nearest folder above it with
+    /// `Project.json`), scanned and imported, for hosts that run scene files from a project
+    /// rather than a pack (GameRunner), so prefabs' meshes and materials, character and glTF
+    /// clips and animation graphs load as in the editor. Nil outside a project.
+    public static func projectAssets(containing sceneURL: URL) -> AssetDatabase? {
+        var folder = sceneURL.deletingLastPathComponent().standardizedFileURL
+        while folder.path != "/" && !folder.path.isEmpty {
+            if Project.exists(at: folder) {
+                guard let project = try? Project.open(at: folder) else { return nil }
+                let database = AssetDatabase(project: project)
+                _ = database.refresh()
+                return database
+            }
+            folder = folder.deletingLastPathComponent()
+        }
+        return nil
+    }
+
+    /// Replaces the world's entities with the scene at `path` and (re)starts the systems.
+    /// Throws, leaving the current scene playing, when the scene can't be read or decoded.
+    public func load(_ path: String) throws {
+        let data = try sceneData(path)
+        // Validate in a scratch world first, so a bad file doesn't leave an empty world.
+        _ = try World().load(data)
+        removeSystems()
+        for root in world.roots { world.despawn(root) }
+        _ = try world.load(data)
+        world.propagateTransforms()
+        context.scene = path
+        addSystems()
+    }
+
+    /// Loads the scene game code asked for with `context.loadScene(_:)`, if any; logs a failure
+    /// and keeps the current scene. Call between world updates. Returns whether it switched.
+    @discardableResult
+    public func applyPendingScene() -> Bool {
+        guard let path = context.takePendingScene() else { return false }
+        do {
+            try load(path)
+            log("Scene: \(path)")
+            return true
+        } catch {
+            log("Scene '\(path)' failed to load: \(error)")
+            return false
+        }
+    }
+
+    private func addSystems() {
+        runtime.apply(to: world)
+        if world.needsPhysics {
+            let physics = PhysicsWorld()
+            runtime.apply(to: physics)
+            world.addPhysics(physics)
+            // Physics materials (.physmat files) and their footstep, impact and scrape effects.
+            world.addSurfaceEffects(physics, assets: assets)
+            self.physics = physics
+        }
+        if world.count(of: Collider2D.self) > 0 {
+            let physics = PhysicsWorld2D()
+            runtime.apply(to: physics)
+            world.addPhysics2D(physics)
+            physics2D = physics
+        }
+        if world.count(of: SpriteAnimator.self) > 0 { world.addSpriteAnimationSystem(name: Self.spriteSystem) }
+        world.addSceneAnimationSystem(assets: assets, name: Self.animationSystem)
+        // Not gated on an emitter already in the scene: game code spawns them after this returns.
+        if let audio { spatialAudio = world.addSpatialAudio(audio, assets: assets) }
+        // Weather (ACRO_NEEDS 25): `.weather` files, the conditions at the camera, loops and thunder.
+        world.useWeatherAssets { [assets] in assets() }
+        if world.existingStore(WeatherVolume.self) != nil {
+            world.addCameraWeatherSystem()
+            if let audio { world.addWeatherAudio(audio) }
+        }
+        world.addBuiltinAnimationSystems()
+        // World streaming (ACRO_NEEDS 19): a `.world`'s cells around the local player.
+        world.addWorldStreaming(assets: assets, mode: worldStreamingMode)?.source = worldStreamingSource
+        world.addBehaviorTrees(name: Self.behaviorSystem, assets: assets, physics: { [weak self] in self?.physics })
+        let dialogues = world.addDialogueSystem(assets: assets)
+        gameUI = world.addGameUI(assets: assets, in: uiRoot)
+        gameUI?.images = uiImages
+        gameUI?.input = context.input
+        if let gameUI, !module.name.isEmpty {
+            // The player's keybinds and settings live in this device's user data folder.
+            gameUI.persistKeybinds(app: module.name)
+            gameUI.settingsStore = SettingsStore<GameSettings>(app: module.name, file: "game-settings.json")
+        }
+        if let dialoguePresenter {
+            dialogues.presenter = dialoguePresenter
+        } else if uiRoot != nil, let gameUI {
+            // No host presenter: conversations show on the game UI layer, in the default box or the
+            // `.ui` layout they name (GameRunner and exported games).
+            let view = DialogueView(assets: assets)
+            view.images = uiImages
+            gameUI.add(view, order: 100)
+            dialogues.presenter = view
+        }
+        timelines = world.addTimelinePlayers(assets: assets)
+        pathFollowers = world.addPathFollowers(assets: assets)
+        // Interaction, combat (hitboxes, damage, hit effects) and game feel (Gameplay/).
+        world.addGameplay(input: context.input, assets: assets, physics: { [weak self] in self?.physics })
+        // Camera rigs move the camera after gameplay (orbit, zoom and recenter from the game's input).
+        world.addCameraRigs(input: context.input)
+        for warning in module.addSystems(to: world, context: context) { log(warning) }
+        visualScripts = world.addVisualScripts(context: context, assets: assets, physics: { [weak self] in self?.physics },
+                                               physics2D: { [weak self] in self?.physics2D })
+        systemsAdded = true
+    }
+
+    private func removeSystems() {
+        guard systemsAdded else { return }
+        if physics != nil {
+            world.removePhysics()
+            physics = nil
+        }
+        if physics2D != nil {
+            world.removePhysics2D()
+            physics2D = nil
+        }
+        world.removeSystem(named: Self.spriteSystem)
+        world.removeSystem(named: Self.behaviorSystem)
+        world.removeSystem(named: Self.animationSystem)
+        world.removeWorldStreaming()
+        spatialAudio?.remove()
+        spatialAudio = nil
+        world.removeDialogueSystem()
+        world.removeGameUI()
+        gameUI = nil
+        timelines?.remove()
+        timelines = nil
+        pathFollowers?.remove()
+        pathFollowers = nil
+        world.removeGameplay()
+        world.removeCameraRigs()
+        world.removeVisualScripts(visualScripts)
+        visualScripts = nil
+        module.removeSystems(from: world)
+        systemsAdded = false
+    }
+}

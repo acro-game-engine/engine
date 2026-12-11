@@ -1,0 +1,59 @@
+# Live operations for an Acro realm (ACRO_NEEDS 35, docs/LiveOps.md): PostgreSQL (the realm's
+# database: accounts, characters, the GM audit log, crash reports, telemetry), Prometheus (scrapes
+# /metrics on the zone servers, the world service and the login service) and Grafana (the "Acro
+# realm" dashboard, provisioned). The game processes run on the host (or elsewhere: edit
+# prometheus/prometheus.yml); every port here is bound to 127.0.0.1.
+#
+#   docker compose -f Scripts/liveops/docker-compose.yml up -d
+#   Grafana: http://127.0.0.1:3001 (admin / $GRAFANA_ADMIN_PASSWORD, default "acro-admin"; anonymous viewers on)
+#   Prometheus: http://127.0.0.1:9091
+#   PostgreSQL: postgres://acro:acro@127.0.0.1:55432/acro
+#
+# For anything public: change the passwords, turn anonymous access off, put Grafana behind TLS,
+# and keep Prometheus, PostgreSQL and the servers' health / metrics ports on a private network.
+
+name: acro-liveops
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: acro
+      POSTGRES_PASSWORD: ${ACRO_DB_PASSWORD:-acro}
+      POSTGRES_DB: acro
+    ports: ["127.0.0.1:${ACRO_DB_PORT:-55432}:5432"]
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "acro"], interval: 2s, retries: 30}
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d", "--web.enable-lifecycle"]
+    ports: ["127.0.0.1:${ACRO_PROMETHEUS_PORT:-9091}:9090"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+    # The game processes on the host (Docker Desktop; on Linux this maps host.docker.internal to the host).
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    depends_on:
+      db: {condition: service_healthy}
+      prometheus: {condition: service_started}
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-acro-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/acro-realm.json
+      GF_USERS_DEFAULT_THEME: dark
+      ACRO_DB_PASSWORD: ${ACRO_DB_PASSWORD:-acro}
+    ports: ["127.0.0.1:${ACRO_GRAFANA_PORT:-3001}:3000"]
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+
+volumes:
+  db: {}
+  prometheus: {}
+  grafana: {}

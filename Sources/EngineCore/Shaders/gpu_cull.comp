@@ -1,0 +1,158 @@
+#version 450
+// compile-shaders: -O0
+// (glslc's optimizer rearranges main's loop into a form naga can't translate to WGSL.)
+
+// GPU culling (SceneRenderer+GPUCulling.swift): one workgroup per opaque batch tests each of the
+// batch's instances against the view frustum and the Hi-Z pyramid of this frame's occluders
+// (gpu_cull_hiz.comp), copies the ones that pass to the batch's range of the output instances
+// in their original order (a prefix sum per chunk of 64, so the result is the same every run
+// and on every backend), and writes the batch's indexed indirect draw arguments.
+//
+// The occlusion test (after "Hierarchical-Z map based occlusion culling", Nick Darnell 2010,
+// and Wihlidal's "Optimizing the Graphics Pipeline with Compute", GDC 2016): the instance's
+// world box is projected to the screen; the pyramid level where its rectangle spans at most two
+// texels per axis is read at the texels it touches, and the box is hidden when its nearest depth
+// is behind the farthest depth found there. Boxes crossing the near plane always pass. The
+// occluders are drawn this frame from this view (not reprojected from the last), so nothing
+// that is in view can be hidden by stale depth: nothing pops in.
+
+layout(local_size_x = 64) in;
+
+struct Batch {
+    uvec4 info;    // x: first instance, y: instance count, z: the mesh's index count
+    vec4 center;   // xyz: the mesh's bounds center (model space)
+    vec4 extent;   // xyz: its half extent, w: extra margin in model units (swaying plants)
+};
+
+layout(set = 2, binding = 24, std430) readonly buffer InstancesIn { float data[]; } instancesIn;
+layout(set = 2, binding = 25, std430) readonly buffer Batches { Batch batches[]; };
+layout(set = 2, binding = 26, std430) buffer InstancesOut { float data[]; } instancesOut;
+layout(set = 2, binding = 27, std430) buffer Arguments { uint args[]; };
+layout(set = 2, binding = 28, std430) buffer Stats { uint counters[]; } stats;
+layout(set = 2, binding = 29, std430) readonly buffer Pyramid { float depth[]; } pyramid;
+
+// Must match `GPUCullParams` in SceneRenderer+GPUCulling.swift.
+layout(set = 2, binding = 2, std140) uniform Params {
+    mat4 viewProj;
+    vec4 planes[6];  // xyz: inward normal, w: distance (dot(n, p) + w >= 0 inside)
+    vec4 screen;     // xy: render size in pixels, z: pyramid levels, w: 1 reversed Z
+    vec4 options;    // x: 1 occlusion test on, y: depth epsilon, z: the most instances in a batch
+    ivec4 levels[16]; // per pyramid level: xy size, z offset (floats)
+} params;
+
+const uint instanceFloats = 40u;  // MeshInstance: 160 bytes
+
+shared uint sums[64];
+
+// (No early returns in loops: naga can't translate them after glslc's optimizer.)
+bool insideFrustum(vec3 c, vec3 e) {
+    bool inside = true;
+    for (int k = 0; k < 6; k++) {
+        vec4 p = params.planes[k];
+        inside = inside && dot(p.xyz, c) + p.w >= -dot(abs(p.xyz), e);
+    }
+    return inside;
+}
+
+// Whether the world box (c, e) is hidden behind the pyramid's depth.
+bool occluded(vec3 c, vec3 e) {
+    vec2 lo = vec2(1e30), hi = vec2(-1e30);
+    bool reversed = params.screen.w > 0.5;
+    float nearest = reversed ? -1e30 : 1e30;
+    bool crossesNear = false;
+    for (int k = 0; k < 8; k++) {
+        vec3 corner = c + e * vec3((k & 1) != 0 ? 1.0 : -1.0, (k & 2) != 0 ? 1.0 : -1.0, (k & 4) != 0 ? 1.0 : -1.0);
+        vec4 clip = params.viewProj * vec4(corner, 1.0);
+        crossesNear = crossesNear || clip.w <= 1e-4;  // crosses the near plane: never hidden
+        vec3 ndc = clip.xyz / max(clip.w, 1e-4);
+        // Clip space is y-up; the depth texture's first row is the top of the image.
+        vec2 uv = vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+        lo = min(lo, uv);
+        hi = max(hi, uv);
+        nearest = reversed ? max(nearest, ndc.z) : min(nearest, ndc.z);
+    }
+    vec2 size = params.screen.xy;
+    lo = clamp(lo, vec2(0.0), vec2(1.0)) * size;
+    hi = clamp(hi, vec2(0.0), vec2(1.0)) * size;
+    float span = max(max(hi.x - lo.x, hi.y - lo.y), 1.0);
+    int levelCount = int(params.screen.z);
+    // Level 0 texels cover 2x2 pixels, level n 2^(n+1): pick the level where the span is at most one texel.
+    int level = clamp(int(ceil(log2(span))) - 1, 0, levelCount - 1);
+    ivec4 info = params.levels[level];
+    float texel = float(1 << (level + 1));
+    ivec2 a = clamp(ivec2(floor(lo / texel)), ivec2(0), info.xy - 1);
+    ivec2 b = clamp(ivec2(floor(hi / texel)), ivec2(0), info.xy - 1);
+    // At most 2x2 texels at the chosen level; a box spanning more (the coarsest level) passes.
+    bool small = b.x - a.x <= 3 && b.y - a.y <= 3;
+    b = min(b, a + 3);
+    float farthest = reversed ? 1e30 : -1e30;
+    for (int y = a.y; y <= b.y; y++) {
+        for (int x = a.x; x <= b.x; x++) {
+            float d = pyramid.depth[info.z + y * info.x + x];
+            farthest = reversed ? min(farthest, d) : max(farthest, d);
+        }
+    }
+    float epsilon = params.options.y;
+    bool hidden = reversed ? nearest < farthest - epsilon : nearest > farthest + epsilon;
+    return !crossesNear && small && hidden;
+}
+
+void main() {
+    uint local = gl_LocalInvocationIndex;
+    Batch batch = batches[gl_WorkGroupID.x];
+    uint first = batch.info.x, count = batch.info.y;
+    uint written = 0u;
+    uint frustumCulled = 0u, occludedCount = 0u;
+    // The loop runs over the largest batch's chunks (params.options.z) in every workgroup, so the
+    // barriers stay in uniform control flow (WGSL requires it; the batch's own count isn't uniform
+    // to its analysis); chunks past this batch's count just find nothing visible.
+    uint largest = uint(params.options.z);
+    for (uint start = 0u; start < largest; start += 64u) {
+        uint i = start + local;
+        uint visible = 0u;
+        if (i < count) {
+            uint base = (first + i) * instanceFloats;
+            mat4 model = mat4(
+                vec4(instancesIn.data[base + 0u], instancesIn.data[base + 1u], instancesIn.data[base + 2u], instancesIn.data[base + 3u]),
+                vec4(instancesIn.data[base + 4u], instancesIn.data[base + 5u], instancesIn.data[base + 6u], instancesIn.data[base + 7u]),
+                vec4(instancesIn.data[base + 8u], instancesIn.data[base + 9u], instancesIn.data[base + 10u], instancesIn.data[base + 11u]),
+                vec4(instancesIn.data[base + 12u], instancesIn.data[base + 13u], instancesIn.data[base + 14u], instancesIn.data[base + 15u]));
+            vec3 localExtent = batch.extent.xyz + vec3(batch.extent.w);
+            vec3 c = (model * vec4(batch.center.xyz, 1.0)).xyz;
+            mat3 m = mat3(model);
+            vec3 e = abs(m[0]) * localExtent.x + abs(m[1]) * localExtent.y + abs(m[2]) * localExtent.z;
+            bool inside = insideFrustum(c, e);
+            bool hidden = false;
+            if (inside && params.options.x > 0.5) hidden = occluded(c, e);
+            frustumCulled += inside ? 0u : 1u;
+            occludedCount += hidden ? 1u : 0u;
+            visible = inside && !hidden ? 1u : 0u;
+        }
+        // Inclusive prefix sum of the flags (Hillis-Steele).
+        sums[local] = visible;
+        barrier();
+        for (uint stride = 1u; stride < 64u; stride <<= 1) {
+            uint add = local >= stride ? sums[local - stride] : 0u;
+            barrier();
+            sums[local] += add;
+            barrier();
+        }
+        if (visible == 1u) {
+            uint src = (first + i) * instanceFloats, dst = (first + written + sums[local] - 1u) * instanceFloats;
+            for (uint k = 0u; k < instanceFloats; k++) instancesOut.data[dst + k] = instancesIn.data[src + k];
+        }
+        written += sums[63];
+        barrier();
+    }
+    if (frustumCulled > 0u) atomicAdd(stats.counters[1], frustumCulled);
+    if (occludedCount > 0u) atomicAdd(stats.counters[2], occludedCount);
+    if (local == 0u) {
+        uint a = gl_WorkGroupID.x * 5u;
+        args[a] = batch.info.z;
+        args[a + 1u] = written;
+        args[a + 2u] = 0u;
+        args[a + 3u] = 0u;
+        args[a + 4u] = 0u;
+        atomicAdd(stats.counters[0], written);
+    }
+}

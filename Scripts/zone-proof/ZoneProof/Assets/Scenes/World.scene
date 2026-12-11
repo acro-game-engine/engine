@@ -1,0 +1,87 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Name": {
+          "value": "West post"
+        },
+        "Transform": {
+          "position": [
+            -20,
+            0,
+            4
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "id": 0,
+      "uid": "7a0e1f2b3c4d5e6f708192a3b4c5d6e1"
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Border stone"
+        },
+        "Transform": {
+          "position": [
+            0,
+            0,
+            4
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "id": 1,
+      "uid": "7a0e1f2b3c4d5e6f708192a3b4c5d6e2"
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "East post"
+        },
+        "Transform": {
+          "position": [
+            20,
+            0,
+            4
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "id": 2,
+      "uid": "7a0e1f2b3c4d5e6f708192a3b4c5d6e3"
+    }
+  ],
+  "format": "Acro.Scene",
+  "version": 2
+}

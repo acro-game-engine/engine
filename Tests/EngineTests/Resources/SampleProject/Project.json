@@ -1,0 +1,10 @@
+{
+  "build" : {
+    "scenes" : [
+      "Scenes/Main.scene"
+    ]
+  },
+  "format" : "Acro.Project",
+  "name" : "SampleGame",
+  "version" : 1
+}

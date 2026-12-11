@@ -1,0 +1,172 @@
+#version 450
+
+// Sun contact shadows (SceneRenderer+ContactShadows.swift): a short ray march per pixel through
+// the camera's depth prepass toward the sun, for the small shadows the shadow map's texels can't
+// resolve (nose, ears, lips, eyelids, fingers, collars, props on tables). One thread per pixel
+// (or per 2x2 pixels, `mask.z` 1: it marches from the top-left one) writes one word to storage
+// buffer 0: the view depth it started from (a float with its low 8 bits cleared) | its visibility
+// (0 shadowed .. 255 lit); the buffer's spare last row stays zeros. The lit mesh
+// shaders (contact_shadows.glsl) filter the words around their pixel whose depth matches their
+// own, so the mask neither bleeds across silhouettes nor leaves MSAA edge fragments lit.
+//
+// The march (after Bend Studio's screen-space shadows, "Inside Bend: Screen Space Shadows",
+// bendstudio.com, and their Days Gone sample code; simplified to one thread per ray):
+// - The ray runs from the pixel's world position `length` meters toward the light; `steps`
+//   samples spaced evenly on the screen between its projected ends, with perspective-correct
+//   depth, shifted by interleaved gradient noise (turned per frame while a temporal filter runs).
+//   Samples within a pixel of the start are skipped (they would compare the surface with itself).
+// - Thickness: a depth-buffer sample occludes only if it is in front of the ray by more than the
+//   bias and by less than `thickness` (the depth buffer is a height field; everything is assumed
+//   that thick). A sample landing on something much nearer (an ear in front of a far wall) is a
+//   disconnected object, not an occluder, so silhouettes don't throw halos onto what's behind.
+// - Self-shadowing: as in Bend's code, each sample's depth is pushed back by the depth step to its
+//   neighbor across the ray (the surface's own slope over one pixel), unless that step is an edge
+//   (more than 2% of the depth); plus a small bias proportional to depth for precision. Smooth
+//   curved surfaces (cheeks) then don't shadow themselves; the lit shader also fades the result out
+//   where the surface turns away from the light.
+// - The last quarter of the ray fades out, so the shadow's tail has no hard end.
+// Cloud shadows (SkyMode.atmosphere, cloud_shadow.frag): when `cloud.z` (the map's extent) is set,
+// the visibility is multiplied by the cloud shadow map at the point's ground position along the
+// light, so the clouds' shadows reach the lit shaders through this mask (`steps` may then be 0:
+// only the clouds).
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 2, binding = 9) uniform texture2D sceneDepth;
+layout(set = 2, binding = 10) uniform texture2D cloudShadowMap;
+layout(set = 2, binding = 17) uniform sampler pointSampler;
+layout(set = 2, binding = 18) uniform sampler cloudSampler;
+layout(set = 2, binding = 24, std430) writeonly buffer ContactMask {
+    uint words[];
+} mask;
+
+// Must match `ContactShadowParams` in SceneRenderer+ContactShadows.swift.
+layout(set = 2, binding = 2, std140) uniform Params {
+    mat4 viewProj;         // the depth prepass's (jittered) view-projection
+    mat4 inverseViewProj;
+    vec4 depthRow;         // view depth of a world position p: dot(xyz, p) + w
+    vec4 toLight;          // xyz: unit direction toward the light, w: ray length (world units)
+    vec4 params;           // x: steps, y: noise frame offset (0: screen-fixed), z: 1 reversed-Z, w: thickness (world units)
+    vec4 size;             // xy: depth texture size, zw: 1 / size
+    vec4 linearize;        // view depth of a depth-buffer value z: |(x z + y) / (z' z + w)| (the inverse projection's z, w rows)
+    vec4 mask;             // xy: the mask's size (words per row, rows), z: log2 of depth pixels per mask word along each axis
+    vec4 cloud;            // xy: cloud shadow map center (world x, z), z: its extent (0: no cloud shadows), w: its ground height
+    vec4 cloudLight;       // xyz: toward the light the clouds shadow
+} pc;
+
+// Interleaved gradient noise (Jimenez 2014), as shadows.glsl's shadowNoise, with the same per-frame shift.
+float noise(vec2 p) {
+    p += 5.588238 * pc.params.y;
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+float rawDepth(ivec2 t) {
+    return texelFetch(sampler2D(sceneDepth, pointSampler), clamp(t, ivec2(0), ivec2(pc.size.xy) - 1), 0).r;
+}
+
+// View depth of depth-buffer value z (jitter only moves x and y, so depth depends on z alone).
+float viewDepth(float z) {
+    float w = pc.linearize.z * z + pc.linearize.w;
+    return abs((pc.linearize.x * z + pc.linearize.y) / (abs(w) < 1e-12 ? 1e-12 : w));
+}
+
+vec2 toPixel(vec4 clip) {
+    return vec2(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5) * pc.size.xy;
+}
+
+void main() {
+    // Thread m marches from depth pixel m << shift (shift 1: half resolution, the top-left pixel of each 2x2).
+    ivec2 m = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 maskSize = ivec2(pc.mask.xy);
+    if (m.x >= maskSize.x || m.y >= maskSize.y) return;
+    uint index = uint(m.y * maskSize.x + m.x);
+    ivec2 p = min(m << int(pc.mask.z), ivec2(pc.size.xy) - 1);
+    float z0 = rawDepth(p);
+    bool reversed = pc.params.z > 0.5;
+    if (reversed ? z0 <= 0.0 : z0 >= 1.0) {
+        mask.words[index] = 0x7f7fff00u | 255u;  // sky: no surface, lit
+        return;
+    }
+    mat4 inv = pc.inverseViewProj;
+    vec2 ndc0 = vec2((float(p.x) + 0.5) * pc.size.z * 2.0 - 1.0, 1.0 - (float(p.y) + 0.5) * pc.size.w * 2.0);
+    vec4 h = inv * vec4(ndc0, z0, 1.0);
+    vec3 p0 = h.xyz / h.w;
+    float d0 = dot(pc.depthRow.xyz, p0) + pc.depthRow.w;
+    uint depthBits = floatBitsToUint(max(d0, 0.0)) & 0xffffff00u;
+
+    float len = pc.toLight.w;
+    vec3 p1 = p0 + pc.toLight.xyz * len;
+    float d1 = dot(pc.depthRow.xyz, p1) + pc.depthRow.w;
+    vec4 c0 = pc.viewProj * vec4(p0, 1.0);
+    vec4 c1 = pc.viewProj * vec4(p1, 1.0);
+    // A ray toward the camera ends before it would cross the near plane.
+    float tEnd = 1.0;
+    const float minW = 1e-3;
+    if (c1.w < minW) tEnd = (c0.w - minW) / max(c0.w - c1.w, 1e-6);
+    c1 = mix(c0, c1, tEnd);
+    d1 = mix(d0, d1, tEnd);
+    vec2 s0 = toPixel(c0);
+    vec2 s1 = toPixel(c1);
+    // Samples are spaced evenly on the screen (one fetch per stretch of pixels); the ray's depth
+    // there is perspective-correct: depth / w and 1 / w are linear in screen space.
+    vec2 rayW = vec2(d0 / c0.w, 1.0 / c0.w);
+    vec2 rayW1 = vec2(d1 / c1.w, 1.0 / c1.w);
+    vec2 dir = s1 - s0;
+    float pixels = length(dir);
+    float visibility = 1.0;
+    if (pixels >= 1.0 && tEnd > 0.0) {
+        // The neighbor across the ray, for the surface's slope over one pixel.
+        ivec2 across = abs(dir.x) > abs(dir.y) ? ivec2(0, 1) : ivec2(1, 0);
+        int steps = int(pc.params.x);
+        float jitter = noise(vec2(m));
+        float thickness = pc.params.w;
+        // As in Bend's code: the first samples can shadow fully on their own (contact right at
+        // the surface); the rest are dealt to four interleaved sets whose occlusions are averaged,
+        // so a thin occluder only some sets hit gives a partial shadow instead of a pixel pattern
+        // of hits and misses.
+        int hardSamples = max(steps / 6, 1);
+        float hard = 0.0;
+        vec4 sets = vec4(0.0);
+        for (int i = 0; i < steps; i++) {
+            float f = (float(i) + jitter) / float(steps);
+            if (f * pixels < 1.0) continue;
+            vec2 s = s0 + dir * f;
+            if (s.x < 0.0 || s.y < 0.0 || s.x >= pc.size.x || s.y >= pc.size.y) break;
+            ivec2 texel = ivec2(s);
+            float z = rawDepth(texel);
+            if (reversed ? z <= 0.0 : z >= 1.0) continue;
+            vec2 r = mix(rayW, rayW1, f);
+            float ray = r.x / r.y;
+            float scene = viewDepth(z);
+            float delta = ray - scene;  // > 0: the depth buffer is in front of the ray
+            float bias = 0.0007 * ray;
+            if (delta <= bias || delta >= bias + thickness + 0.02 * scene) continue;
+            // A candidate: allow for the surface's own slope over one pixel across the ray.
+            float slope = abs(viewDepth(rawDepth(texel + across)) - scene);
+            if (slope > 0.02 * scene) slope = 0.0;  // an edge: no slope to account for
+            bias += slope;
+            if (delta <= bias || delta >= bias + thickness) continue;
+            // Full strength a little past the bias, fading over the ray's last quarter.
+            float strength = clamp((delta - bias) / (0.001 * ray + 1e-4), 0.0, 1.0);
+            strength *= 1.0 - smoothstep(0.75, 1.0, f);
+            if (i < hardSamples) {
+                hard = max(hard, strength);
+            } else {
+                // Set i & 3, without indexing a vector dynamically (that spills to memory on some GPUs).
+                int k = i & 3;
+                sets = max(sets, strength * vec4(equal(ivec4(k), ivec4(0, 1, 2, 3))));
+            }
+        }
+        visibility = 1.0 - max(hard, dot(sets, vec4(0.25)));
+    }
+    if (pc.cloud.z > 0.0 && pc.cloudLight.y > 0.02) {
+        // Back along the light to the map's ground height, then into the map.
+        vec3 g = p0 - pc.cloudLight.xyz * ((p0.y - pc.cloud.w) / pc.cloudLight.y);
+        vec2 at = (g.xz - pc.cloud.xy) / pc.cloud.z + 0.5;
+        // Faded out toward the map's edge (what lies beyond it isn't known).
+        float edge = max(abs(at.x - 0.5), abs(at.y - 0.5));
+        float cloud = textureLod(sampler2D(cloudShadowMap, cloudSampler), at, 0.0).r;
+        visibility *= mix(cloud, 1.0, smoothstep(0.4, 0.5, edge));
+    }
+    mask.words[index] = depthBits | uint(clamp(visibility, 0.0, 1.0) * 255.0 + 0.5);
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Inspire",
+  "description": "A minute-long buff with a two minute cooldown (in-flight state the handoff carries)",
+  "gcdCategory": "none",
+  "cooldown": 120,
+  "targeting": {"type": "self"},
+  "effects": [{"type": "applyAura", "aura": "inspired"}],
+  "auras": [{"id": "inspired", "name": "Inspired", "duration": 60, "harmful": false}]
+}

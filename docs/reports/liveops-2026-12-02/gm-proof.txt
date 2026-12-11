@@ -1,0 +1,43 @@
+no key -> HTTP 401
+wrong key -> HTTP 401
+server acro-gm 0.74.1: 22 tools: gm.players, gm.find, gm.inspect, gm.teleport, gm.summon, gm.spawn, gm.despawn, gm.kick, gm.ban, gm.unban, gm.mute, gm.unmute, gm.giveItem, gm.takeItem, gm.itemHistory, gm.restoreItem, gm.setLevel, gm.setStat, gm.revive, gm.announce, gm.audit, gm.crashes
+ok  gm.players       50 online in Proof
+50 players online: Botaaa, Botaab, Botaac, Botaad, Botaae, Botaaf, Botaag, Botaah…
+ok  gm.find          Botaab is on west at (-121.7, 0.1, -55.3)
+ok  gm.inspect       Botaab: online on west
+ok  gm.teleport      Botaab moved from (-122.2, 0.1, -54.2) to (-30.0, 0.1, 20.0)
+ok  gm.summon        Botaac moved from (-125.9, 0.1, -54.6) to (-28.5, 0.1, 20.0)
+ok  gm.giveItem      gave Botaab 1 ltSword (now 1)
+ok  gm.giveItem      gave Botaab 3 ltPelt (now 3)
+ok  gm.spawn         spawned 2 LoadTest Wolf at (-31.3, 0.1, 24.9)
+ok  gm.despawn       despawned Wolf
+ok  gm.setLevel      Botaab's level: null → 12
+ok  gm.revive        Botaab wasn't dead; health restored
+ok  gm.announce      announced: Live-ops proof: a GM is testing the tools.
+ok  gm.mute          muted Botaad for 5 minutes
+ok  gm.takeItem      took 1 ltSword from Botaab (now 0; in the item history)
+ok  gm.itemHistory   1 deleted items of character-2
+ok  gm.restoreItem   restored 1 ltSword to Botaab
+NO  gm.restoreItem   entry 1 was already restored by g***@proof.invalid
+ok  gm.kick          kicked Botaae: proof: kicked by a GM
+ok  gm.ban           banned Botaaf (account 7, ban 1) for 1.0 hours; kicked
+ok  gm.crashes       1 crash reports
+ok  gm.audit         17 audit rows
+audit log: 17 rows
+  gm.ban           Botaaf     by g***@proof.invalid (gm, mcp) on world: ok banned Botaaf (account 7, ban 1) for 1.0 hours; kicked
+  gm.kick          Botaaf     by g***@proof.invalid (gm, mcp) on east: ok kicked Botaaf: banned
+  gm.kick          Botaae     by g***@proof.invalid (gm, mcp) on west: ok kicked Botaae: proof: kicked by a GM
+  gm.restoreItem   Botaab     by g***@proof.invalid (gm, mcp) on west: refused entry 1 was already restored by g***@proof.invalid
+  gm.restoreItem   Botaab     by g***@proof.invalid (gm, mcp) on west: ok restored 1 ltSword to Botaab
+  gm.takeItem      Botaab     by g***@proof.invalid (gm, mcp) on west: ok took 1 ltSword from Botaab (now 0; in the item history)
+  gm.mute          Botaad     by g***@proof.invalid (gm, mcp) on west: ok muted Botaad for 5 minutes
+  gm.announce      everyone   by g***@proof.invalid (gm, mcp) on west: ok announced: Live-ops proof: a GM is testing the tools.
+  gm.revive        Botaab     by g***@proof.invalid (gm, mcp) on west: ok Botaab wasn't dead; health restored
+  gm.setLevel      Botaab     by g***@proof.invalid (gm, mcp) on west: ok Botaab's level: null → 12
+  gm.despawn       6e6574776f726b000000000000000074 by g***@proof.invalid (gm, mcp) on west: ok despawned Wolf
+  gm.despawn       6e6574776f726b000000000000000074 by g***@proof.invalid (gm, mcp) on east: refused no entity 6e6574776f726b000000000000000074 on east
+  gm.spawn         LoadTest Wolf by g***@proof.invalid (gm, mcp) on west: ok spawned 2 LoadTest Wolf at (-31.3, 0.1, 24.9)
+  gm.giveItem      Botaab     by g***@proof.invalid (gm, mcp) on west: ok gave Botaab 3 ltPelt (now 3)
+  gm.giveItem      Botaab     by g***@proof.invalid (gm, mcp) on west: ok gave Botaab 1 ltSword (now 1)
+  gm.summon        Botaac     by g***@proof.invalid (gm, mcp) on west: ok Botaac moved from (-125.9, 0.1, -54.6) to (-28.5, 0.1, 20.0)
+  gm.teleport      Botaab     by g***@proof.invalid (gm, mcp) on west: ok Botaab moved from (-122.2, 0.1, -54.2) to (-30.0, 0.1, 20.0)

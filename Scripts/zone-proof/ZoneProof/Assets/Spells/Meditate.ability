@@ -1,0 +1,11 @@
+{
+  "name": "Meditate",
+  "description": "A 10 second channel that heals a little each second, cast while walking (the zone handoff proof)",
+  "school": "holy",
+  "gcdCategory": "none",
+  "channel": 10,
+  "ticks": 10,
+  "castWhileMoving": true,
+  "targeting": {"type": "self"},
+  "effects": [{"type": "heal", "amount": 1}]
+}

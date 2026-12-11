@@ -1,0 +1,51 @@
+#version 450
+
+// One direction of the contact shadow mask's depth-aware (bilateral) Gaussian blur
+// (SceneRenderer+ContactShadows.swift, after contact_shadows.comp): reads the words of storage
+// buffer 0, writes storage buffer 1. Each word keeps its depth; its visibility becomes the
+// Gaussian-weighted average of the visibilities along the row (or column) within `radius` words
+// whose depth is within about 1% of its own, so the march's per-pixel noise and the
+// half-resolution steps become a soft edge without bleeding across silhouettes. Run twice
+// (x then y). Sky words (no surface) are copied.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 2, binding = 24, std430) readonly buffer Source {
+    uint words[];
+} source;
+layout(set = 2, binding = 25, std430) writeonly buffer Destination {
+    uint words[];
+} destination;
+
+layout(push_constant) uniform Push {
+    ivec4 info;  // x, y: the mask's words per row and rows, z: radius in words, w: 0 along rows, 1 along columns
+} pc;
+
+void main() {
+    ivec2 m = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = pc.info.xy;
+    if (m.x >= size.x || m.y >= size.y) return;
+    int index = m.y * size.x + m.x;
+    uint center = source.words[index];
+    float depth = uintBitsToFloat(center & 0xffffff00u);
+    if (depth > 1e30) {
+        destination.words[index] = center;
+        return;
+    }
+    float tolerance = 0.005 * depth + 0.001;
+    int radius = pc.info.z;
+    float sigma = max(float(radius) * 0.5, 0.5);
+    ivec2 step = pc.info.w == 0 ? ivec2(1, 0) : ivec2(0, 1);
+    float sum = 0.0, total = 0.0;
+    for (int i = -radius; i <= radius; i++) {
+        ivec2 q = m + step * i;
+        if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
+        uint word = source.words[q.y * size.x + q.x];
+        if (abs(uintBitsToFloat(word & 0xffffff00u) - depth) > tolerance) continue;
+        float weight = exp(-0.5 * float(i * i) / (sigma * sigma));
+        sum += weight * float(word & 255u);
+        total += weight;
+    }
+    uint visibility = uint(clamp(sum / max(total, 1e-6), 0.0, 255.0) + 0.5);
+    destination.words[index] = (center & 0xffffff00u) | visibility;
+}

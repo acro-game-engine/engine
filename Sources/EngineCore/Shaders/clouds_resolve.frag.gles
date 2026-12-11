@@ -1,0 +1,137 @@
+#version 300 es
+// Generated from clouds_resolve.frag by Scripts/compile-shaders.sh — do not edit.
+// Edit the GLSL and rerun the script (needs glslc and spirv-cross).
+// spirv-fnv1a64: 8c9c55032919f0f6
+// glsl-fnv1a64: 53279b15e9367ea6
+// acro-ubo acro_fs_u2_2 2 2
+// acro-ubo acro_fs_push -1 -1
+// acro-sampler acro_t2_9_s2_17 2 9 2 17 0
+// acro-sampler acro_t2_10_s2_18 2 10 2 18 0
+precision highp float;
+precision highp int;
+
+layout(std140) uniform acro_fs_u2_2
+{
+    mat4 _m0;
+    vec4 _m1;
+    vec4 _m2;
+    vec4 _m3;
+    vec4 _m4;
+    vec4 _m5;
+    vec4 _m6;
+    vec4 _m7;
+    vec4 _m8;
+    vec4 _m9;
+    vec4 _m10;
+    vec4 _m11;
+    vec4 _m12;
+    vec4 _m13;
+    vec4 _m14;
+    mat4 _m15;
+    vec4 _m16;
+    vec4 _m17;
+    vec4 _m18;
+    vec4 _m19;
+    vec4 _m20;
+    vec4 _m21;
+    vec4 _m22;
+    vec4 _m23;
+    vec4 _m24;
+    vec4 _m25;
+    mat4 _m26;
+    mat4 _m27;
+    vec4 _m28;
+} _22;
+
+layout(std140) uniform acro_fs_push
+{
+    vec4 _m0;
+} _47;
+
+uniform highp sampler2D acro_t2_9_s2_17;
+uniform highp sampler2D acro_t2_10_s2_18;
+
+layout(location = 0) out vec4 _59;
+
+void main()
+{
+    do
+    {
+        ivec2 _17 = ivec2(gl_FragCoord.xy);
+        ivec2 _28 = ivec2(_22._m24.zw);
+        vec4 _44 = texelFetch(acro_t2_9_s2_17, _17, 0);
+        if (_47._m0.x < 0.5)
+        {
+            _59 = _44;
+            break;
+        }
+        vec2 _71 = (vec2(_17) + vec2(0.5)) / _22._m24.zw;
+        vec4 _89 = _22._m0 * vec4((_71.x * 2.0) - 1.0, 1.0 - (_71.y * 2.0), 1.0, 1.0);
+        vec4 _111 = _22._m27 * vec4(normalize(_89.xyz / vec3(_89.w)), 0.0);
+        float _113 = _111.w;
+        if (_113 <= 0.0)
+        {
+            _59 = _44;
+            break;
+        }
+        float _126 = ((_111.x / _113) * 0.5) + 0.5;
+        float _133 = 0.5 - ((_111.y / _113) * 0.5);
+        bool _137 = _126 < 0.0;
+        bool _144;
+        if (!_137)
+        {
+            _144 = _133 < 0.0;
+        }
+        else
+        {
+            _144 = _137;
+        }
+        bool _151;
+        if (!_144)
+        {
+            _151 = _126 > 1.0;
+        }
+        else
+        {
+            _151 = _144;
+        }
+        bool _158;
+        if (!_151)
+        {
+            _158 = _133 > 1.0;
+        }
+        else
+        {
+            _158 = _151;
+        }
+        if (_158)
+        {
+            _59 = _44;
+            break;
+        }
+        int _249;
+        vec4 _250;
+        vec4 _251;
+        _251 = _44;
+        _250 = _44;
+        _249 = -1;
+        vec4 _254;
+        vec4 _255;
+        for (; _249 <= 1; _251 = _255, _250 = _254, _249++)
+        {
+            _255 = _251;
+            _254 = _250;
+            for (int _252 = -1; _252 <= 1; )
+            {
+                vec4 _201 = texelFetch(acro_t2_9_s2_17, clamp(_17 + ivec2(_252, _249), ivec2(0), _28 - ivec2(1)), 0);
+                _255 = max(_255, _201);
+                _254 = min(_254, _201);
+                _252++;
+                continue;
+            }
+        }
+        _59 = mix(clamp(textureLod(acro_t2_10_s2_18, vec2(_126, _133), 0.0), _250, _251), _44, vec4(_47._m0.y));
+        break;
+    } while(false);
+}
+

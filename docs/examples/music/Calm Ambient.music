@@ -1,0 +1,671 @@
+{
+  "arrangement" : [
+    "intro",
+    "verse",
+    "chorus",
+    "bridge",
+    "verse",
+    "chorus",
+    "outro"
+  ],
+  "genre" : "ambient",
+  "key" : "A",
+  "master" : {
+    "delayMix" : 0.35,
+    "reverbMix" : 0.4,
+    "reverbSize" : 0.9
+  },
+  "mood" : "calm",
+  "sampleRate" : 44100,
+  "scale" : "pentatonicMajor",
+  "sections" : [
+    {
+      "bars" : 4,
+      "chordBeats" : 8,
+      "name" : "intro",
+      "progression" : "IVmaj7 V iii vi",
+      "tracks" : {
+        "Arp" : {
+          "mute" : true
+        },
+        "Drums" : {
+          "mute" : true
+        },
+        "Lead" : {
+          "mute" : true
+        }
+      }
+    },
+    {
+      "bars" : 8,
+      "chordBeats" : 8,
+      "name" : "verse",
+      "progression" : "I iii IV I",
+      "tracks" : {
+        "Arp" : {
+          "mute" : true
+        },
+        "Lead" : {
+          "notes" : [
+            {
+              "length" : 0.95,
+              "pitch" : "A4",
+              "start" : 0,
+              "velocity" : 0.86
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "A4",
+              "start" : 1,
+              "velocity" : 0.72
+            },
+            {
+              "length" : 2.85,
+              "pitch" : "B4",
+              "start" : 1.5,
+              "velocity" : 0.7
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "B4",
+              "start" : 4.5,
+              "velocity" : 0.68
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "A4",
+              "start" : 5,
+              "velocity" : 0.68
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "F#4",
+              "start" : 5.5,
+              "velocity" : 0.73
+            },
+            {
+              "length" : 1.75,
+              "pitch" : "A4",
+              "start" : 6,
+              "velocity" : 0.89
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "C#5",
+              "start" : 8,
+              "velocity" : 0.87
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "C#5",
+              "start" : 9,
+              "velocity" : 0.66
+            },
+            {
+              "length" : 2.375,
+              "pitch" : "E5",
+              "start" : 9.5,
+              "velocity" : 0.67
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "E5",
+              "start" : 12,
+              "velocity" : 0.87
+            },
+            {
+              "length" : 1.75,
+              "pitch" : "C#5",
+              "start" : 14,
+              "velocity" : 0.86
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "F#5",
+              "start" : 16,
+              "velocity" : 0.82
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "E5",
+              "start" : 17,
+              "velocity" : 0.7
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "F#5",
+              "start" : 17.5,
+              "velocity" : 0.67
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "F#5",
+              "start" : 18,
+              "velocity" : 0.81
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "D5",
+              "start" : 18.5,
+              "velocity" : 0.74
+            },
+            {
+              "length" : 0.713,
+              "pitch" : "E5",
+              "start" : 19,
+              "velocity" : 0.74
+            },
+            {
+              "length" : 0.238,
+              "pitch" : "F#5",
+              "start" : 19.75,
+              "velocity" : 0.71
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "F#5",
+              "start" : 20,
+              "velocity" : 0.83
+            },
+            {
+              "length" : 1.425,
+              "pitch" : "E5",
+              "start" : 20.5,
+              "velocity" : 0.66
+            },
+            {
+              "length" : 1.75,
+              "pitch" : "F#5",
+              "start" : 22,
+              "velocity" : 0.81
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "E5",
+              "start" : 24,
+              "velocity" : 0.89
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "E5",
+              "start" : 25,
+              "velocity" : 0.72
+            },
+            {
+              "length" : 2.375,
+              "pitch" : "F#5",
+              "start" : 25.5,
+              "velocity" : 0.74
+            },
+            {
+              "length" : 1.9,
+              "pitch" : "E5",
+              "start" : 28,
+              "velocity" : 0.87
+            },
+            {
+              "length" : 1.95,
+              "pitch" : "A4",
+              "start" : 30,
+              "velocity" : 0.86
+            }
+          ],
+          "replace" : true
+        }
+      }
+    },
+    {
+      "bars" : 8,
+      "chordBeats" : 8,
+      "name" : "chorus",
+      "progression" : "IVmaj7 V iii vi",
+      "tracks" : {
+        "Lead" : {
+          "notes" : [
+            {
+              "length" : 0.95,
+              "pitch" : "C#5",
+              "start" : 0,
+              "velocity" : 0.9
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "C#5",
+              "start" : 1,
+              "velocity" : 0.68
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "A4",
+              "start" : 2,
+              "velocity" : 0.88
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "C#5",
+              "start" : 2.5,
+              "velocity" : 0.66
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "E5",
+              "start" : 3,
+              "velocity" : 0.68
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "C#5",
+              "start" : 4,
+              "velocity" : 0.88
+            },
+            {
+              "length" : 1.425,
+              "pitch" : "B4",
+              "start" : 4.5,
+              "velocity" : 0.73
+            },
+            {
+              "length" : 1.75,
+              "pitch" : "A4",
+              "start" : 6,
+              "velocity" : 0.83
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "B4",
+              "start" : 8,
+              "velocity" : 0.87
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "B4",
+              "start" : 9,
+              "velocity" : 0.67
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "E4",
+              "start" : 10,
+              "velocity" : 0.85
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "G#4",
+              "start" : 10.5,
+              "velocity" : 0.68
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "B4",
+              "start" : 11,
+              "velocity" : 0.66
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "B4",
+              "start" : 12,
+              "velocity" : 0.81
+            },
+            {
+              "length" : 0.713,
+              "pitch" : "G#4",
+              "start" : 13,
+              "velocity" : 0.67
+            },
+            {
+              "length" : 0.238,
+              "pitch" : "F#4",
+              "start" : 13.75,
+              "velocity" : 0.74
+            },
+            {
+              "length" : 1.75,
+              "pitch" : "E4",
+              "start" : 14,
+              "velocity" : 0.87
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "E4",
+              "start" : 16,
+              "velocity" : 0.81
+            },
+            {
+              "length" : 0.713,
+              "pitch" : "G#4",
+              "start" : 17,
+              "velocity" : 0.73
+            },
+            {
+              "length" : 0.713,
+              "pitch" : "B4",
+              "start" : 17.75,
+              "velocity" : 0.72
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "E5",
+              "start" : 18.5,
+              "velocity" : 0.74
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "E5",
+              "start" : 19,
+              "velocity" : 0.66
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "F#5",
+              "start" : 19.5,
+              "velocity" : 0.65
+            },
+            {
+              "length" : 0.713,
+              "pitch" : "E5",
+              "start" : 20,
+              "velocity" : 0.89
+            },
+            {
+              "length" : 0.238,
+              "pitch" : "E5",
+              "start" : 20.75,
+              "velocity" : 0.7
+            },
+            {
+              "length" : 1.75,
+              "pitch" : "C#5",
+              "start" : 22,
+              "velocity" : 0.84
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "C#5",
+              "start" : 24,
+              "velocity" : 0.81
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "C#5",
+              "start" : 25,
+              "velocity" : 0.71
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "A4",
+              "start" : 26,
+              "velocity" : 0.8
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "C#5",
+              "start" : 26.5,
+              "velocity" : 0.69
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "E5",
+              "start" : 27,
+              "velocity" : 0.66
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "C#5",
+              "start" : 28,
+              "velocity" : 0.84
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "B4",
+              "start" : 29,
+              "velocity" : 0.65
+            },
+            {
+              "length" : 1.95,
+              "pitch" : "A4",
+              "start" : 30,
+              "velocity" : 0.86
+            }
+          ],
+          "replace" : true
+        }
+      }
+    },
+    {
+      "bars" : 8,
+      "chordBeats" : 8,
+      "name" : "bridge",
+      "progression" : "ii7 V7 Imaj7 vi7",
+      "tracks" : {
+        "Lead" : {
+          "notes" : [
+            {
+              "length" : 1.9,
+              "pitch" : "A4",
+              "start" : 0,
+              "velocity" : 0.8
+            },
+            {
+              "length" : 0.713,
+              "pitch" : "B4",
+              "start" : 2,
+              "velocity" : 0.9
+            },
+            {
+              "length" : 1.188,
+              "pitch" : "D5",
+              "start" : 2.75,
+              "velocity" : 0.69
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "F#5",
+              "start" : 4,
+              "velocity" : 0.87
+            },
+            {
+              "length" : 1.75,
+              "pitch" : "B4",
+              "start" : 6,
+              "velocity" : 0.82
+            },
+            {
+              "length" : 1.9,
+              "pitch" : "B4",
+              "start" : 8,
+              "velocity" : 0.84
+            },
+            {
+              "length" : 0.713,
+              "pitch" : "B4",
+              "start" : 10,
+              "velocity" : 0.84
+            },
+            {
+              "length" : 1.188,
+              "pitch" : "D5",
+              "start" : 10.75,
+              "velocity" : 0.7
+            },
+            {
+              "length" : 1.9,
+              "pitch" : "E5",
+              "start" : 12,
+              "velocity" : 0.82
+            },
+            {
+              "length" : 1.75,
+              "pitch" : "E5",
+              "start" : 14,
+              "velocity" : 0.81
+            },
+            {
+              "length" : 1.9,
+              "pitch" : "E5",
+              "start" : 16,
+              "velocity" : 0.85
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "E5",
+              "start" : 18,
+              "velocity" : 0.83
+            },
+            {
+              "length" : 1.425,
+              "pitch" : "F#5",
+              "start" : 18.5,
+              "velocity" : 0.66
+            },
+            {
+              "length" : 0.95,
+              "pitch" : "E5",
+              "start" : 20,
+              "velocity" : 0.81
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "C#5",
+              "start" : 21,
+              "velocity" : 0.67
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "B4",
+              "start" : 21.5,
+              "velocity" : 0.69
+            },
+            {
+              "length" : 1.75,
+              "pitch" : "A4",
+              "start" : 22,
+              "velocity" : 0.84
+            },
+            {
+              "length" : 1.9,
+              "pitch" : "A4",
+              "start" : 24,
+              "velocity" : 0.89
+            },
+            {
+              "length" : 0.713,
+              "pitch" : "A4",
+              "start" : 26,
+              "velocity" : 0.88
+            },
+            {
+              "length" : 1.188,
+              "pitch" : "B4",
+              "start" : 26.75,
+              "velocity" : 0.72
+            },
+            {
+              "length" : 1.425,
+              "pitch" : "E5",
+              "start" : 28,
+              "velocity" : 0.83
+            },
+            {
+              "length" : 0.475,
+              "pitch" : "A4",
+              "start" : 29.5,
+              "velocity" : 0.74
+            },
+            {
+              "length" : 1.95,
+              "pitch" : "A4",
+              "start" : 30,
+              "velocity" : 0.82
+            }
+          ],
+          "replace" : true
+        }
+      }
+    },
+    {
+      "bars" : 4,
+      "chordBeats" : 8,
+      "name" : "outro",
+      "progression" : "IV I",
+      "tracks" : {
+        "Chords" : {
+          "pattern" : {
+            "kind" : "chords",
+            "style" : "pad"
+          }
+        },
+        "Drums" : {
+          "pattern" : {
+            "fill" : false,
+            "kind" : "drums",
+            "style" : "sparse"
+          }
+        },
+        "Lead" : {
+          "mute" : true
+        }
+      }
+    }
+  ],
+  "seed" : 2,
+  "tempo" : 62,
+  "timeSignature" : [
+    4,
+    4
+  ],
+  "tracks" : [
+    {
+      "instrument" : "subBass",
+      "name" : "Bass",
+      "pattern" : {
+        "kind" : "bass",
+        "style" : "sustained"
+      },
+      "volume" : 0.6
+    },
+    {
+      "instrument" : "pad",
+      "name" : "Chords",
+      "pattern" : {
+        "kind" : "chords",
+        "style" : "pad"
+      },
+      "reverb" : 0.6,
+      "volume" : 0.7
+    },
+    {
+      "delay" : 0.35,
+      "instrument" : "bell",
+      "name" : "Arp",
+      "pan" : 0.3,
+      "pattern" : {
+        "kind" : "arpeggio",
+        "rate" : 1,
+        "style" : "random"
+      },
+      "reverb" : 0.6,
+      "volume" : 0.35
+    },
+    {
+      "delay" : 0.25,
+      "instrument" : "softLead",
+      "name" : "Lead",
+      "pan" : -0.1,
+      "pattern" : {
+        "kind" : "melody",
+        "style" : "sparse"
+      },
+      "reverb" : 0.5,
+      "volume" : 0.5
+    },
+    {
+      "instrument" : "drums",
+      "name" : "Drums",
+      "pattern" : {
+        "kind" : "drums",
+        "style" : "sparse"
+      },
+      "volume" : 0.4
+    }
+  ]
+}

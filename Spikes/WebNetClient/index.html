@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>WebNetClient</title>
+<style>
+  html, body { margin: 0; background: #202020; color: #ddd; font: 14px ui-monospace, monospace; }
+  pre { padding: 16px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<pre id="out">Starting…</pre>
+<!-- PackageToJS's loader imports the WASI shim by package name; check.mjs serves it at ./wasi-shim/. -->
+<script type="importmap">{ "imports": { "@bjorn3/browser_wasi_shim": "./wasi-shim/index.js" } }</script>
+<script type="module">
+  // Served from the PackageToJS output folder (index.js is its loader).
+  import { init } from "./index.js";
+  const params = new URLSearchParams(location.search);
+  globalThis.acro = { netURL: params.get("server") ?? `ws://${location.hostname}:7778/`, netLabel: params.get("label") ?? "web", netToken: params.get("token") ?? undefined };
+  const out = document.getElementById("out");
+  setInterval(() => { if (globalThis.acroNet) out.textContent = JSON.stringify(JSON.parse(globalThis.acroNet), null, 2); }, 250);
+  init().catch((e) => console.error("[acro] start failed", e));
+</script>
+</body>
+</html>
