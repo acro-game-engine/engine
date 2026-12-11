@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/banner.png" alt="Acro: 3D game engine and editor, written in Swift" width="100%"></p>
+<p align="center"><img src="docs/images/banner.png" alt="Acro: 2D and 3D game engine and editor, written in Swift" width="100%"></p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MPL--2.0-blue" alt="License: MPL 2.0"></a>
@@ -7,7 +7,7 @@
   <a href="https://acro-game-engine.github.io/engine/documentation/engine/"><img src="https://img.shields.io/badge/docs-API%20reference-informational" alt="Documentation"></a>
 </p>
 
-Acro is a cross-platform 3D game engine written in Swift. It renders with Metal on macOS and Vulkan on Linux and Windows. You write games in plain Swift as a package that depends on this one, and run them standalone, in the editor, or as dedicated servers.
+Acro is a cross-platform 2D and 3D game engine written in Swift. It renders with Metal on macOS and Vulkan on Linux and Windows. You write games in plain Swift as a package that depends on this one, and run them standalone, in the editor, or as dedicated servers.
 
 This repository is the engine: the `Engine` library, `EngineMCP`, the `GameRunner` host, networking and server tools, and their tests. Its sibling repositories are:
 

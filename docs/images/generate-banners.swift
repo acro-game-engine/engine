@@ -128,7 +128,7 @@ func render(_ name: String, width: Int, height: Int, _ draw: (CGContext, CGSize)
     print("wrote \(url.path)")
 }
 
-let tagline = "3D game engine and editor, written in Swift"
+let tagline = "2D and 3D game engine and editor, written in Swift"
 let platforms = "Metal  ·  Vulkan  ·  macOS  ·  Linux  ·  Windows"
 let muted = hex(0xB8BCCC)
 
