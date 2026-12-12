@@ -296,3 +296,71 @@ private func library(_ clips: [AnimationClip]) -> AnimationLibrary {
 private extension SIMD4<Float> {
     var array: [Float] { [x, y, z, w] }
 }
+
+// MARK: Blend shapes before skinning (Roadmap 8C)
+
+extension SkinningTests {
+    /// A skinned strip of four vertices, the top two on joint 1; target "lift" moves vertex 3 up by 1.
+    private static func morphedSkinnedMesh() -> MeshGeometry {
+        var geometry = MeshGeometry(
+            vertices: [Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(1, 1, 0)].map { MeshVertex(position: $0, normal: Vec3(0, 0, 1)) },
+            indices: [0, 1, 2, 2, 1, 3],
+            skin: [SkinInfluence(joint: 0), SkinInfluence(joint: 0), SkinInfluence(joint: 1), SkinInfluence(joint: 1)])
+        geometry.morphTargets = [MorphTarget(name: "lift", indices: [3], positions: [Vec3(0, 1, 0)])]
+        return geometry
+    }
+
+    @MainActor @Test func face8CWeightsApplyBeforeSkinning() throws {
+        let world = World()
+        let root = world.spawn(Transform(), Name("Root"))
+        // Joint 1 turned a quarter turn about Z at the origin: posed vertices turn with it.
+        let tip = world.spawn(Transform(rotation: Quat(angle: .pi / 2, axis: Vec3(0, 0, 1))), Name("Tip"))
+        world.setParent(tip, to: root)
+        let mesh = world.spawn(Transform(), MeshRenderer(mesh: MeshHandle("strip"), material: .default),
+                               Skin(joints: [root, tip], inverseBindMatrices: [.identity, .identity]), BlendShapes(weights: ["lift": 1]))
+        let system = BlendShapeSystem(meshes: { $0 == "strip" ? Self.morphedSkinnedMesh() : nil })
+        world.update(dt: 0)
+        system.update(world)
+
+        // The entity draws its own copy: still skinned, the offset in the bind pose.
+        let shapes = try #require(world.get(BlendShapes.self, for: mesh))
+        #expect(shapes.names == ["lift"] && shapes.morphedMesh.hasPrefix("morph:"))
+        let drawn = try #require(world.runtimeMeshes.mesh(shapes.morphedMesh))
+        #expect(drawn.skin?.count == 4 && drawn.morphTargets == nil)
+        #expect(approx(drawn.vertices[3].position, Vec3(1, 2, 0)) && approx(drawn.vertices[2].position, Vec3(0, 1, 0)))
+
+        // Skinning that copy turns the offset with the joint (morph, then skin): (1, 2) → (-2, 1).
+        let skin = try #require(world.get(Skin.self, for: mesh))
+        let joints = SkinPose.joints(of: skin, meshWorld: .identity, jointCount: 2) { world.get(GlobalTransform.self, for: $0)?.matrix }
+        let posed = joints[1] * Vec4(drawn.vertices[3].position, 1)
+        #expect(approx(Vec3(posed.x, posed.y, posed.z), Vec3(-2, 1, 0)))
+
+        // A new weight updates only the target's vertices in place (the span renderers copy).
+        let before = world.runtimeMeshes.vertexRevision
+        world.modify(BlendShapes.self, for: mesh) { $0.weights["lift"] = 0.5 }
+        system.update(world)
+        let change = try #require(world.runtimeMeshes.vertexChangeSpans(since: before, meshesSince: world.runtimeMeshes.revision).first)
+        #expect(change.changed == 3..<4 && approx(change.vertices[3].position, Vec3(1, 1.5, 0)))
+        #expect(system.uploadedVertices == 1)
+        // Unchanged weights copy nothing.
+        system.update(world)
+        #expect(system.appliedCount == 0)
+        // Without the component the copy goes away.
+        world.remove(BlendShapes.self, from: mesh)
+        system.update(world)
+        #expect(world.runtimeMeshes.mesh(shapes.morphedMesh) == nil)
+    }
+
+    @MainActor @Test func face8CAnimatorDrivesMorphWeightsByName() throws {
+        let world = World()
+        let node = world.spawn(Transform(), Name("Face"), BlendShapes())
+        let channel = MorphWeightChannel(target: 0, names: ["smile", "jawOpen"],
+                                         sampler: AnimationSampler(times: [0, 1], values: [0, 0, 1, 0.5]))
+        let clips = library([AnimationClip(name: "Talk", channels: [], morphChannels: [channel])])
+        world.addAnimationSystem(clips)
+        world.add(Animator(targets: [node], restPose: [Transform()], clip: AnimationClipHandle("Talk"), loops: false), to: node)
+        world.update(dt: 0.5)
+        let weights = try #require(world.get(BlendShapes.self, for: node)?.weights)
+        #expect(approx(weights["smile"] ?? -1, 0.5) && approx(weights["jawOpen"] ?? -1, 0.25))
+    }
+}

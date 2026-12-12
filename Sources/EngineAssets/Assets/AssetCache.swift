@@ -107,6 +107,8 @@ package enum AssetArtifacts {
         var skinned: Bool?
         /// The mesh's file ends with one `VertexPaint` per vertex (8 × Float), after any skin.
         var painted: Bool?
+        /// The mesh's morph targets, in their own file (`MorphTargetCodec`); packs store it like any file.
+        package var morphFile: String?
         var width: Int?
         var height: Int?
         var srgb: Bool?
@@ -165,6 +167,11 @@ package enum AssetArtifacts {
                 entry.file = file
                 entry.vertexCount = geometry.vertices.count
                 entry.indexCount = geometry.indices.count
+                if let targets = geometry.morphTargets, !targets.isEmpty {
+                    let morphFile = "morph-\(n).bin"
+                    files[morphFile] = MorphTargetCodec.encode(targets)
+                    entry.morphFile = morphFile
+                }
             case .texture(let texture):
                 let file = "texture-\(n).bin"
                 switch texture.pixels {
@@ -255,7 +262,13 @@ package enum AssetArtifacts {
                         return SkinInfluence(joints: joints, weights: weights)
                     }
                 }
-                value = .mesh(MeshGeometry(vertices: vertices, indices: indices, skin: skin, paint: paint))
+                var geometry = MeshGeometry(vertices: vertices, indices: indices, skin: skin, paint: paint)
+                if let morphFile = entry.morphFile {
+                    guard let data = contents(morphFile), let targets = MorphTargetCodec.decode(data),
+                          targets.allSatisfy({ $0.isValid(vertexCount: vertexCount) }) else { return nil }
+                    geometry.morphTargets = targets
+                }
+                value = .mesh(geometry)
             case .texture:
                 guard let file = entry.file, let width = entry.width, let height = entry.height,
                       let bytes = contents(file) else { return nil }
@@ -331,5 +344,71 @@ package enum ContentHash {
 
     package static func hex(contentsOf url: URL) throws -> String {
         try hex(Data(contentsOf: url, options: .mappedIfSafe))
+    }
+}
+
+/// The binary form of a mesh's morph targets in the import cache and packs: a UInt32 count, then
+/// per target its UTF-8 name (UInt32 length first), default weight (Float32), vertex count n (UInt32)
+/// and flags (UInt32: 1 normals, 2 tangents), then n UInt32 indices and n position offsets (3 ×
+/// Float32), then normal and tangent offsets when flagged. Little-endian, unaligned.
+enum MorphTargetCodec {
+    static func encode(_ targets: [MorphTarget]) -> Data {
+        var data = Data()
+        func u32(_ value: Int) { withUnsafeBytes(of: UInt32(value).littleEndian) { data.append(contentsOf: $0) } }
+        func f32(_ value: Float) { withUnsafeBytes(of: value.bitPattern.littleEndian) { data.append(contentsOf: $0) } }
+        func vectors(_ values: [Vec3]) { for v in values { f32(v.x); f32(v.y); f32(v.z) } }
+        u32(targets.count)
+        for target in targets {
+            let name = Array(target.name.utf8)
+            u32(name.count)
+            data.append(contentsOf: name)
+            f32(target.defaultWeight)
+            u32(target.indices.count)
+            u32((target.normals != nil ? 1 : 0) | (target.tangents != nil ? 2 : 0))
+            for index in target.indices { u32(Int(index)) }
+            vectors(target.positions)
+            if let normals = target.normals { vectors(normals) }
+            if let tangents = target.tangents { vectors(tangents) }
+        }
+        return data
+    }
+
+    static func decode(_ data: Data) -> [MorphTarget]? {
+        let bytes = [UInt8](data)
+        var offset = 0
+        func u32() -> Int? {
+            guard offset + 4 <= bytes.count else { return nil }
+            defer { offset += 4 }
+            return Int(bytes[offset]) | Int(bytes[offset + 1]) << 8 | Int(bytes[offset + 2]) << 16 | Int(bytes[offset + 3]) << 24
+        }
+        func f32() -> Float? { u32().map { Float(bitPattern: UInt32($0)) } }
+        func vectors(_ n: Int) -> [Vec3]? {
+            guard offset + n * 12 <= bytes.count else { return nil }
+            var out: [Vec3] = []
+            out.reserveCapacity(n)
+            for _ in 0..<n {
+                guard let x = f32(), let y = f32(), let z = f32() else { return nil }
+                out.append(Vec3(x, y, z))
+            }
+            return out
+        }
+        guard let count = u32(), count <= bytes.count else { return nil }
+        var targets: [MorphTarget] = []
+        for _ in 0..<count {
+            guard let nameLength = u32(), offset + nameLength <= bytes.count else { return nil }
+            let name = String(decoding: bytes[offset..<(offset + nameLength)], as: UTF8.self)
+            offset += nameLength
+            guard let weight = f32(), let n = u32(), let flags = u32(), offset + n * 4 <= bytes.count else { return nil }
+            var indices: [UInt32] = []
+            indices.reserveCapacity(n)
+            for _ in 0..<n { indices.append(UInt32(u32()!)) }
+            guard let positions = vectors(n) else { return nil }
+            let normals = flags & 1 != 0 ? vectors(n) : nil
+            let tangents = flags & 2 != 0 ? vectors(n) : nil
+            if flags & 1 != 0 && normals == nil || flags & 2 != 0 && tangents == nil { return nil }
+            targets.append(MorphTarget(name: name, defaultWeight: weight, indices: indices, positions: positions,
+                                       normals: normals, tangents: tangents))
+        }
+        return offset == bytes.count ? targets : nil
     }
 }

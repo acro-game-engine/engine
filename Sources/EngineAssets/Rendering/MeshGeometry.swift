@@ -91,6 +91,9 @@ public struct MeshGeometry: Sendable {
     /// the vertex paint shaders; ignored on skinned meshes), nil for none: such meshes draw exactly
     /// as before, with no paint stream.
     public var paint: [VertexPaint]?
+    /// Blend shapes (MorphTargets.swift): sparse vertex offsets a `BlendShapes` component weighs,
+    /// applied before skinning. nil for none.
+    public var morphTargets: [MorphTarget]? = nil
 
     public init(vertices: [MeshVertex], indices: [UInt32], skin: [SkinInfluence]? = nil, paint: [VertexPaint]? = nil) {
         self.vertices = vertices

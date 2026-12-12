@@ -192,6 +192,8 @@ public final class ScenePlayback {
         world.useWaterAssets { [assets] in assets() }
         // Cloth (Roadmap 6A): `Cloth` components stepped at the fixed step after animation.
         clothSystem = world.addClothSimulation(assets: { [assets] in assets() })
+        // Blend shapes (Roadmap 8C): morph targets weighed by animation and faces, applied before skinning.
+        world.addBlendShapes(assets: { [assets] in assets() })
         if world.existingStore(WeatherVolume.self) != nil {
             world.addCameraWeatherSystem()
             if let audio { world.addWeatherAudio(audio) }
@@ -201,6 +203,8 @@ public final class ScenePlayback {
         world.addWorldStreaming(assets: assets, mode: worldStreamingMode)?.source = worldStreamingSource
         world.addBehaviorTrees(name: Self.behaviorSystem, assets: assets, physics: { [weak self] in self?.physics })
         let dialogues = world.addDialogueSystem(assets: assets)
+        // Faces (Roadmap 8C): expressions, blinks and lip sync to the dialogue lines their characters say.
+        world.addFaces(assets: { [assets] in assets() })
         gameUI = world.addGameUI(assets: assets, in: uiRoot)
         gameUI?.images = uiImages
         gameUI?.input = context.input

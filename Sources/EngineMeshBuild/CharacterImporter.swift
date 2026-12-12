@@ -17,7 +17,8 @@ import EngineAssets
 /// - `animation/<name>`: the template's stock clips (`AnimationClip`s targeting the bones in order);
 /// - the main `prefab/<file name>`: a root named after the file with an `Animator`, the bone
 ///   hierarchy (attachments under their bones) and the body meshes, each with a `Skin` bound to
-///   the bones.
+///   the bones; the meshes of the face carry the face rig's blend shapes (`BlendShapes`,
+///   CharacterFaceRig.swift) and the root a `Face` whose speaker id is the file's name.
 ///
 /// The prefab is a scene-file prefab (like a `.prefab` file), since the `Animator` is a component
 /// node trees can't hold: it needs `Skin` and `Animator` registered with `ComponentRegistry`
@@ -36,7 +37,8 @@ public struct CharacterImporter: AssetImporter {
 
     public var name: String { BuiltInImporterName.character }
     public var fileExtensions: [String] { ["character"] }
-    public var version: Int { 5 }
+    /// 6: the face rig (morph targets on the body meshes, `BlendShapes` on them and a `Face` on the root).
+    public var version: Int { 6 }
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
         let build: CharacterBuild
@@ -82,6 +84,7 @@ public struct CharacterImporter: AssetImporter {
         // nails, body, legs, accent, shoe.sole, eye.sclera, eye.iris, eye.pupil, eye.cornea; other
         // rigs' parts are their regions).
         let bodyParts = rig.bodyParts(segments: build.segments, smooth: build.smooth)
+        var hasFace = false
         for region in build.grooms.keys.sorted() where CharacterRegion(rawValue: region).map({ r in !bodyParts.contains { $0.region == r } }) ?? false {
             context.warn("grooms: the \(build.template.rawValue) template has no '\(region)' region")
         }
@@ -93,6 +96,11 @@ public struct CharacterImporter: AssetImporter {
             asset.add(materialID, name: label, .material(part.look.material(region: build.color(part.region))))
             let renderer = MeshRenderer(mesh: MeshHandle(context.reference(meshID)), material: MaterialHandle(context.reference(materialID)))
             var components: [String: JSONValue] = ["MeshRenderer": try AssetJSON.value(renderer), "Skin": skin]
+            // The face rig's shapes (CharacterFaceRig.swift), weighed by the root's `Face`.
+            if part.geometry.morphTargets?.isEmpty == false {
+                components[BlendShapes.componentName] = try AssetJSON.value(BlendShapes())
+                hasFace = true
+            }
             // Fur on the region (its main part): skinned with it (GroomBuild.swift).
             if part.name == part.region.rawValue, let value = build.grooms[part.region.rawValue],
                let groom = Self.groom(value, owner: "grooms[\(part.region.rawValue)]", &context) {
@@ -138,6 +146,10 @@ public struct CharacterImporter: AssetImporter {
             }
         }
         scene.records[root].components["Animator"] = try Self.animatorJSON(animator, targets: boneIDs)
+        if hasFace {
+            // Expressions, blinks and lip sync (Face.swift); the speaker id is the file's name.
+            scene.records[root].components[Face.componentName] = try AssetJSON.value(Face(speaker: stem))
+        }
         if let ragdoll = build.ragdoll, ragdoll.enabled {
             scene.records[root].components["Ragdoll"] = try AssetJSON.value(rig.ragdoll(ragdoll))
         }

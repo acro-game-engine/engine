@@ -248,11 +248,15 @@ public struct DialogueNode: Codable, Equatable, Sendable {
     public var position: Vec2?
     /// A note for writers (not shown in game).
     public var comment: String
+    /// line: its voice recording, a path under `Assets/` or "asset:<id>" ("" for none). The speaking
+    /// character's `Face` plays it and lip-syncs to it (FaceSystem.swift); without one it lip-syncs to the text.
+    public var audio: String
 
     public init(id: String = "", type: DialogueNodeType = .line, speaker: String = "", text: String = "", key: String = "",
                 next: String = "", elseNext: String = "", choices: [DialogueChoice] = [], condition: String = "",
                 changes: [DialogueChange] = [], event: String = "", args: [String: JSONValue] = [:], position: Vec2? = nil,
-                comment: String = "") {
+                comment: String = "", audio: String = "") {
+        self.audio = audio
         self.id = id
         self.type = type
         self.speaker = speaker
@@ -270,7 +274,7 @@ public struct DialogueNode: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, type, speaker, text, key, next, elseNext = "else", choices, condition, changes, event, args, position, comment
+        case id, type, speaker, text, key, next, elseNext = "else", choices, condition, changes, event, args, position, comment, audio
     }
 
     public init(from decoder: any Decoder) throws {
@@ -289,7 +293,8 @@ public struct DialogueNode: Codable, Equatable, Sendable {
                   event: try c.decodeIfPresent(String.self, forKey: .event) ?? "",
                   args: try c.decodeIfPresent([String: JSONValue].self, forKey: .args) ?? [:],
                   position: position.flatMap { $0.count >= 2 ? Vec2($0[0], $0[1]) : nil },
-                  comment: try c.decodeIfPresent(String.self, forKey: .comment) ?? "")
+                  comment: try c.decodeIfPresent(String.self, forKey: .comment) ?? "",
+                  audio: try c.decodeIfPresent(String.self, forKey: .audio) ?? "")
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -308,6 +313,7 @@ public struct DialogueNode: Codable, Equatable, Sendable {
         if !args.isEmpty { try c.encode(args, forKey: .args) }
         if let position { try c.encode([position.x.rounded(), position.y.rounded()], forKey: .position) }
         if !comment.isEmpty { try c.encode(comment, forKey: .comment) }
+        if !audio.isEmpty { try c.encode(audio, forKey: .audio) }
     }
 
     /// The nodes this one can go to, with a label for each link ("next", "else", "choice 0"…), in order.

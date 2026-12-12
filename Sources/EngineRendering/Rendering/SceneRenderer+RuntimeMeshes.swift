@@ -33,29 +33,52 @@ extension SceneRenderer {
             runtimeSync.revision = registry.revision
             runtimeSync.keys = changes.meshKeys
         }
-        // Vertices replaced in place (cloth): copied into the meshes' buffers before the frame's
-        // passes (`uploadRuntimeVertices`); the CPU copy and bounds change now.
+        // Vertices replaced in place (cloth, blend shapes): copied into the meshes' buffers before
+        // the frame's passes (`uploadRuntimeVertices`), only the span that changed when known; the
+        // CPU copy and bounds change now.
         guard registry.vertexRevision != runtimeVertexSync else { return }
-        for (key, vertices) in registry.vertexChanges(since: runtimeVertexSync, meshesSince: seenRevision) {
-            guard let mesh = prep.meshes.id(of: key), mesh < geometries.count, geometries[mesh].vertices.count == vertices.count,
-                  !meshes[mesh].isSkinned else { continue }
+        for change in registry.vertexChangeSpans(since: runtimeVertexSync, meshesSince: seenRevision) {
+            let (key, vertices) = (change.key, change.vertices)
+            guard let mesh = prep.meshes.id(of: key), mesh < geometries.count, geometries[mesh].vertices.count == vertices.count
+            else { continue }
             geometries[mesh].vertices = vertices
             let bounds = geometries[mesh].bounds
             meshes[mesh].bounds = bounds
             prep.meshes.register(bounds, key: key)
-            pendingVertexUploads[mesh] = vertices
+            if meshes[mesh].isSkinned {
+                // Posed bounds come from each joint's vertices, which the shapes moved.
+                prep.skinnedMeshes[mesh] = SkinnedMeshInfo(jointBounds: geometries[mesh].jointBounds)
+            }
+            let span = change.changed ?? 0..<vertices.count
+            if let pending = pendingVertexUploads[mesh] {
+                pendingVertexUploads[mesh] = min(pending.lowerBound, span.lowerBound)..<max(pending.upperBound, span.upperBound)
+            } else {
+                pendingVertexUploads[mesh] = span
+            }
         }
         runtimeVertexSync = registry.vertexRevision
     }
 
     /// Copies the runtime vertices `syncRuntimeMeshes` queued into their meshes' vertex buffers
-    /// (`RenderDevice.updateBuffer`, Metal and Vulkan alike). Between passes, before the first.
+    /// (`RenderDevice.updateBuffer`, Metal and Vulkan alike): the queued span of each, as
+    /// `SkinnedMeshVertex`es (with the mesh's joints and weights) for skinned meshes. Between
+    /// passes, before the first.
     func uploadRuntimeVertices(frame: Frame) {
         guard !pendingVertexUploads.isEmpty else { return }
         for mesh in pendingVertexUploads.keys.sorted() {
-            guard let vertices = pendingVertexUploads[mesh], mesh < meshes.count else { continue }
+            guard let span = pendingVertexUploads[mesh], mesh < meshes.count, mesh < geometries.count else { continue }
+            let geometry = geometries[mesh]
+            let range = max(span.lowerBound, 0)..<min(span.upperBound, geometry.vertices.count)
+            guard !range.isEmpty else { continue }
             do {
-                try device.updateBuffer(meshes[mesh].vertexBuffer, elements: vertices)
+                if meshes[mesh].isSkinned, let skin = geometry.skin, skin.count == geometry.vertices.count {
+                    let skinned = range.map { SkinnedMeshVertex(geometry.vertices[$0], skin: skin[$0]) }
+                    try device.updateBuffer(meshes[mesh].vertexBuffer, offset: range.lowerBound * MemoryLayout<SkinnedMeshVertex>.stride,
+                                            elements: skinned)
+                } else if !meshes[mesh].isSkinned {
+                    try device.updateBuffer(meshes[mesh].vertexBuffer, offset: range.lowerBound * MemoryLayout<MeshVertex>.stride,
+                                            elements: Array(geometry.vertices[range]))
+                }
             } catch {
                 print("SceneRenderer: runtime vertex upload failed: \(error)")
             }

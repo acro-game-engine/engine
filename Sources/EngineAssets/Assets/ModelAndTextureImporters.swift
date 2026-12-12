@@ -184,7 +184,8 @@ enum CompressedTextureCache {
 /// - `prefab/<file name>`, the main object: the scene's node tree, laid out like
 ///   `ImportedModel.instantiate` (multi-primitive meshes get one child node per primitive).
 ///   Skinned meshes keep their joint influences (`MeshGeometry.skin`) and their nodes a
-///   `PrefabSkin`, so instances get a `Skin` and animate;
+///   `PrefabSkin`, so instances get a `Skin` and animate; meshes with morph targets keep them
+///   (`MeshGeometry.morphTargets`) and their nodes a `BlendShapes` at the file's default weights;
 /// - `animation/<name>` per animation (`animation/Animation <index>` when unnamed): an `AnimationClip`
 ///   whose channel targets are the prefab's node numbers (depth first, as `PrefabSkin`), so an
 ///   `Animator` bound to an instance (`World.animationRig(of:)`) plays it, and records that node
@@ -259,7 +260,8 @@ public struct GLTFImporter: AssetImporter {
     /// 3: skins (joint influences in the mesh cache, `PrefabSkin` on the prefab's nodes).
     /// 4: animation clips (`animation/<name>` sub-assets).
     /// 5: clips record the model's skeleton (`AnimationClip.skeleton`), for retargeting.
-    public var version: Int { 5 }
+    /// 6: morph targets (in the mesh cache, `BlendShapes` on the prefab's nodes) and `weights` clips.
+    public var version: Int { 6 }
     public var defaultSettings: Settings { Settings() }
 
     public func importAsset(_ context: inout ImportContext, settings: Settings) throws -> ImportedAsset {
@@ -371,13 +373,16 @@ public struct GLTFImporter: AssetImporter {
                         result.mesh = ref
                         result.material = material(mesh.primitives[0].material)
                         result.skin = skin(source.skin, mesh.primitives[0])
+                        result.blendShapes = mesh.primitives[0].geometry.morphTargets.map { BlendShapes(defaults: $0) }
                     }
                 } else {
                     for (p, primitive) in mesh.primitives.enumerated() {
                         guard let ref = refs[p] else { continue }
-                        result.children.append(PrefabNode(name: "\(mesh.name ?? "Mesh \(meshIndex)") [\(p)]",
-                                                          mesh: ref, material: material(primitive.material),
-                                                          skin: skin(source.skin, primitive)))
+                        var child = PrefabNode(name: "\(mesh.name ?? "Mesh \(meshIndex)") [\(p)]",
+                                               mesh: ref, material: material(primitive.material),
+                                               skin: skin(source.skin, primitive))
+                        child.blendShapes = primitive.geometry.morphTargets.map { BlendShapes(defaults: $0) }
+                        result.children.append(child)
                         nodeCount += 1
                     }
                 }
@@ -408,6 +413,12 @@ public struct GLTFImporter: AssetImporter {
             var retargeted = clip
             retargeted.skeleton = skeleton
             retargeted.channels = clip.channels.compactMap { channel in
+                guard let number = nodeNumbers[channel.target] else { return nil }
+                var channel = channel
+                channel.target = number
+                return channel
+            }
+            retargeted.morphChannels = clip.morphChannels?.compactMap { channel in
                 guard let number = nodeNumbers[channel.target] else { return nil }
                 var channel = channel
                 channel.target = number

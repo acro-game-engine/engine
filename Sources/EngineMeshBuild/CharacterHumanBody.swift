@@ -357,6 +357,8 @@ struct HumanBodyBuilder {
                                            look: HumanTag.looks[Int(tag)]))
         }
         parts += eyeParts(scale: scale)
+        // The face rig's blend shapes (CharacterFaceRig.swift), cached with the body.
+        if let landmarks = FaceLandmarks.human(rig) { parts = CharacterFaceRig.rigged(parts, landmarks: landmarks) }
         let scalp = scalpMesh(surfaces[0].1, scale: scale)
         return HumanBodyMeshes(parts: parts, scalp: scalp, seconds: Date().timeIntervalSince(start))
     }

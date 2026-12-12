@@ -89,6 +89,51 @@ public struct AnimationSampler: Codable, Equatable, Sendable {
 
     /// The last key's time.
     public var endTime: Float { times.last ?? 0 }
+
+    /// `count` values per key (morph target weights) at `time`, interpolated like the other
+    /// samplers (cubic splines hold in-tangents, values and out-tangents, `count` each, per key).
+    public func sampleVector(at time: Float, count: Int) -> [Float] {
+        guard !times.isEmpty, count > 0 else { return Array(repeating: 0, count: max(count, 0)) }
+        let (k, u, dt) = segment(time)
+        let stride = interpolation == .cubicSpline ? count * 3 : count
+        let valueOffset = interpolation == .cubicSpline ? count : 0
+        func value(_ key: Int, _ i: Int) -> Float {
+            let index = key * stride + valueOffset + i
+            return index < values.count ? values[index] : 0
+        }
+        if u == 0 && dt == 0 || interpolation == .step { return (0..<count).map { value(k, $0) } }
+        switch interpolation {
+        case .step, .linear:
+            return (0..<count).map { value(k, $0) + (value(k + 1, $0) - value(k, $0)) * u }
+        case .cubicSpline:
+            let u2 = u * u, u3 = u2 * u
+            let h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2
+            return (0..<count).map { i in
+                let outTangent = values[min(k * stride + 2 * count + i, values.count - 1)]
+                let inTangent = values[min((k + 1) * stride + i, values.count - 1)]
+                return h00 * value(k, i) + h10 * dt * outTangent + h01 * value(k + 1, i) + h11 * dt * inTangent
+            }
+        }
+    }
+}
+
+/// Morph target weights of one target's mesh over time (glTF `weights` channels): one weight per
+/// name per key, the names those of the mesh's morph targets (`BlendShapes` keys). `target`
+/// indexes `Animator.targets` like `AnimationChannel.target`; the weights go to the `BlendShapes`
+/// on that entity and on its children (a glTF mesh with several primitives).
+public struct MorphWeightChannel: Codable, Equatable, Sendable {
+    public var target: Int
+    public var names: [String]
+    public var sampler: AnimationSampler
+
+    public init(target: Int, names: [String], sampler: AnimationSampler) {
+        self.target = target
+        self.names = names
+        self.sampler = sampler
+    }
+
+    /// The weights at `time`, one per name.
+    public func sample(at time: Float) -> [Float] { sampler.sampleVector(at: time, count: names.count) }
 }
 
 /// One animated property of one target: `target` indexes `Animator.targets` (for imported
@@ -130,14 +175,27 @@ public struct AnimationClip: Codable, Equatable, Sendable {
     /// The skeleton the channel targets index (imported glTF clips record their model's node
     /// tree), so the clip can be retargeted to another (`retargeted(to:options:)`). Nil when unknown.
     public var skeleton: AnimationSkeleton?
+    /// Morph target weights it animates (glTF `weights` channels, Roadmap 8C); nil for none.
+    public var morphChannels: [MorphWeightChannel]?
 
     public init(name: String, channels: [AnimationChannel], duration: Float? = nil, events: [AnimationEvent] = [],
-                skeleton: AnimationSkeleton? = nil) {
+                skeleton: AnimationSkeleton? = nil, morphChannels: [MorphWeightChannel]? = nil) {
         self.name = name
         self.channels = channels
-        self.duration = duration ?? channels.map(\.sampler.endTime).max() ?? 0
+        self.duration = duration ?? (channels.map(\.sampler.endTime) + (morphChannels ?? []).map(\.sampler.endTime)).max() ?? 0
         self.events = events.sorted { $0.time < $1.time }
         self.skeleton = skeleton
+        self.morphChannels = morphChannels
+    }
+
+    /// Adds each morph channel's weights at `time`, times `weight`, to `into` (by target, then
+    /// blend shape name).
+    public func sampleMorphWeights(at time: Float, weight: Float, into out: inout [Int: [String: Float]]) {
+        guard let morphChannels, weight != 0 else { return }
+        for channel in morphChannels {
+            let values = channel.sample(at: time)
+            for (name, value) in zip(channel.names, values) { out[channel.target, default: [:]][name, default: 0] += value * weight }
+        }
     }
 
     /// Writes the clip's values at `time` (seconds, not wrapped) into `pose`. Channels whose

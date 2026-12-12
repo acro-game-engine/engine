@@ -65,13 +65,29 @@ struct GLTFDocument: Decodable {
         var indices: Int?
         var material: Int?
         var mode: Int?
-        /// Morph targets (not imported; only their presence is noted).
+        /// Morph targets: attribute name (`POSITION`, `NORMAL`, `TANGENT`) to accessor.
         var targets: [[String: Int]]?
     }
 
     struct Mesh: Decodable {
         var primitives: [Primitive]
         var name: String?
+        /// Default morph target weights.
+        var weights: [Float]?
+        /// `extras.targetNames`, the de facto standard for morph target names (read only when
+        /// `extras` is an object holding an array of strings there).
+        var targetNames: [String]?
+
+        private enum CodingKeys: String, CodingKey { case primitives, name, weights, extras }
+        private struct Extras: Decodable { var targetNames: [String]? }
+
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            primitives = try c.decode([Primitive].self, forKey: .primitives)
+            name = try c.decodeIfPresent(String.self, forKey: .name)
+            weights = try c.decodeIfPresent([Float].self, forKey: .weights)
+            targetNames = (try? c.decodeIfPresent(Extras.self, forKey: .extras))??.targetNames
+        }
     }
 
     struct Node: Decodable {

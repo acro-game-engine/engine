@@ -224,6 +224,7 @@ public struct RenderPrep {
         let hasLODs = world.existingStore(MeshLOD.self) != nil
         let hasGrooms = world.existingStore(GroomRenderer.self) != nil
         let hasCloth = world.existingStore(Cloth.self) != nil
+        let hasBlendShapes = world.existingStore(BlendShapes.self) != nil
         let hasDrawDistances = world.existingStore(DrawDistance.self) != nil && lodViewpoint != nil
         let drawSettings = hasDrawDistances ? Self.findDrawDistanceSettings(in: world) : DrawDistanceSettings()
         worldStats = RenderPrepStats()
@@ -259,6 +260,11 @@ public struct RenderPrep {
             if hasCloth, meshKey == renderer.mesh.key, let cloth = world.get(Cloth.self, for: entity), !cloth.simulatedMesh.isEmpty,
                meshes.contains(cloth.simulatedMesh) {
                 meshKey = cloth.simulatedMesh
+            }
+            // Blend shapes (BlendShapes.swift) draw their entity's morphed copy of the mesh.
+            if hasBlendShapes, meshKey == renderer.mesh.key, let shapes = world.get(BlendShapes.self, for: entity),
+               !shapes.morphedMesh.isEmpty, meshes.contains(shapes.morphedMesh) {
+                meshKey = shapes.morphedMesh
             }
             let mesh = meshes.id(of: meshKey), material = materials.id(of: materialKey)
             guard let mesh, let material else {

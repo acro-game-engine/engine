@@ -554,3 +554,93 @@ private func decode(_ json: String) throws -> DialogueAsset { try DialogueAsset.
     var shown: [String] = []
     func present(_ runner: DialogueRunner?) { shown.append(runner?.currentNode ?? "-") }
 }
+
+// MARK: Lip sync (Roadmap 8C)
+
+/// A test voice at 16 kHz: 0.2 s of silence, 0.3 s of an open vowel (800 and 1200 Hz), 0.2 s of
+/// hiss (high-passed noise), 0.2 s of silence.
+private func testVoice() -> [Float] {
+    let rate: Float = 16_000
+    var samples = [Float](repeating: 0, count: Int(rate * 0.2))
+    for i in 0..<Int(rate * 0.3) {
+        let t = Float(i) / rate
+        samples.append(0.5 * sinf(2 * .pi * 800 * t) + 0.35 * sinf(2 * .pi * 1200 * t))
+    }
+    var seed: UInt32 = 12345
+    var last: Float = 0
+    for _ in 0..<Int(rate * 0.2) {
+        seed = seed &* 1_664_525 &+ 1_013_904_223
+        let noise = Float(seed >> 8) / Float(1 << 24) - 0.5
+        samples.append((noise - last) * 0.6)
+        last = noise
+    }
+    samples += [Float](repeating: 0, count: Int(rate * 0.2))
+    return samples
+}
+
+extension DialogueTests {
+    @Test func face8CVisemesFromTextAreTimedToTheLine() throws {
+        // m a m a: 0.6 + 1 + 0.6 + 1 units over one second.
+        let track = LipSync.track(text: "mama", duration: 1)
+        #expect(track.keys.map(\.viseme) == [.PP, .aa, .PP, .aa, .sil])
+        let times = track.keys.map(\.time)
+        for (time, expected) in zip(times, [0, 0.1875, 0.5, 0.6875, 1] as [Float]) { #expect(abs(time - expected) < 1e-5) }
+        #expect(track == LipSync.track(text: "mama", duration: 1), "deterministic")
+        // Punctuation pauses; digraphs are one sound.
+        let sentence = LipSync.track(text: "Thank you, Shep.")
+        #expect(sentence.keys.first?.viseme == .TH && sentence.keys.contains { $0.viseme == .CH })
+        #expect(sentence.keys.contains { $0.viseme == .sil && $0.time > 0 })
+        #expect(abs(sentence.duration - (LipSync.speakingDuration("Thank you, Shep.") + 0.1)) < 1e-4)
+        // Sampling crossfades from one key into the next.
+        let mid = track.sample(at: 0.1875 + track.blend / 2)
+        #expect(abs((mid[.aa] ?? 0) - 0.5) < 1e-4 && (mid[.PP] ?? 0) > 0.4)
+        #expect(track.sample(at: 2).isEmpty)
+    }
+
+    @Test func face8CVisemesFromAudioFollowLoudnessAndSpectrum() throws {
+        let samples = testVoice()
+        let track = LipSync.track(samples: samples, sampleRate: 16_000)
+        #expect(track == LipSync.track(samples: samples, sampleRate: 16_000), "deterministic")
+        #expect(abs(track.duration - 0.9) < 1e-3)
+        // Silence, then the vowel from 0.2 s, the hiss from 0.5 s, silence from 0.7 s (to a window).
+        let window = 1 / LipSync.windowRate
+        #expect(track.keys.first?.viseme == .sil)
+        let vowel = try #require(track.keys.first { $0.viseme != .sil })
+        #expect(vowel.viseme == .aa && abs(vowel.time - 0.2) <= window + 1e-4)
+        let hiss = try #require(track.keys.first { $0.viseme == .SS })
+        #expect(abs(hiss.time - 0.5) <= window + 1e-4)
+        #expect(track.keys.last?.viseme == .sil && abs(track.keys.last!.time - 0.7) <= window + 1e-4)
+        // Stereo gives the same track as its mono mix.
+        let stereo = samples.flatMap { [$0, $0] }
+        #expect(LipSync.track(samples: stereo, channelCount: 2, sampleRate: 16_000) == track)
+    }
+
+    @MainActor @Test func face8CDialogueLinesMakeTheirSpeakerTalk() throws {
+        let world = World()
+        let npc = world.spawn(Transform(), Name("Guard"))
+        let hero = world.spawn(Transform(), Name("Hero"), Face(speaker: "hero", autoBlink: false))
+        let guardFace = world.spawn(Transform(), Name("Face"), Face(autoBlink: false))
+        world.setParent(guardFace, to: npc)
+        let faces = FaceSystem(voices: { audio in
+            audio == "Audio/hi.wav" ? FaceVoice(track: LipSync.track(samples: testVoice(), sampleRate: 16_000), clip: "", duration: 0.9) : nil
+        })
+        func line(_ speaker: String, _ text: String, audio: String = "") -> DialogueLine {
+            DialogueLine(node: "n", speakerID: speaker, speaker: nil, text: text, key: "", hasNext: true, audio: audio)
+        }
+        // The face whose speaker id matches says the line, from its text.
+        faces.handleLine(line("hero", "Hello"), conversation: npc, in: world)
+        #expect(faces.isSpeaking(hero) && !faces.isSpeaking(guardFace))
+        #expect(faces.speech(of: hero)?.track == LipSync.track(text: "Hello"))
+        // An unknown speaker: the conversation's own character; a recording drives the track.
+        faces.handleLine(line("guard", "Halt", audio: "Audio/hi.wav"), conversation: npc, in: world)
+        #expect(!faces.isSpeaking(hero), "the previous line of the conversation stopped")
+        #expect(faces.speech(of: guardFace)?.track.keys.contains { $0.viseme == .SS } == true)
+        // The line going away closes the mouth.
+        faces.handleLine(nil, conversation: npc, in: world)
+        #expect(!faces.isSpeaking(guardFace))
+        // The voice field round-trips in the file.
+        let node = DialogueNode(id: "a", speaker: "hero", text: "Hi", audio: "Audio/hi.wav")
+        let decoded = try JSONDecoder().decode(DialogueNode.self, from: JSONEncoder().encode(node))
+        #expect(decoded.audio == "Audio/hi.wav")
+    }
+}

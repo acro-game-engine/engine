@@ -47,7 +47,8 @@ extension ImportedModel {
     /// becomes a child entity named "<mesh> [<i>]" with an identity `Transform` and its own
     /// `MeshRenderer`, because a `MeshRenderer` draws one mesh with one material. The renderers
     /// of a node with a skin also get a `Skin` naming the joints' entities (joints outside the
-    /// instantiated scene are `Entity.invalid` and stay in the bind pose).
+    /// instantiated scene are `Entity.invalid` and stay in the bind pose). Renderers of meshes with
+    /// morph targets get a `BlendShapes` at the file's default weights.
     ///
     /// `mesh(meshIndex, primitiveIndex)` and `material(materialIndex)` supply the handles
     /// (`material(nil)` for primitives without a material); a nil mesh handle skips the primitive.
@@ -80,6 +81,10 @@ extension ImportedModel {
                         result.renderers.append(child)
                     }
                     if let skin = node.skin, primitive.geometry.skin != nil { skinned.append((result.renderers.last!, skin)) }
+                    if primitive.geometry.morphTargets?.isEmpty == false {
+                        // Blend shapes at the file's default weights (animations and faces change them).
+                        world.add(BlendShapes(defaults: primitive.geometry.morphTargets!), to: result.renderers.last!)
+                    }
                 }
             }
             stack += node.children.reversed().map { ($0, entity) }

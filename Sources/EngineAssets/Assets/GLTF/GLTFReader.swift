@@ -56,9 +56,13 @@ public enum GLTFError: Error, Equatable, CustomStringConvertible {
 /// inverse bind matrices) and animations of translation, rotation and scale with linear, step
 /// and cubic-spline samplers.
 ///
-/// Ignored (with a warning where it matters): points and lines, morph targets and their weight
-/// animations, more than four joints per vertex (`JOINTS_1`), cameras, lights, other
-/// extensions. Images are not decoded (see `ImportedImage`).
+/// Morph targets (Roadmap 8C): each primitive's `POSITION`, `NORMAL` and `TANGENT` offsets per
+/// target (`MeshGeometry.morphTargets`, sparse), named by the mesh's `extras.targetNames` and
+/// with its `weights` as defaults, and animation channels on `weights`
+/// (`AnimationClip.morphChannels`).
+///
+/// Ignored (with a warning where it matters): points and lines, more than four joints per vertex
+/// (`JOINTS_1`), cameras, lights, other extensions. Images are not decoded (see `ImportedImage`).
 public enum GLTFReader {
     /// What to do for primitives without normals.
     public enum NormalGeneration: Sendable {
@@ -308,7 +312,12 @@ struct GLTFParser {
         try buildNodes(into: &model)
         model.skins = try (document.skins ?? []).enumerated().map { try skin($0.offset, $0.element, nodeCount: model.nodes.count) }
         try checkSkinnedNodes(model)
-        model.animations = try (document.animations ?? []).enumerated().map { try animation($0.offset, $0.element, nodeCount: model.nodes.count) }
+        let nodeMeshes = model.nodes.map(\.mesh), meshes = model.meshes
+        model.animations = try (document.animations ?? []).enumerated().map {
+            try animation($0.offset, $0.element, nodeCount: model.nodes.count) { node in
+                nodeMeshes[node].map { meshes[$0].morphTargetNames }
+            }
+        }
         flipMirroredMeshes(&model)
         if document.nodes?.contains(where: { $0.camera != nil }) == true { warn("Cameras are not imported") }
         model.warnings = warnings
@@ -650,18 +659,61 @@ struct GLTFParser {
     // MARK: Meshes
 
     private mutating func mesh(_ index: Int, _ desc: GLTFDocument.Mesh, materialCount: Int) throws -> ImportedMesh {
+        // Morph targets: every primitive must have the same number (glTF), named and weighted per mesh.
+        let targetCount = desc.primitives.first?.targets?.count ?? 0
+        if desc.primitives.contains(where: { ($0.targets?.count ?? 0) != targetCount }) {
+            throw GLTFError.invalidData("mesh \(index): its primitives have different numbers of morph targets")
+        }
+        if let weights = desc.weights, weights.count != targetCount {
+            throw GLTFError.invalidData("mesh \(index) has \(weights.count) weights for \(targetCount) morph targets")
+        }
+        var names = (0..<targetCount).map { "target \($0)" }
+        if let given = desc.targetNames {
+            if given.count != targetCount { warn("Mesh \(index): extras.targetNames has \(given.count) names for \(targetCount) morph targets") }
+            for (t, name) in given.prefix(targetCount).enumerated() where !name.isEmpty { names[t] = name }
+        }
+        let weights = desc.weights ?? Array(repeating: 0, count: targetCount)
         var primitives: [ImportedPrimitive] = []
         for (p, primitive) in desc.primitives.enumerated() {
-            if let converted = try self.primitive(primitive, what: "mesh \(index) primitive \(p)", materialCount: materialCount) {
+            if let converted = try self.primitive(primitive, what: "mesh \(index) primitive \(p)", materialCount: materialCount,
+                                                  targetNames: names, weights: weights) {
                 primitives.append(converted)
             }
         }
-        return ImportedMesh(name: desc.name, primitives: primitives)
+        var mesh = ImportedMesh(name: desc.name, primitives: primitives)
+        mesh.morphTargetNames = targetCount > 0 ? names : []
+        mesh.weights = targetCount > 0 ? weights : []
+        return mesh
+    }
+
+    /// A primitive's morph targets (sparse), or nil without any. Offsets of attributes the
+    /// primitive lacks are ignored.
+    private mutating func morphTargets(_ desc: GLTFDocument.Primitive, what: String, vertexCount: Int, names: [String],
+                                       weights: [Float], hasNormals: Bool, hasTangents: Bool) throws -> [MorphTarget]? {
+        guard let targets = desc.targets, !targets.isEmpty else { return nil }
+        return try targets.enumerated().map { t, attributes in
+            func offsets(_ name: String) throws -> [Vec3]? {
+                guard let accessor = attributes[name] else { return nil }
+                let values = try readFloats(accessor, allowed: [.vec3], what: "\(what) morph target \(t) \(name)").values
+                guard values.count == vertexCount * 3 else {
+                    throw GLTFError.invalidData("\(what) morph target \(t) \(name) has \(values.count / 3) elements, POSITION has \(vertexCount)")
+                }
+                return (0..<vertexCount).map { Vec3(values[$0 * 3], values[$0 * 3 + 1], values[$0 * 3 + 2]) }
+            }
+            for key in attributes.keys where !["POSITION", "NORMAL", "TANGENT"].contains(key) {
+                warn("\(what): morph target attribute \(key) is not supported and was ignored")
+            }
+            let positions = try offsets("POSITION") ?? Array(repeating: .zero, count: vertexCount)
+            return MorphTarget(name: t < names.count ? names[t] : "target \(t)", defaultWeight: t < weights.count ? weights[t] : 0,
+                               dense: positions, normals: hasNormals ? try offsets("NORMAL") : nil,
+                               tangents: hasTangents ? try offsets("TANGENT") : nil)
+        }
     }
 
     /// Converts one primitive to an indexed triangle list, or nil (with a warning) for modes
     /// the engine can't draw.
-    private mutating func primitive(_ desc: GLTFDocument.Primitive, what: String, materialCount: Int) throws -> ImportedPrimitive? {
+    private mutating func primitive(_ desc: GLTFDocument.Primitive, what: String, materialCount: Int, targetNames: [String] = [],
+                                    weights: [Float] = []) throws -> ImportedPrimitive? {
         let mode = desc.mode ?? 4
         switch mode {
         case 4, 5, 6: break
@@ -700,7 +752,8 @@ struct GLTFParser {
         if desc.attributes.keys.contains(where: { ($0.hasPrefix("JOINTS_") || $0.hasPrefix("WEIGHTS_")) && !$0.hasSuffix("_0") }) {
             warn("\(what): joints beyond the first four per vertex (JOINTS_1, WEIGHTS_1, …) are ignored")
         }
-        if desc.targets?.isEmpty == false { warn("\(what): morph targets are not supported and were ignored") }
+        let morphs = try morphTargets(desc, what: what, vertexCount: vertexCount, names: targetNames, weights: weights,
+                                      hasNormals: normals != nil, hasTangents: normals != nil && tangents != nil)
 
         var indices: [UInt32]
         if let indexAccessor = desc.indices {
@@ -731,6 +784,7 @@ struct GLTFParser {
             }
         }
 
+        var unweldedFrom: [Int]?
         if let normals {
             for i in 0..<vertexCount {
                 vertices[i].normal = normalize(Vec3(normals.values[i * 3], normals.values[i * 3 + 1], normals.values[i * 3 + 2]))
@@ -746,6 +800,7 @@ struct GLTFParser {
         } else if options.normals == .flat {
             // Unweld: each triangle gets its own three vertices and its face normal.
             func unweld<T>(_ values: [T]?) -> [T]? { values.map { v in indices.map { v[Int($0)] } } }
+            unweldedFrom = indices.map { Int($0) }
             vertices = indices.map { vertices[Int($0)] }
             extraTangents = unweld(extraTangents)
             extraUV1 = unweld(extraUV1)
@@ -760,8 +815,13 @@ struct GLTFParser {
             Self.smoothNormals(&vertices, indices: indices)
         }
 
+        var geometry = MeshGeometry(vertices: vertices, indices: indices, skin: skin)
+        if let morphs {
+            // Flat normals unwelded the vertices: each new vertex takes its source vertex's offsets.
+            geometry.morphTargets = unweldedFrom.map { source in morphs.map { $0.remapped(source: source) } } ?? morphs
+        }
         return ImportedPrimitive(
-            geometry: MeshGeometry(vertices: vertices, indices: indices, skin: skin), tangents: extraTangents, texCoords1: extraUV1,
+            geometry: geometry, tangents: extraTangents, texCoords1: extraUV1,
             colors: extraColors, material: desc.material, generatedNormals: normals == nil)
     }
 
@@ -951,10 +1011,12 @@ struct GLTFParser {
         }
     }
 
-    private mutating func animation(_ index: Int, _ desc: GLTFDocument.Animation, nodeCount: Int) throws -> AnimationClip {
+    private mutating func animation(_ index: Int, _ desc: GLTFDocument.Animation, nodeCount: Int,
+                                    morphNames: (Int) -> [String]?) throws -> AnimationClip {
         let what = "animation \(index)"
         var samplers: [AnimationSampler?] = Array(repeating: nil, count: desc.samplers.count)
         var channels: [AnimationChannel] = []
+        var morphChannels: [MorphWeightChannel] = []
         for (c, channel) in desc.channels.enumerated() {
             guard channel.sampler >= 0, channel.sampler < desc.samplers.count else {
                 throw GLTFError.invalidData("\(what) channel \(c) uses sampler \(channel.sampler), which doesn't exist")
@@ -963,9 +1025,21 @@ struct GLTFParser {
             guard node >= 0, node < nodeCount else {
                 throw GLTFError.invalidData("\(what) channel \(c) targets node \(node), which doesn't exist")
             }
+            if channel.target.path == "weights" {
+                guard let names = morphNames(node), !names.isEmpty else {
+                    warn("\(what) channel \(c) animates the weights of node \(node), whose mesh has no morph targets; it was ignored")
+                    continue
+                }
+                let sampler = try weightSampler(desc.samplers[channel.sampler], what: "\(what) sampler \(channel.sampler)")
+                let perKey = names.count * (sampler.interpolation == .cubicSpline ? 3 : 1)
+                guard sampler.values.count == sampler.times.count * perKey else {
+                    throw GLTFError.invalidData("\(what) channel \(c): its sampler's output doesn't hold \(names.count) weights per key")
+                }
+                morphChannels.append(MorphWeightChannel(target: node, names: names, sampler: sampler))
+                continue
+            }
             guard let path = AnimationPath(rawValue: channel.target.path) else {
-                if channel.target.path == "weights" { warn("Morph target weight animations are not supported and were ignored") }
-                else { warn("\(what): unknown channel path \(channel.target.path) was ignored") }
+                warn("\(what): unknown channel path \(channel.target.path) was ignored")
                 continue
             }
             if samplers[channel.sampler] == nil {
@@ -979,7 +1053,26 @@ struct GLTFParser {
             }
             channels.append(AnimationChannel(target: node, path: path, sampler: sampler))
         }
-        return AnimationClip(name: desc.name ?? "Animation \(index)", channels: channels)
+        return AnimationClip(name: desc.name ?? "Animation \(index)", channels: channels,
+                             morphChannels: morphChannels.isEmpty ? nil : morphChannels)
+    }
+
+    /// A sampler of morph target weights: scalar outputs, any number per key.
+    private mutating func weightSampler(_ desc: GLTFDocument.Animation.Sampler, what: String) throws -> AnimationSampler {
+        let interpolation: SamplerInterpolation
+        switch desc.interpolation {
+        case nil: interpolation = .linear
+        case let name?:
+            guard let known = SamplerInterpolation(rawValue: name) else { throw GLTFError.invalidData("\(what) has unknown interpolation \(name)") }
+            interpolation = known
+        }
+        let times = try readFloats(desc.input, allowed: [.scalar], what: "\(what) input").values
+        let values = try readFloats(desc.output, allowed: [.scalar], what: "\(what) output").values
+        guard !times.isEmpty else { throw GLTFError.invalidData("\(what) has no keyframes") }
+        for k in 1..<times.count where !(times[k] > times[k - 1]) {
+            throw GLTFError.invalidData("\(what): keyframe times must increase")
+        }
+        return AnimationSampler(interpolation: interpolation, times: times, values: values)
     }
 
     private mutating func sampler(_ desc: GLTFDocument.Animation.Sampler, what: String, components: Int) throws -> AnimationSampler {

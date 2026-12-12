@@ -610,6 +610,8 @@ public struct PrefabNode: Equatable, Sendable, Codable {
     public var hlod: HLODCluster?
     /// The node's draw distance category (instantiating adds the `DrawDistance`); grid maps set it on their chunks.
     public var drawDistance: DrawDistance?
+    /// Morph target weights of the node's mesh (instantiating adds the `BlendShapes`); glTF meshes with targets set it.
+    public var blendShapes: BlendShapes?
     public var children: [PrefabNode]
 
     public init(name: String, transform: Transform = Transform(), mesh: AssetReference? = nil,
@@ -682,6 +684,7 @@ extension World {
             if let surface = node.physicsSurface { add(surface, to: entity) }
             if let hlod = node.hlod { add(hlod, to: entity) }
             if let drawDistance = node.drawDistance { add(drawDistance, to: entity) }
+            if let blendShapes = node.blendShapes { add(blendShapes, to: entity) }
             if let skin = node.skin { skinned.append((entity, skin)) }
             if let parent { setParent(entity, to: parent) }
             for child in node.children { _ = spawn(child, parent: entity) }
