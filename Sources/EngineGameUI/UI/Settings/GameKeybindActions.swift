@@ -25,7 +25,8 @@ import EngineRendering
 /// - windows the gameplay HUD has: `toggleBags`, `toggleCharacter`, `toggleQuestLog`, `toggleSpellbook`,
 ///   `toggleMap` (the world map, ACRO_NEEDS 30);
 /// - `toggleUI` hides and shows every layout on the layer; `gameMenu` closes the top HUD
-///   window, else clears the target, else opens the settings screen.
+///   window, else clears the target, else opens the pause menu (`GameMenuSettings.pauseMenuOnGameMenu`;
+///   off: the settings screen).
 ///
 /// Action bar buttons are cast by the gameplay HUD. Everything else (movement, chat,
 /// camera, screenshot…) is the game's: `onAction` reports every action pressed, handled or not.
@@ -84,6 +85,8 @@ public final class GameKeybindActions {
                 hud.closeWindow(open)
             } else if let hud, let player = hud.resolvedPlayer, hud.world.target(of: player) != nil {
                 setTarget(nil, hud: hud, player: player)
+            } else if layer.menus.pauseMenuOnGameMenu {
+                layer.showPauseMenu()
             } else {
                 layer.showSettings()
             }

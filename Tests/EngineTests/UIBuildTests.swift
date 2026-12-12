@@ -599,6 +599,80 @@ private let hud = """
         context.layoutIfNeeded()
         #expect(view.layoutScale == 1 && view.widget("box")?.frame.width == 100)
     }
+
+    // MARK: Menu kit, project style and high contrast (Roadmap 5C)
+
+    @Test func ui5cMenuPresetsLoadClean() throws {
+        for name in UIBuild.menuPresetNames {
+            #expect(UIBuild.presetNames.contains(name))
+            let build = try #require(UIBuild.preset(name), "\(name)")
+            #expect(build.validate().isEmpty, "\(name): \(build.validate())")
+            let decoded = try AssetJSON.decoder().decode(UIBuild.self, from: build.fileData())
+            #expect(try decoded.fileData() == build.fileData(), "\(name) round-trips")
+            // Panels use theme color names, so the project's style and high contrast restyle them.
+            #expect(build.widgets.contains { $0.background == "panel" }, "\(name) uses the theme's panel color")
+        }
+        // The settings screen opens the pages.
+        let events = Set(UIBuild.settings.widgets.map(\.event))
+        #expect(events.isSuperset(of: ["settings.graphics", "settings.audio", "settings.accessibility"]))
+        // Every settings page value the presets bind has a sample value.
+        for name in ["graphicsSettings", "audioSettings", "accessibility"] {
+            let build = try #require(UIBuild.preset(name))
+            for widget in build.widgets where !widget.bind.isEmpty {
+                #expect(build.values[widget.bind] != nil, "\(name): \(widget.id) binds \(widget.bind)")
+            }
+        }
+        #expect(UIBuildMenus.playtime(3725) == "1h 02m" && UIBuildMenus.playtime(75) == "1m 15s")
+        let rows = UIBuildMenus.holdToggleRows(.mmo)
+        #expect(rows.count == KeybindMap.mmo.holdOrToggleActions.count && !rows.isEmpty)
+        #expect(rows.allSatisfy { $0.text("id").isEmpty && !$0.text("category").isEmpty }, "category rows: a click selects")
+    }
+
+    @Test func ui5cProjectStyleRestylesThePresets() throws {
+        let style = UIBuildStyle(theme: "light", colors: ["accent": "#FF8800"], fontSize: 20)
+        let styled = UIBuild.pauseMenu.styled(style)
+        #expect(styled.theme == "light" && styled.colors["accent"] == "#FF8800" && styled.fontSize == 20)
+        #expect(UIBuild.pauseMenu.styled(nil) == UIBuild.pauseMenu)
+        var own = UIBuild.pauseMenu
+        own.colors["accent"] = "#00FF00"
+        #expect(own.styled(style).colors["accent"] == "#00FF00", "the layout's own colors win")
+        // In Project.json's runtime: optional, round-trips, validated.
+        var runtime = ProjectRuntimeSettings(ui: style)
+        #expect(!runtime.isEmpty && runtime.validationError() == nil)
+        let decoded = try AssetJSON.decoder().decode(ProjectRuntimeSettings.self, from: AssetJSON.encoder().encode(runtime))
+        #expect(decoded == runtime)
+        #expect(try AssetJSON.decoder().decode(ProjectRuntimeSettings.self, from: Data("{}".utf8)).ui == nil)
+        runtime.ui?.theme = "neon"
+        #expect(runtime.validationError()?.contains("runtime.ui.theme") == true)
+        runtime.ui = UIBuildStyle(colors: ["accent": "orange"])
+        #expect(runtime.validationError()?.contains("accent") == true)
+        runtime.ui = UIBuildStyle(fontSize: 100)
+        #expect(runtime.validationError()?.contains("fontSize") == true)
+    }
+
+    @MainActor @Test func ui5cHighContrastValueRestylesALayout() throws {
+        var build = UIBuild.pauseMenu
+        build.colors["accent"] = "#00FF00"
+        let view = UIBuildView(build)
+        let context = laidOut(view, size: Vec2(1280, 720))
+        let normal = try #require(view.widget("pauseResume")?.theme)
+        #expect(normal.accent == UIColor(0, 1, 0, 1))
+        #expect(!view.wantsHighContrast)
+        view.set("uiHighContrast", .bool(true))
+        context.layoutIfNeeded()
+        let contrast = try #require(view.widget("pauseResume")?.theme)
+        let reference = UITheme.highContrast()
+        #expect(contrast.accent == reference.accent, "the layout's colors give way to high contrast")
+        #expect(contrast.textColor == reference.textColor && contrast.panelBackground == reference.panelBackground)
+        #expect(contrast.fontSize == normal.fontSize, "sizes stay the layout's")
+        view.set("uiHighContrast", .bool(false))
+        context.layoutIfNeeded()
+        #expect(view.widget("pauseResume")?.theme.accent == UIColor(0, 1, 0, 1))
+        // The theme helper on its own.
+        let dark = UITheme.dark().withHighContrastColors()
+        #expect(dark.accent == reference.accent && dark.rowHeight == UITheme.dark().rowHeight)
+        #expect(dark.borderWidth >= reference.borderWidth)
+    }
 }
 
 extension UIRect {

@@ -245,10 +245,16 @@ public struct KeybindAction: Hashable, Sendable, Codable {
     public var gamepadSecondary: Keybind?
     /// Search words beyond the name (the settings screen's search).
     public var keywords: String
+    /// Whether the player can choose to hold the input or press it once to toggle the action
+    /// (`KeybindPressMode`; Roadmap 5C), and which it is: nil for actions that always follow
+    /// the input (jump, casting), `.hold` or `.toggle` for those the accessibility screen lists
+    /// (sprint, crouch, aim, mouse look).
+    public var pressMode: KeybindPressMode?
 
     public init(_ id: String, _ name: String, category: String, context: String = KeybindContext.gameplay,
                 primary: Keybind? = nil, secondary: Keybind? = nil, gamepad: Keybind? = nil, gamepadSecondary: Keybind? = nil,
-                keywords: String = "") {
+                keywords: String = "", pressMode: KeybindPressMode? = nil) {
+        self.pressMode = pressMode
         self.id = id
         self.name = name
         self.category = category
@@ -280,7 +286,7 @@ public struct KeybindAction: Hashable, Sendable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, category, context, primary, secondary, gamepad, gamepadSecondary, keywords
+        case id, name, category, context, primary, secondary, gamepad, gamepadSecondary, keywords, pressMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -290,6 +296,7 @@ public struct KeybindAction: Hashable, Sendable, Codable {
         category = try c.decodeIfPresent(String.self, forKey: .category) ?? ""
         context = try c.decodeIfPresent(String.self, forKey: .context) ?? KeybindContext.gameplay
         keywords = try c.decodeIfPresent(String.self, forKey: .keywords) ?? ""
+        pressMode = try c.decodeIfPresent(KeybindPressMode.self, forKey: .pressMode)
         // "" is unbound, like a missing key.
         func bind(_ key: CodingKeys) throws -> Keybind? {
             guard let text = try c.decodeIfPresent(String.self, forKey: key), !text.isEmpty else { return nil }
@@ -315,6 +322,7 @@ public struct KeybindAction: Hashable, Sendable, Codable {
         try c.encodeIfPresent(gamepad, forKey: .gamepad)
         try c.encodeIfPresent(gamepadSecondary, forKey: .gamepadSecondary)
         if !keywords.isEmpty { try c.encode(keywords, forKey: .keywords) }
+        try c.encodeIfPresent(pressMode, forKey: .pressMode)
     }
 }
 
@@ -414,9 +422,16 @@ public struct KeybindMap: Hashable, Sendable, Codable {
     public var actions: [KeybindAction]
     /// Clicking the ground walks there (off by default; the game's movement reads it).
     public var clickToMove: Bool
+    /// Long-press, double-tap and repeat timing (KeybindAccessibility.swift).
+    public var timing: KeybindTiming
+    /// Where the bindings sit: as authored, or moved for one hand (`arranged(for:)`).
+    public var layout: KeybindLayout
 
     public init(contexts: [KeybindContext] = KeybindMap.standardContexts, categories: [KeybindCategory] = [],
-                actions: [KeybindAction] = [], clickToMove: Bool = false) {
+                actions: [KeybindAction] = [], clickToMove: Bool = false, timing: KeybindTiming = .standard,
+                layout: KeybindLayout = .standard) {
+        self.timing = timing
+        self.layout = layout
         self.contexts = contexts
         self.categories = categories
         self.actions = actions
@@ -430,7 +445,7 @@ public struct KeybindMap: Hashable, Sendable, Codable {
         KeybindContext(KeybindContext.vehicle, "Vehicle / Mount"),
     ]
 
-    private enum CodingKeys: String, CodingKey { case format, version, contexts, categories, actions, clickToMove }
+    private enum CodingKeys: String, CodingKey { case format, version, contexts, categories, actions, clickToMove, timing, layout }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -438,6 +453,8 @@ public struct KeybindMap: Hashable, Sendable, Codable {
         categories = try c.decodeIfPresent([KeybindCategory].self, forKey: .categories) ?? []
         actions = try c.decodeIfPresent([KeybindAction].self, forKey: .actions) ?? []
         clickToMove = try c.decodeIfPresent(Bool.self, forKey: .clickToMove) ?? false
+        timing = try c.decodeIfPresent(KeybindTiming.self, forKey: .timing) ?? .standard
+        layout = try c.decodeIfPresent(KeybindLayout.self, forKey: .layout) ?? .standard
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -448,6 +465,8 @@ public struct KeybindMap: Hashable, Sendable, Codable {
         try c.encode(categories, forKey: .categories)
         try c.encode(actions, forKey: .actions)
         try c.encode(clickToMove, forKey: .clickToMove)
+        if timing != .standard { try c.encode(timing, forKey: .timing) }
+        if layout != .standard { try c.encode(layout, forKey: .layout) }
     }
 
     public init(json: Data) throws {
@@ -531,7 +550,8 @@ public struct KeybindMap: Hashable, Sendable, Codable {
         return changes
     }
 
-    /// Puts one action's bindings (or every action's, with nil) back to `defaults`'.
+    /// Puts one action's bindings (or every action's, with nil) back to `defaults`'. Resetting
+    /// one action keeps its hold-or-toggle choice; resetting everything doesn't.
     public mutating func reset(_ actionID: String? = nil, to defaults: KeybindMap) {
         guard let actionID else {
             self = defaults
@@ -541,14 +561,20 @@ public struct KeybindMap: Hashable, Sendable, Codable {
         for slot in KeybindSlot.allCases { actions[i][slot] = original[slot] }
     }
 
+    /// The actions the player can switch between hold and toggle, in map order.
+    public var holdOrToggleActions: [KeybindAction] { actions.filter { $0.pressMode != nil } }
+
     // MARK: Overrides
 
     /// The player's changes from `defaults`.
     public func overrides(from defaults: KeybindMap) -> KeybindOverrides {
         var overrides = KeybindOverrides()
         if clickToMove != defaults.clickToMove { overrides.clickToMove = clickToMove }
+        if timing != defaults.timing { overrides.timing = timing }
+        if layout != defaults.layout { overrides.layout = layout }
         for action in actions {
             let original = defaults.action(action.id)
+            if let mode = action.pressMode, mode != original?.pressMode { overrides.pressModes[action.id] = mode }
             for slot in KeybindSlot.allCases where action[slot] != original?[slot] {
                 overrides.bindings[action.id, default: [:]][slot.rawValue] = action[slot]?.text ?? ""
             }
@@ -561,6 +587,12 @@ public struct KeybindMap: Hashable, Sendable, Codable {
     public func applying(_ overrides: KeybindOverrides) -> KeybindMap {
         var map = self
         if let clickToMove = overrides.clickToMove { map.clickToMove = clickToMove }
+        if let timing = overrides.timing { map.timing = timing.clamped }
+        if let layout = overrides.layout { map.layout = layout }
+        // Only actions that offer a choice take the player's mode.
+        for (id, mode) in overrides.pressModes {
+            if let i = map.index(of: id), map.actions[i].pressMode != nil { map.actions[i].pressMode = mode }
+        }
         for (id, slots) in overrides.bindings {
             guard let i = map.index(of: id) else { continue }
             for (slotName, text) in slots {
@@ -613,13 +645,43 @@ public struct KeybindOverrides: Hashable, Sendable, Codable {
     public var bindings: [String: [String: String]]
     /// The player's click-to-move choice, when it differs from the defaults'.
     public var clickToMove: Bool?
+    /// Hold or toggle, for actions whose mode the player changed.
+    public var pressModes: [String: KeybindPressMode]
+    /// The player's timing, when it differs from the defaults'.
+    public var timing: KeybindTiming?
+    /// The one-handed layout the player picked (its bindings are in `bindings`).
+    public var layout: KeybindLayout?
 
-    public init(bindings: [String: [String: String]] = [:], clickToMove: Bool? = nil) {
+    public init(bindings: [String: [String: String]] = [:], clickToMove: Bool? = nil, pressModes: [String: KeybindPressMode] = [:],
+                timing: KeybindTiming? = nil, layout: KeybindLayout? = nil) {
         self.bindings = bindings
         self.clickToMove = clickToMove
+        self.pressModes = pressModes
+        self.timing = timing
+        self.layout = layout
     }
 
-    public var isEmpty: Bool { bindings.isEmpty && clickToMove == nil }
+    public var isEmpty: Bool { bindings.isEmpty && clickToMove == nil && pressModes.isEmpty && timing == nil && layout == nil }
+
+    private enum CodingKeys: String, CodingKey { case bindings, clickToMove, pressModes, timing, layout }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        bindings = try c.decodeIfPresent([String: [String: String]].self, forKey: .bindings) ?? [:]
+        clickToMove = try c.decodeIfPresent(Bool.self, forKey: .clickToMove)
+        pressModes = try c.decodeIfPresent([String: KeybindPressMode].self, forKey: .pressModes) ?? [:]
+        timing = try c.decodeIfPresent(KeybindTiming.self, forKey: .timing)
+        layout = try c.decodeIfPresent(KeybindLayout.self, forKey: .layout)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(bindings, forKey: .bindings)
+        try c.encodeIfPresent(clickToMove, forKey: .clickToMove)
+        if !pressModes.isEmpty { try c.encode(pressModes, forKey: .pressModes) }
+        try c.encodeIfPresent(timing, forKey: .timing)
+        try c.encodeIfPresent(layout, forKey: .layout)
+    }
 }
 
 /// Platform limits on bindings.

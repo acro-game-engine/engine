@@ -8,7 +8,8 @@
 // 2. scale by the exposure: 2^EV, times the auto exposure (exposure_adapt.frag) when enabled;
 // 3. tonemap to 0...1 with the selected curve;
 // 4. LUT grading (PostFXLUT.swift), then color grading, vignette and grain;
-// 5. write linear values: the sRGB target encodes them.
+// 5. the color vision filter (ColorVision.swift): colorblind correction or simulation;
+// 6. write linear values: the sRGB target encodes them.
 // The curves mirror `PostProcessMath` (unit-tested there).
 
 #include "post_common.glsl"
@@ -30,7 +31,8 @@ layout(push_constant) uniform PushConstants {
     vec4 gain;             // rgb: gain (multiplier)
     vec4 look;             // x saturation, y contrast, z vignette intensity, w vignette softness
     vec4 fx;               // x chromatic aberration, y film grain, z time (seconds), w split position (0 = off)
-    vec4 lut;              // x LUT intensity, y LUT size N (0 = no LUT)
+    vec4 lut;              // x LUT intensity, y LUT size N (0 = no LUT), z color vision filter (0 none,
+                           // 1-3 correct protanopia, deuteranopia, tritanopia, 4-6 simulate them), w its strength
 } pc;
 
 layout(location = 0) out vec4 outColor;
@@ -92,6 +94,30 @@ vec3 applyLUT(vec3 color) {
     vec3 c11 = mix(lutTexel(i.x, i.y + 1, i.z + 1, n), lutTexel(i.x + 1, i.y + 1, i.z + 1, n), f.x);
     vec3 graded = mix(mix(c00, c10, f.y), mix(c01, c11, f.y), f.z);
     return srgbDecode(clamp(graded, 0.0, 1.0));
+}
+
+// Color vision simulation (Machado et al. 2009, severity 1) in linear RGB; `ColorVisionFilter`
+// mirrors it.
+vec3 simulateColorVision(vec3 c, int mode) {
+    if (mode == 1) {
+        return vec3(dot(vec3(0.152286, 1.052583, -0.204868), c), dot(vec3(0.114503, 0.786281, 0.099216), c),
+                    dot(vec3(-0.003882, -0.048116, 1.051998), c));
+    }
+    if (mode == 2) {
+        return vec3(dot(vec3(0.367322, 0.860646, -0.227968), c), dot(vec3(0.280085, 0.672501, 0.047413), c),
+                    dot(vec3(-0.011820, 0.042940, 0.968881), c));
+    }
+    return vec3(dot(vec3(1.255528, -0.076749, -0.178779), c), dot(vec3(-0.078411, 0.930809, 0.147602), c),
+                dot(vec3(0.004733, 0.691367, 0.303900), c));
+}
+
+// Correction (1-3) moves what the player can't tell apart into channels they can see;
+// simulation (4-6) shows what they see.
+vec3 colorVision(vec3 c, int code) {
+    if (code >= 4) return simulateColorVision(c, code - 3);
+    vec3 e = c - simulateColorVision(c, code);
+    if (code == 3) return c + vec3(e.r + 0.7 * e.b, e.g + 0.7 * e.b, 0.0);
+    return c + vec3(0.0, 0.7 * e.r + e.g, 0.7 * e.r + e.b);
 }
 
 float hash12(vec2 p) {
@@ -163,6 +189,11 @@ void main() {
     if (pc.fx.y > 0.0) {
         float n = hash12(gl_FragCoord.xy + fract(pc.fx.z) * 1000.0) - 0.5;
         color += n * pc.fx.y * 0.25 * (1.0 - 0.5 * luminance(color));
+    }
+    int filterCode = int(pc.lut.z + 0.5);
+    if (filterCode > 0) {
+        color = clamp(color, 0.0, 1.0);
+        color = mix(color, colorVision(color, filterCode), clamp(pc.lut.w, 0.0, 1.0));
     }
     outColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }

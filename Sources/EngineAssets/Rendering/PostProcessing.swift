@@ -95,6 +95,23 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
     /// Auto-focus: the name of an entity whose distance from the camera (along its view axis)
     /// replaces `focusDistance` every frame. Empty = manual focus.
     public var focusTarget: String
+    /// Color vision filter (Roadmap 5C, `ColorVisionFilter`): `colorblind` corrects the image for
+    /// players with that deficiency (or, with `colorblindSimulate`, shows what they see), mixed in
+    /// by `colorblindStrength`. Runs last, after grading. The player's own choice
+    /// (`PlayerDisplaySettings.current`, from the settings screen) wins over the scene's.
+    public var colorblind: ColorblindMode
+    public var colorblindStrength: Float
+    public var colorblindSimulate: Bool
+
+    /// The scene's color vision filter as a `ColorVisionFilter`.
+    public var colorVision: ColorVisionFilter {
+        get { ColorVisionFilter(colorblind, simulate: colorblindSimulate, strength: colorblindStrength) }
+        set {
+            colorblind = newValue.mode
+            colorblindSimulate = newValue.simulate
+            colorblindStrength = newValue.strength
+        }
+    }
 
     public init(tonemapper: Tonemapper = .neutral, exposure: Float = 0, autoExposure: Bool = false,
                 autoExposureMin: Float = -6, autoExposureMax: Float = 6, adaptationSpeed: Float = 1.5,
@@ -103,7 +120,11 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
                 saturation: Float = 1, contrast: Float = 1, vignette: Float = 0, vignetteSoftness: Float = 0.5,
                 chromaticAberration: Float = 0, filmGrain: Float = 0,
                 depthOfField: Bool = false, focusDistance: Float = 10, focusRange: Float = 2, aperture: Float = 2.8,
-                focalLength: Float = 50, maxBlur: Float = 1.5, focusTarget: String = "", lut: String = "", lutIntensity: Float = 1) {
+                focalLength: Float = 50, maxBlur: Float = 1.5, focusTarget: String = "", lut: String = "", lutIntensity: Float = 1,
+                colorblind: ColorblindMode = .none, colorblindStrength: Float = 1, colorblindSimulate: Bool = false) {
+        self.colorblind = colorblind
+        self.colorblindStrength = colorblindStrength
+        self.colorblindSimulate = colorblindSimulate
         self.lut = lut
         self.lutIntensity = lutIntensity
         self.focalLength = focalLength
@@ -140,6 +161,7 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
         case tonemapper, exposure, autoExposure, autoExposureMin, autoExposureMax, adaptationSpeed, bloom, bloomIntensity
         case lift, gamma, gain, saturation, contrast, vignette, vignetteSoftness, chromaticAberration, filmGrain
         case depthOfField, focusDistance, focusRange, aperture, focalLength, maxBlur, focusTarget, lut, lutIntensity
+        case colorblind, colorblindStrength, colorblindSimulate
     }
 
     /// Missing keys take their defaults, so scene files stay loadable when fields are added.
@@ -172,6 +194,10 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
         focusTarget = try c.decodeIfPresent(String.self, forKey: .focusTarget) ?? d.focusTarget
         lut = try c.decodeIfPresent(String.self, forKey: .lut) ?? d.lut
         lutIntensity = try c.decodeIfPresent(Float.self, forKey: .lutIntensity) ?? d.lutIntensity
+        // An unknown mode (a newer engine's) is no filter rather than an unreadable profile.
+        colorblind = ((try? c.decodeIfPresent(ColorblindMode.self, forKey: .colorblind)) ?? nil) ?? d.colorblind
+        colorblindStrength = try c.decodeIfPresent(Float.self, forKey: .colorblindStrength) ?? d.colorblindStrength
+        colorblindSimulate = try c.decodeIfPresent(Bool.self, forKey: .colorblindSimulate) ?? d.colorblindSimulate
     }
 
     public static var fieldHints: [String: FieldHints] {
@@ -196,6 +222,9 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
             "focusTarget": FieldHints(tooltip: "Auto-focus on the entity with this name"),
             "lut": FieldHints(displayName: "LUT", tooltip: "A .cube file or LUT strip image (path under Assets/)"),
             "lutIntensity": FieldHints(range: 0...1, step: 0.01, displayName: "LUT intensity"),
+            "colorblind": FieldHints(displayName: "Colorblind filter", tooltip: "Correct the image for this color vision deficiency"),
+            "colorblindStrength": FieldHints(range: 0...1, step: 0.01, displayName: "Colorblind strength"),
+            "colorblindSimulate": FieldHints(displayName: "Simulate colorblindness", tooltip: "Show what a player with it sees instead of correcting"),
         ]
     }
 
@@ -387,6 +416,9 @@ public final class PostProcessor {
     /// Before/after preview: the left of this fraction of the width (0...1) shows the plain
     /// scene without exposure or effects, separated by a white line. 0 turns it off.
     public var splitPreview: Float = 0
+    /// A color vision filter that replaces the settings' (the player's correction, or the editor's
+    /// colorblind simulation); nil uses `PostProcessSettings.colorVision`.
+    public var colorVision: ColorVisionFilter?
     private var grainTime: Float = 0
 
     /// Size of the auto-exposure log-luminance grid.
@@ -530,6 +562,7 @@ public final class PostProcessor {
         grainTime += 1.0 / 60
         let graded = settings.lift != Vec3(0, 0, 0) || settings.gamma != Vec3(1, 1, 1) || settings.gain != Vec3(1, 1, 1)
             || settings.saturation != 1 || settings.contrast != 1
+        let filter = colorVision ?? settings.colorVision
         let gammaInverse = Vec3(1 / max(settings.gamma.x, 0.01), 1 / max(settings.gamma.y, 0.01), 1 / max(settings.gamma.z, 0.01))
         pass.setPushConstants(TonemapConstants(
             exposure: PostProcessMath.exposureScale(ev: settings.exposure),
@@ -544,7 +577,8 @@ public final class PostProcessor {
                         min(max(settings.vignetteSoftness, 0.01), 1)),
             fx: SIMD4(max(settings.chromaticAberration, 0), max(settings.filmGrain, 0), grainTime,
                       min(max(splitPreview, 0), 1)),
-            lut: SIMD4(min(max(settings.lutIntensity, 0), 1), Float(lut?.height ?? 0), 0, 0)))
+            lut: SIMD4(min(max(settings.lutIntensity, 0), 1), Float(lut?.height ?? 0), Float(filter.shaderCode),
+                       min(max(filter.strength, 0), 1))))
         pass.draw(vertexCount: 3)
     }
 
@@ -701,6 +735,6 @@ struct TonemapConstants {
     var gain: SIMD4<Float>
     var look: SIMD4<Float>
     var fx: SIMD4<Float>
-    /// x LUT intensity, y LUT size (0: none).
+    /// x LUT intensity, y LUT size (0: none), z color vision filter code (`ColorVisionFilter.shaderCode`), w its strength.
     var lut: SIMD4<Float>
 }

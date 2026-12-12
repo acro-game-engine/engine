@@ -42,7 +42,12 @@ public final class KeybindStore {
             }
             var clickToMove: Bool?
             if case .bool(let flag)? = root["clickToMove"] { clickToMove = flag }
-            return KeybindOverrides(bindings: try bindings.decode([String: [String: String]].self), clickToMove: clickToMove)
+            // Hold / toggle, timing and the one-handed layout (Roadmap 5C); a damaged one is dropped alone.
+            let pressModes = (try? root["pressModes"]?.decode([String: KeybindPressMode].self)) ?? [:]
+            let timing = try? root["timing"]?.decode(KeybindTiming.self)
+            let layout = try? root["layout"]?.decode(KeybindLayout.self)
+            return KeybindOverrides(bindings: try bindings.decode([String: [String: String]].self), clickToMove: clickToMove,
+                                    pressModes: pressModes, timing: timing ?? nil, layout: layout ?? nil)
         } catch {
             lastLoadError = "\(error)"
             return nil
@@ -58,6 +63,9 @@ public final class KeybindStore {
         var fields: [String: JSONValue] = ["format": .string(Self.format), "version": .int(1),
                                            "bindings": try JSONValue.encoding(overrides.bindings)]
         if let clickToMove = overrides.clickToMove { fields["clickToMove"] = .bool(clickToMove) }
+        if !overrides.pressModes.isEmpty { fields["pressModes"] = try JSONValue.encoding(overrides.pressModes) }
+        if let timing = overrides.timing { fields["timing"] = try JSONValue.encoding(timing) }
+        if let layout = overrides.layout { fields["layout"] = .string(layout.rawValue) }
         let file = JSONValue.object(fields)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]

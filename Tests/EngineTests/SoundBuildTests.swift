@@ -85,3 +85,28 @@ import Testing
         #expect(decoder.frameCount == build.render().count)
     }
 }
+
+// Captions for sound effects (Roadmap 5C): the caption, its localization key and tags.
+@Suite struct SoundBuildCaption5CTests {
+    @Test func ui5cCaptionsComeFromTheCaptionKeyOrFirstTag() throws {
+        #expect(SoundBuild().captionText() == nil)
+        #expect(SoundBuild(caption: "[Door creaks]").captionText() == "[Door creaks]")
+        #expect(SoundBuild(tags: ["distant_thunder", "weather"]).captionText() == "[Distant thunder]")
+        #expect(SoundBuild(tags: ["glassBreak"]).captionText() == "[Glass break]")
+        let localized = SoundBuild(caption: "[Door creaks]", captionKey: "sfx.door")
+        #expect(localized.captionText(localize: { $0 == "sfx.door" ? "[La porte grince]" : nil }) == "[La porte grince]")
+        #expect(localized.captionText(localize: { _ in nil }) == "[Door creaks]")
+    }
+
+    @Test func ui5cCaptionKeysAreOptionalAndRoundTrip() throws {
+        let plain = SoundBuild()
+        let plainJSON = String(decoding: try AssetJSON.encoder().encode(plain), as: UTF8.self)
+        #expect(!plainJSON.contains("caption") && !plainJSON.contains("tags"), "empty captions stay out of the file")
+        let build = SoundBuild(caption: "[Explosion]", captionKey: "sfx.boom", tags: ["explosion", "loud"])
+        let decoded = try AssetJSON.decoder().decode(SoundBuild.self, from: AssetJSON.encoder().encode(build))
+        #expect(decoded == build)
+        #expect(decoded.caption == "[Explosion]" && decoded.tags == ["explosion", "loud"])
+        // Captions don't change the sound.
+        #expect(build.render() == SoundBuild().render())
+    }
+}

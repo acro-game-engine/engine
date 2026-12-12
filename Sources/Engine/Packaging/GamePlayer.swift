@@ -383,6 +383,11 @@ final class PackSceneGame: Game {
                                  audio: engine.audio, assets: { [assets] in assets }) { path in try pack.scene(path) }
         playback.uiRoot = ui.root
         playback.uiImages = UIBuildView.imageLoader(renderer: renderer, assets: assets)
+        // The menus' graphics settings and Quit (Roadmap 5C); browsers can't quit.
+        playback.applyGraphics = { [weak engine] in if let engine { $0.apply(to: engine) } }
+        #if !os(WASI)
+        playback.quit = { [weak engine] in engine?.quit(reason: "the game's Quit was chosen") }
+        #endif
         guard let start = scene ?? pack.manifest.startScene else {
             throw GamePlayerError.nothingToRun("\(pack.name) has no scenes")
         }

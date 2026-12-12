@@ -681,6 +681,25 @@ public final class SceneRenderer {
         prep.motion.reset()
     }
 
+    /// Whether `prepare` applies the player's display choices (`PlayerDisplaySettings.current`:
+    /// colorblind correction and brightness, from the settings screen) to the frame. Default
+    /// true; views that aren't the player's (an editor preview) turn it off.
+    public var usesPlayerDisplay = true
+
+    /// Lays the player's display choices over `engine.postProcess`: a scene without
+    /// post-processing gets the passthrough look so the filter and brightness still apply.
+    func applyPlayerDisplay(engine: some SceneRenderHost) {
+        let display = PlayerDisplaySettings.current
+        guard usesPlayerDisplay, display.isActive else {
+            engine.postProcessor?.colorVision = nil
+            return
+        }
+        var settings = engine.postProcess ?? .passthrough
+        settings.exposure += min(max(display.brightness, -4), 4)
+        engine.postProcess = settings
+        engine.postProcessor?.colorVision = display.colorVision.isActive ? display.colorVision : nil
+    }
+
     /// `prepare` and `renderShadows` in one call.
     public func renderOffscreen(world: World, engine: some SceneRenderHost, frame: Frame) {
         prepare(world: world, engine: engine)
@@ -717,6 +736,7 @@ public final class SceneRenderer {
         }
         reversedZ = camera.reversedZ
         engine.postProcess = PostFXResolver.resolve(world: world, camera: camera, cameraWorld: cameraWorld, assets: assets)
+        applyPlayerDisplay(engine: engine)
         engine.clearColor = camera.clearColor
         engine.clearDepth = camera.reversedZ ? 0 : 1
 

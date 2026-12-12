@@ -2062,12 +2062,27 @@ pressed. A layout's `keybinds` text is only the editor preview's labels now.
 `targetPreviousEnemy` (tab-targeting from the camera), `targetSelf`, `targetParty1`…`4`,
 `focusTarget`, `targetFocus`, `targetLastTarget`, the HUD windows (`toggleBags`, `toggleCharacter`,
 `toggleQuestLog`, `toggleSpellbook`, `toggleMap`: the world map), `toggleUI`, and `gameMenu` (closes
-the top window, else clears the target, else opens the settings screen). `onAction` reports every
+the top window, else clears the target, else opens the pause menu; with
+`menus.pauseMenuOnGameMenu` off, the settings screen). `onAction` reports every
 press; movement, chat, the camera and screenshots are the game's to read.
 
 **Screens:** `world.gameUI?.showKeybinds()` and `showSettings()` show the `keybinds` and `settings`
 presets (see [Builders.md](https://github.com/acro-game-engine/editor/blob/main/docs/Builders.md#settings-and-keybind-screens)), run by `KeybindSettings` and
 `GameSettingsScreen`.
+
+**Hold or toggle, timing and one-handed layouts (Roadmap 5C):** an action with a `pressMode`
+(`hold` or `toggle`; in the mmo map Move Forward, Rotate Camera and Mouse Look) lets the player
+choose: in toggle mode one press switches it on and the next off, and `isDown` stays true in
+between (`setPressMode(.toggle, for: "moveForward")`, `isToggle(_:)`). `keybinds.timing`
+(`KeybindTiming`) holds the player's long-press time, double-tap window, key repeat delay and
+interval, and `reactionScale` (games stretch timed prompts by it); the queries `wasHeld` (long
+press), `wasDoubleTapped`, `wasRepeated` and `heldTime` use it. `applyLayout(.oneHandedLeft |
+.oneHandedRight | .standard)` moves the bindings to one hand: keys of the other half are mirrored
+(half-QWERTY) and need Alt (left) or Ctrl (right) held, pad buttons of the other side need LT or RT
+held; mouse bindings stay. The mirrored bindings never take an input already bound in the same
+context. All three are saved with the player's keybind overrides (`pressModes`, `timing`,
+`layout`), and set from the `accessibility` settings page or `input.bindings.set` (`pressModes`,
+`timing`, `layout` with `scope: "player"`).
 
 **Web builds:** browsers keep tab and window shortcuts for themselves and never send them to the
 page: Ctrl/Cmd + W, T, N, Q, Tab, 1–9, Page Up / Down, and F11 / F12
@@ -2082,5 +2097,6 @@ the screen does) and `input.bindings.reset` (`preset: mmo | empty`, or one `acti
 
 Tests: `KeybindTests` (text and labels, the mmo map, conflicts and swaps, overrides saved and
 loaded, modifiers, chords, the wheel, contexts, rebinding with cancel, timeout, conflicts and chords,
-action bar labels and presses, the screens with mouse, keyboard and gamepad), `KeybindToolsTests`
+action bar labels and presses, the screens with mouse, keyboard and gamepad; `ui5c…` hold or
+toggle, timing, one-handed layouts, saving them per player), `KeybindToolsTests`
 (the MCP tools), `WebInputMappingTests` (browser shortcuts, side buttons).

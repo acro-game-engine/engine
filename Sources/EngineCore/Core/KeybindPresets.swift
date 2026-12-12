@@ -18,17 +18,19 @@ extension KeybindMap {
     /// Tab targeting, F1–F5 for self and party, focus; two action bars of 12 (1 … = and
     /// Shift+1 … =) with Shift+wheel paging; the windows (C, B, L, P, M, O, K, N); chat (Enter,
     /// R, /); camera zoom and mouse look; screenshot and hide UI. Gamepad bindings too: the left
-    /// stick moves, face buttons and LB / RB chords cast. Click-to-move is off.
+    /// stick moves, face buttons and LB / RB chords cast. Click-to-move is off. Move Forward,
+    /// Rotate Camera and Mouse Look can be switched to toggle (the accessibility screen).
     public static var mmo: KeybindMap {
         var actions: [KeybindAction] = []
         func add(_ id: String, _ name: String, _ category: String, context: String = KeybindContext.gameplay,
-                 _ primary: Keybind? = nil, _ secondary: Keybind? = nil, pad: Keybind? = nil, pad2: Keybind? = nil, keywords: String = "") {
+                 _ primary: Keybind? = nil, _ secondary: Keybind? = nil, pad: Keybind? = nil, pad2: Keybind? = nil, keywords: String = "",
+                 mode: KeybindPressMode? = nil) {
             actions.append(KeybindAction(id, name, category: category, context: context, primary: primary, secondary: secondary,
-                                         gamepad: pad, gamepadSecondary: pad2, keywords: keywords))
+                                         gamepad: pad, gamepadSecondary: pad2, keywords: keywords, pressMode: mode))
         }
         // Movement.
         add("moveForward", "Move Forward", "movement", .key(.w), Keybind(.mouse(.right), held: [.mouseButton(.left)]),
-            pad: .axis(.leftStickY, .positive), keywords: "run walk")
+            pad: .axis(.leftStickY, .positive), keywords: "run walk", mode: .hold)
         add("moveBackward", "Move Backward", "movement", .key(.s), .key(.down), pad: .axis(.leftStickY, .negative))
         add("turnLeft", "Turn Left", "movement", .key(.a), .key(.left))
         add("turnRight", "Turn Right", "movement", .key(.d), .key(.right))
@@ -89,8 +91,8 @@ extension KeybindMap {
         // Camera.
         add("cameraZoomIn", "Zoom In", "camera", .wheel(.up), .key(.home), pad: .pad(.dpadUp, held: [.leftShoulder]))
         add("cameraZoomOut", "Zoom Out", "camera", .wheel(.down), .key(.end), pad: .pad(.dpadDown, held: [.leftShoulder]))
-        add("cameraRotate", "Rotate Camera (hold)", "camera", .mouse(.left), keywords: "look orbit")
-        add("cameraTurn", "Mouse Look and Turn (hold)", "camera", .mouse(.right), keywords: "look steer")
+        add("cameraRotate", "Rotate Camera (hold)", "camera", .mouse(.left), keywords: "look orbit", mode: .hold)
+        add("cameraTurn", "Mouse Look and Turn (hold)", "camera", .mouse(.right), keywords: "look steer", mode: .hold)
         // Interface.
         add("screenshot", "Screenshot", "interface", .key(.f9), keywords: "capture")
         add("toggleUI", "Hide / Show Interface", "interface", .key(.z, .alt), keywords: "hud")

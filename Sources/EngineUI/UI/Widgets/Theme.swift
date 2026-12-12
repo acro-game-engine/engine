@@ -320,6 +320,29 @@ public struct UITheme {
         return t
     }
 
+    /// This theme's sizes and metrics with the high-contrast preset's colors, borders and focus
+    /// ring (Roadmap 5C): a game's menus keep their layout when the player turns high contrast on.
+    public func withHighContrastColors() -> UITheme {
+        let hc = UITheme.highContrast()
+        var t = self
+        for path: WritableKeyPath<UITheme, UIColor> in [
+            \.textColor, \.secondaryTextColor, \.disabledTextColor, \.placeholderColor, \.warningTextColor, \.errorTextColor,
+            \.panelBackground, \.panelBorder, \.popupBackground, \.popupBorder, \.shadow, \.modalDim, \.controlBackground,
+            \.controlHover, \.controlPressed, \.controlBorder, \.fieldBackground, \.accent, \.accentHover, \.accentPressed,
+            \.accentText, \.trackBackground, \.thumb, \.focusRing, \.textSelection, \.caret, \.rowHover, \.rowSelected,
+            \.rowSelectedFocused, \.scrollbarThumb, \.scrollbarThumbActive, \.tooltipBackground, \.tooltipBorder, \.tooltipText,
+            \.barBackground, \.healthColor, \.warningColor, \.dangerColor, \.hudTextColor, \.hudTextShadow,
+        ] {
+            t[keyPath: path] = hc[keyPath: path]
+        }
+        t.borderWidth = max(borderWidth, hc.borderWidth)
+        t.focusRingWidth = max(focusRingWidth, hc.focusRingWidth)
+        t.focusRingOffset = max(focusRingOffset, hc.focusRingOffset)
+        t.iconStrokeWidth = max(iconStrokeWidth, hc.iconStrokeWidth)
+        t.name = name + " (High Contrast)"
+        return t
+    }
+
     /// The built-in presets, in menu order.
     public static var presets: [UITheme] { [dark(), light(), highContrast(), game()] }
 

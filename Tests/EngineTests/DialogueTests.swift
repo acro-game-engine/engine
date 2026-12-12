@@ -513,6 +513,35 @@ private func decode(_ json: String) throws -> DialogueAsset { try DialogueAsset.
         world.dialogue(for: missing)?.stop()
         #expect(view.activeLayout == nil && view.box.isHidden)
     }
+
+    // MARK: Subtitle conversations (Roadmap 5C)
+
+    @Test func ui5cSubtitleConversationsAdvanceAloneAndOpenTheBoxForChoices() throws {
+        let project = try makeProject()
+        defer { try? FileManager.default.removeItem(at: project.root) }
+        let assets = AssetDatabase(project: project)
+        try assets.createDialogue(try decode(gate), at: "Talk/gate.dialogue")
+        // The key is optional and round-trips.
+        let player = DialoguePlayer(dialogue: "Talk/gate.dialogue", autoStart: true, subtitles: true)
+        #expect(try JSONDecoder().decode(DialoguePlayer.self, from: JSONEncoder().encode(player)) == player)
+        #expect(try JSONDecoder().decode(DialoguePlayer.self, from: Data(#"{"dialogue":"a"}"#.utf8)).subtitles == false)
+
+        let world = World()
+        let director = world.addDialogueSystem(assets: { assets })
+        let box = RecordingPresenter()
+        director.presenter = box
+        let npc = world.spawn(player)
+        world.update(dt: 0.1)
+        #expect(director.activeEntity == nil && box.shown.allSatisfy { $0 == "-" }, "subtitles don't take the box")
+        let line = try #require(director.subtitles.first)
+        #expect(line.entity == npc && line.speaker == "Gate Guard" && line.color == "#E0A040" && line.key == "gate.hello")
+        #expect(line.text == "Toll is 10. You have 5.")
+        #expect(director.subtitleDuration("one two") == 1.5 && director.subtitleDuration(String(repeating: "word ", count: 10)) > 3.5)
+        // After its reading time the line moves on; the choice opens the box.
+        for _ in 0..<30 { world.update(dt: 0.1) }
+        #expect(director.subtitles.isEmpty)
+        #expect(director.activeEntity == npc && box.shown.last == "ask")
+    }
 }
 
 @MainActor private final class DialogueTestsTexture: GPUTexture {

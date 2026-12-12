@@ -514,7 +514,8 @@ public final class UIBuildView: Widget {
     // MARK: Building
 
     private func rebuild() {
-        let theme = build.makeTheme().uiBuildScaled(by: layoutScale)
+        appliedHighContrast = wantsHighContrast
+        let theme = build.makeTheme(highContrast: appliedHighContrast).uiBuildScaled(by: layoutScale)
         let s = layoutScale
         widgetFades = [:]
         widgetVisible = [:]
@@ -683,6 +684,7 @@ public final class UIBuildView: Widget {
     /// Fills text, bars, images and visibility from the current values.
     private func applyValues() {
         let raw = effectiveValues
+        if wantsHighContrast != appliedHighContrast { setNeedsLayout() }
         startTweens(raw)
         let tweened = tweens.isEmpty ? raw : tweenedValues(raw)
         lastValues = raw
@@ -776,7 +778,7 @@ public final class UIBuildView: Widget {
     public override func layoutChildren() {
         let factor = build.scaleMode.factor(screen: Vec2(frame.width, frame.height), design: build.size) * userScale
         let wanted = factor.isFinite && factor > 0 ? min(max(factor, 0.05), 20) : 1
-        if abs(wanted - layoutScale) > 0.0005 {
+        if abs(wanted - layoutScale) > 0.0005 || wantsHighContrast != appliedHighContrast {
             // Keep focus on the same layout widget across the rebuild (a menu while the window resizes).
             let focused = context?.focusedWidget.flatMap { $0.isDescendant(of: self) ? layoutID(of: $0) : nil }
             layoutScale = wanted
@@ -785,6 +787,12 @@ public final class UIBuildView: Widget {
         }
         super.layoutChildren()
     }
+
+    /// The player's high-contrast choice: the value `uiHighContrast` (Roadmap 5C). While it is
+    /// truthy the layout is drawn with the high-contrast colors over its theme's sizes, and its
+    /// own theme colors are ignored.
+    public var wantsHighContrast: Bool { UIBuild.truthy(effectiveValues["uiHighContrast"] ?? .bool(false)) }
+    private var appliedHighContrast = false
 
     /// The player's UI scale: the value `uiScale` (0.5…2; 1 when unset), on top of the layout's `scaleMode`.
     public var userScale: Float {
@@ -1026,8 +1034,9 @@ extension UITheme {
 
 @MainActor
 extension UIBuild {
-    /// The layout's theme: the base preset with its colors and font size applied.
-    public func makeTheme() -> UITheme {
+    /// The layout's theme: the base preset with its colors and font size applied; with
+    /// `highContrast`, the base preset's sizes with the high-contrast colors (the layout's colors ignored).
+    public func makeTheme(highContrast: Bool = false) -> UITheme {
         var t: UITheme = switch theme {
         case "dark": .dark()
         case "light": .light()
@@ -1040,6 +1049,7 @@ extension UIBuild {
             t.smallFontSize = (t.smallFontSize * ratio).rounded()
             t.headingFontSize = (t.headingFontSize * ratio).rounded()
         }
+        if highContrast { return t.withHighContrastColors() }
         for (name, text) in colors {
             guard let c = UIBuild.hexColor(text) else { continue }
             let color = UIColor(c.x, c.y, c.z, c.w)
