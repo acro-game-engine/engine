@@ -99,11 +99,13 @@ public final class Font {
     private var preferredFallbacks: [Int] = []
     /// The `Localization.current.revision` `preferredFallbacks` was worked out for.
     private var languageRevision: Int?
+    /// Whose language picks the preferred fallbacks (nil: `Localization.current`).
+    public var localization: Localization? { didSet { languageRevision = nil } }
 
     /// The fallback fonts of the current language (and of the languages it falls back to),
     /// loaded the first time they are needed.
     private func syncLanguageFallbacks() {
-        let localization = Localization.current
+        let localization = self.localization ?? Localization.current
         guard languageRevision != localization.revision else { return }
         languageRevision = localization.revision
         var preferred: [Int] = []

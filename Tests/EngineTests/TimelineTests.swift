@@ -498,6 +498,63 @@ private func close(_ a: Vec3?, _ b: Vec3, _ tolerance: Float = 1e-3) -> Bool {
         #expect(database.timeline(of: bad) == nil)
     }
 
+    // MARK: Subtitles (localization)
+
+    @MainActor @Test func subtitlesShowForTheirDurationAndLocalize() throws {
+        let timeline = try decode("""
+            {"duration": 10, "tracks": [{"id": "subs", "kind": "subtitle", "keys": [
+              {"time": 1, "text": "Wake up.", "key": "loc4c.tl.wake", "speaker": "Ann"},
+              {"time": 4, "text": "Now.", "duration": 1},
+              {"time": 8, "text": "Last."}]}]}
+            """)
+        let track = timeline.tracks[0]
+        #expect(track.trackKind == .subtitle)
+        #expect(track.subtitleIndex(at: 0.5) == nil)
+        #expect(track.subtitleIndex(at: 2) == 0)       // until the next key
+        #expect(track.subtitleIndex(at: 4.5) == 1)
+        #expect(track.subtitleIndex(at: 5.5) == nil)   // its 1 s ended
+        #expect(track.subtitleIndex(at: 10.5) == 2 && track.subtitleIndex(at: 11.5) == nil)  // the last one lasts 3 s
+        #expect(track.keys[0].summary(kind: .subtitle) == "Ann: Wake up.")
+        #expect(timeline.localizationKeys == ["loc4c.tl.wake"])
+        let loc = Localization(baseLanguage: "en", language: "fr")
+        #expect(TimelineEvaluator.subtitle(timeline, at: 2, localization: loc)?.line == "Ann: Wake up.")
+        loc.add(["loc4c.tl.wake": "Réveille-toi."], language: "fr")
+        let shown = try #require(TimelineEvaluator.subtitle(timeline, at: 2, localization: loc))
+        #expect(shown.text == "Réveille-toi." && shown.key == "loc4c.tl.wake" && shown.track == "subs")
+        #expect(TimelineCheck.problems(try decode(#"{"tracks": [{"id": "s", "kind": "subtitle", "keys": [{"time": 0}]}]}"#))
+            .contains("track 's' key 0 (0 s) has no text or key"))
+        let again = try AssetJSON.decoder().decode(Timeline.self, from: timeline.fileData())
+        #expect(again == timeline)
+    }
+
+    @MainActor @Test func playerShowsSubtitlesWhilePlaying() throws {
+        let world = World()
+        world.addTimelinePlayers(source: TimelineAssetSource(timeline: { key in
+            key == "subs" ? (Timeline(duration: 4, tracks: [TimelineTrack(id: "s", kind: .subtitle, keys: [
+                TimelineKey(time: 0.5, duration: 1, text: "Hello there")])]), 0) : nil
+        }))
+        let e = world.spawn(TimelinePlayer(timeline: "subs"))
+        step(world, 0.3)
+        #expect(world.timelineSubtitles().isEmpty)
+        step(world, 0.5)
+        #expect(world.timelineSubtitles().map(\.text) == ["Hello there"])
+        #expect(world.get(TimelinePlayer.self, for: e)?.subtitle?.text == "Hello there")
+        step(world, 1)
+        #expect(world.timelineSubtitles().isEmpty)
+    }
+
+    @MainActor @Test func checkerReportsSubtitleKeys() throws {
+        let project = try makeProject()
+        defer { try? FileManager.default.removeItem(at: project.root) }
+        let database = AssetDatabase(project: project)
+        database.refresh()
+        try database.createStringTable(StringTable(baseLanguage: "en", languages: ["en"], strings: [
+            StringTableEntry(key: "loc4c.tl.known", texts: ["en": "Known"])]), at: "subs.strings")
+        let timeline = Timeline(duration: 5, tracks: [TimelineTrack(id: "s", kind: .subtitle, keys: [
+            TimelineKey(time: 0, key: "loc4c.tl.known"), TimelineKey(time: 1, key: "loc4c.tl.unknown")])])
+        #expect(database.timelineProblems(timeline) == ["localization: no string table has the key 'loc4c.tl.unknown' (the text written here shows)"])
+    }
+
     @MainActor @Test func playerSerializesItsSettingsOnly() throws {
         var player = TimelinePlayer(timeline: "a.timeline", playOnStart: false, speed: 2, loop: true)
         player.time = 3

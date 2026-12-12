@@ -163,6 +163,39 @@ private func decode(_ json: String) throws -> DialogueAsset { try DialogueAsset.
         #expect(runner.state == .finished, "the shown node was deleted")
     }
 
+    @Test func keysLookUpTheGameStringsWithoutALocalizeClosure() throws {
+        // A key only this test uses, in its own source, so other suites never see it.
+        let loc = Localization.current
+        loc.add(["loc4c.dlg.hello": .text("Hallo {gold}")], language: loc.language, source: "loc4c.dialogueTest")
+        defer { loc.removeAll(source: "loc4c.dialogueTest") }
+        var dialogue = try decode(gate)
+        dialogue.nodes[0].key = "loc4c.dlg.hello"
+        let runner = DialogueRunner(dialogue)
+        runner.start()
+        guard case .line(let line) = runner.state else { Issue.record("expected a line"); return }
+        #expect(line.text == "Hallo 5")
+        // A key no table has shows the file's text.
+        dialogue.nodes[0].key = "loc4c.dlg.missing"
+        let other = DialogueRunner(dialogue)
+        other.start()
+        guard case .line(let fallback) = other.state else { Issue.record("expected a line"); return }
+        #expect(fallback.text == "Toll is 10. You have 5.")
+    }
+
+    @MainActor @Test func checkerReportsMissingAndUntranslatedKeys() throws {
+        let project = try makeProject()
+        defer { try? FileManager.default.removeItem(at: project.root) }
+        let assets = AssetDatabase(project: project)
+        assets.refresh()
+        let dialogue = try decode(gate)
+        #expect(!assets.dialogueIssues(dialogue).contains { $0.message.hasPrefix("localization") }, "no string tables: not localized")
+        try assets.createStringTable(StringTable(baseLanguage: "en", languages: ["en", "de"], strings: [
+            StringTableEntry(key: "gate.hello", texts: ["en": "Toll is 10. You have {gold}."])]), at: "dialogue.strings")
+        let messages = assets.dialogueIssues(dialogue).map(\.message)
+        #expect(messages.contains("localization: no string table has the key 'gate.pay' (the text written here shows)"))
+        #expect(messages.contains("localization: 1 key isn't translated into de: 'gate.hello'"))
+    }
+
     @Test func listenersCanRestartFromAnEventAndLoopsStop() throws {
         let looping = try decode(#"{"variables": [{"name": "n"}], "nodes": [{"id": "a", "type": "set", "changes": [{"variable": "n", "op": "add", "value": 1}], "next": "a"}]}"#)
         let runner = DialogueRunner(looping)

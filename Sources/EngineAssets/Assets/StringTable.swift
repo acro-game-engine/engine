@@ -620,6 +620,11 @@ extension AssetDatabase {
     /// chose one (`Localization.setLanguage`). Returns the merge warnings.
     @discardableResult
     public func loadLocalization(into localization: Localization = .current) -> [String] {
+        // A project without string tables leaves the strings game code set alone.
+        if stringTableIDs.isEmpty && localizationRevision == nil {
+            localizationRevision = stringTablesRevision
+            return []
+        }
         let merged = mergedStringTables()
         localization.replaceAll(merged.tables, baseLanguage: merged.baseLanguage, fallbackFonts: merged.fonts)
         localization.useSystemLanguage()
