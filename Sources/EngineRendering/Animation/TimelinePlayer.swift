@@ -39,6 +39,36 @@ public struct TimelineFiredEvent: Equatable, Sendable {
     }
 }
 
+/// The subtitle a timeline shows now: the line in the player's language and who says it.
+public struct TimelineSubtitle: Equatable, Sendable {
+    public var text: String
+    /// "" when the key names no speaker.
+    public var speaker: String
+    /// The id of the track it is on.
+    public var track: String
+    /// The localization key it came from ("" for written text).
+    public var key: String
+
+    public init(text: String, speaker: String = "", track: String = "", key: String = "") {
+        self.text = text
+        self.speaker = speaker
+        self.track = track
+        self.key = key
+    }
+
+    /// "Ann: Wake up." (or just the line).
+    public var line: String { speaker.isEmpty ? text : "\(speaker): \(text)" }
+
+    /// The subtitle of `key` on `track`: its localization key looked up in `localization`, else its text.
+    public static func of(_ key: TimelineKey, track: String, localization: Localization = .current) -> TimelineSubtitle {
+        let written = key.text ?? ""
+        let name = key.key ?? ""
+        let text = name.isEmpty ? written : localization.text(name) ?? (written.isEmpty ? name : written)
+        let speaker = key.speaker.map { localization.text($0) ?? $0 } ?? ""
+        return TimelineSubtitle(text: text, speaker: speaker, track: track, key: name)
+    }
+}
+
 /// Plays a `.timeline` cutscene on the scene: moves the camera and entities, plays animations,
 /// sounds and effects, fades the screen and fires events for game code. The timeline names its
 /// targets by entity name, so one file can play in any scene that has them.
@@ -83,6 +113,9 @@ public struct TimelinePlayer: Component, Equatable, Sendable {
     public internal(set) var events: [TimelineFiredEvent] = []
     /// True for the update that reached the end (or skipped there).
     public internal(set) var didFinish = false
+    /// The subtitle showing now (subtitle tracks), in the player's language; nil when none.
+    /// The game UI layer draws it at the bottom of the screen.
+    public internal(set) var subtitle: TimelineSubtitle?
     var started = false
     /// Keys at or before this time have fired this run (nil: none yet).
     var firedThrough: Float?
@@ -499,6 +532,7 @@ public final class TimelinePlayerSystem {
             if clearsFade { world.remove(ScreenFade.self, from: entity) }
             TimelineEvaluator.pose(timeline, at: p.time, in: world, owner: entity, resolve: resolve, fades: !clearsFade)
         }
+        p.subtitle = p.state == .playing || p.state == .paused ? TimelineEvaluator.subtitle(timeline, at: p.time) : nil
     }
 
     private func skipToEnd(_ p: inout TimelinePlayer, _ timeline: Timeline, entity: Entity, resolve: (String) -> Entity?) {
@@ -653,7 +687,24 @@ public final class TimelinePlayerSystem {
     }
 }
 
+extension TimelineEvaluator {
+    /// The subtitle `timeline` shows at `time` (the first unmuted subtitle track showing one), localized.
+    public static func subtitle(_ timeline: Timeline, at time: Float, localization: Localization = .current) -> TimelineSubtitle? {
+        for track in timeline.tracks where !track.muted && track.trackKind == .subtitle {
+            if let i = track.subtitleIndex(at: time) { return TimelineSubtitle.of(track.keys[i], track: track.id, localization: localization) }
+        }
+        return nil
+    }
+}
+
 extension World {
+    /// The subtitles playing timelines show now, oldest player first.
+    @MainActor public func timelineSubtitles() -> [TimelineSubtitle] {
+        var out: [(UInt32, TimelineSubtitle)] = []
+        query(TimelinePlayer.self) { entity, player in if let subtitle = player.subtitle { out.append((entity.index, subtitle)) } }
+        return out.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+
     /// Installs the system that plays `TimelinePlayer`s, loading timelines, sounds and effects
     /// from the database `assets` returns. Idempotent (returns nil when already installed).
     @discardableResult

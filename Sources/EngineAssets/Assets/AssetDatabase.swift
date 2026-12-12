@@ -190,6 +190,10 @@ public final class AssetDatabase {
     public var regionPackFetcher: RegionPackFetcher?
     /// Game-code readers of `.table` assets by the revision they were read at (see DataTableRuntime.swift).
     var tableReaders: [AssetID: (revision: Int, reader: DataTableReader?)] = [:]
+    /// The `.strings` files' revision `loadLocalization` last read, and the database revision
+    /// `updateLocalization` last looked at (StringTable.swift).
+    var localizationRevision: Int?
+    var localizationCheckedAt: Int?
 
     private var idsByPath: [String: AssetID] = [:]
     private var index: LibraryIndex

@@ -107,7 +107,8 @@ public final class DialogueRunner {
     public private(set) var history: [DialogueHistoryEntry] = []
     public var historyLimit = 500
     /// Text for a localization key, given the key and the text written in the file; nil uses
-    /// the file's text. See `useLocalization`.
+    /// the file's text. See `useLocalization`. When nil, keys are looked up in
+    /// `Localization.current` (the game's `.strings` files), falling back to the file's text.
     public var localize: ((_ key: String, _ text: String) -> String?)?
     /// Stops a graph that loops through condition / set / event nodes without reaching a line.
     public var maxStepsWithoutStopping = 1000
@@ -199,7 +200,10 @@ public final class DialogueRunner {
     }
 
     func localized(_ text: String, key: String) -> String {
-        let base = key.isEmpty ? text : (localize?(key, text) ?? text)
+        let base: String
+        if key.isEmpty { base = text }
+        else if let localize { base = localize(key, text) ?? text }
+        else { base = Localization.current.text(key) ?? text }
         return DialogueText.fill(base) { [variables] in variables[$0]?.description }
     }
 

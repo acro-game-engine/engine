@@ -31,7 +31,8 @@ import EngineGameplay
 // code sets (and the file's `values` until it does). `bind` ties a widget to one value: a bar's
 // fill (value / `max`), a label's or button's whole text, an image's path, a slider's number, a
 // toggle's state, a text field's text (inputs write the key back as the player changes them, then
-// send their event). `visibleWhen` shows a
+// send their event). `textKey` names a localization key (a `.strings` key): the text shows in the
+// player's language (`Localization.current`), `text` when no string table has it. `visibleWhen` shows a
 // widget only while a value is truthy ("!key": while it is falsy).
 
 /// What a widget is.
@@ -348,6 +349,9 @@ public struct UIBuildWidget: Codable, Equatable, Sendable {
     // Text: label, button, bar.
     /// May hold `{key}` placeholders.
     public var text: String
+    /// A localization key (`.strings`): shows its text in the player's language instead of
+    /// `text` (which shows when no string table has the key). Placeholders work the same.
+    public var textKey: String
     /// Points (0: the theme's size).
     public var fontSize: Float
     /// Text color (label, button), fill (bar), tint (image).
@@ -449,7 +453,8 @@ public struct UIBuildWidget: Codable, Equatable, Sendable {
                 show: UIBuildTransition? = nil, hide: UIBuildTransition? = nil, tween: Float = 0, navUp: String = "",
                 navDown: String = "", navLeft: String = "", navRight: String = "", slots: Int = 0, columns: Int = 0, cellSize: Float = 0,
                 filter: String = "", variant: String = "", maxBind: String = "", tableColumns: [UIBuildColumn] = [], keybinds: String = "",
-                follow: Bool = false, mapRadius: Float = 0) {
+                follow: Bool = false, mapRadius: Float = 0, textKey: String = "") {
+        self.textKey = textKey
         self.mapRadius = mapRadius
         self.slots = slots
         self.columns = columns
@@ -513,7 +518,8 @@ public struct UIBuildWidget: Codable, Equatable, Sendable {
         case id, type, parent, anchor, offset, width, height, grow, padding, spacing, align, justify, background, borderColor,
              cornerRadius, opacity, hidden, text, fontSize, color, textAlign, wrap, shadow, image, fit, value, max, kind, segments,
              trail, primary, event, bind, visibleWhen, min, step, on, toggleStyle, placeholder, maxLength, show, hide, tween,
-             navUp, navDown, navLeft, navRight, slots, columns, cellSize, filter, variant, maxBind, tableColumns, keybinds, follow, mapRadius
+             navUp, navDown, navLeft, navRight, slots, columns, cellSize, filter, variant, maxBind, tableColumns, keybinds, follow, mapRadius,
+             textKey
     }
 
     /// Every key is optional.
@@ -543,6 +549,7 @@ public struct UIBuildWidget: Codable, Equatable, Sendable {
         try read(.slots, &w.slots); try read(.columns, &w.columns); try read(.cellSize, &w.cellSize); try read(.filter, &w.filter)
         try read(.variant, &w.variant); try read(.maxBind, &w.maxBind); try read(.tableColumns, &w.tableColumns)
         try read(.keybinds, &w.keybinds); try read(.follow, &w.follow); try read(.mapRadius, &w.mapRadius)
+        try read(.textKey, &w.textKey)
         self = w
     }
 
@@ -576,6 +583,13 @@ public struct UIBuildWidget: Codable, Equatable, Sendable {
         try write(.filter, filter, d.filter); try write(.variant, variant, d.variant); try write(.maxBind, maxBind, d.maxBind)
         try write(.tableColumns, tableColumns, d.tableColumns); try write(.keybinds, keybinds, d.keybinds); try write(.follow, follow, d.follow)
         try write(.mapRadius, mapRadius, d.mapRadius)
+        try write(.textKey, textKey, d.textKey)
+    }
+
+    /// The text to show: `textKey`'s text in `localization`'s language when it has the key,
+    /// else `text` (placeholders not filled yet).
+    public func localizedText(_ localization: Localization = .current) -> String {
+        textKey.isEmpty ? text : localization.text(textKey) ?? text
     }
 
     /// The event a press of this button (or a change of this input) sends.
@@ -589,6 +603,9 @@ public struct UIBuildWidget: Codable, Equatable, Sendable {
         let visible = visibleWhen.hasPrefix("!") ? String(visibleWhen.dropFirst()) : visibleWhen
         if !visible.isEmpty { keys.append(visible) }
         for key in UIBuild.placeholders(in: text) + UIBuild.placeholders(in: filter) where !keys.contains(key) { keys.append(key) }
+        if !textKey.isEmpty, let localized = Localization.current.text(textKey) {
+            for key in UIBuild.placeholders(in: localized) where !keys.contains(key) { keys.append(key) }
+        }
         if type == .chatBox, !variant.split(separator: " ").contains("log") {
             // Name completion, numbered channels and the combat log tab.
             var extra = ["chatNames", "chatChannels"]
@@ -754,6 +771,9 @@ public struct UIBuild: Codable, Equatable, Sendable {
 
     public func index(of id: String) -> Int? { widgets.firstIndex { $0.id == id } }
     public func widget(_ id: String) -> UIBuildWidget? { index(of: id).map { widgets[$0] } }
+
+    /// The localization keys widgets name (`textKey`), in widget order.
+    public var localizationKeys: [String] { widgets.compactMap { $0.textKey.isEmpty ? nil : $0.textKey } }
 
     /// The widgets hanging from `parent` ("" the screen), in order.
     public func children(of parent: String) -> [UIBuildWidget] { widgets.filter { $0.parent == parent } }
@@ -1264,8 +1284,10 @@ extension AssetDatabase {
             + report.errors.filter { $0.path == path }.map { "import failed: \($0.message)" }
     }
 
-    /// Problems with `build`, with image paths checked against the project.
+    /// Problems with `build`, with image paths checked against the project, and (when the
+    /// project has `.strings` files) `textKey`s they lack or don't translate.
     public func uiBuildIssues(_ build: UIBuild) -> [UIBuildIssue] {
         build.validate(imageExists: { [unowned self] in assetID(forTableValue: $0) != nil })
+            + localizationIssues(keys: build.localizationKeys).map { UIBuildIssue("localization: \($0)") }
     }
 }

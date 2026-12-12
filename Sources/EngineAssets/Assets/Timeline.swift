@@ -13,7 +13,8 @@ import EngineScene
 // `duration` and `tracks`; each track has a `kind`, a `target` entity (by name or "Parent/Child"
 // path) and `keys` at times in seconds. Continuous tracks (camera, transform, fade) blend
 // between keys with the later key's `easing`; discrete tracks (animation, audio, particles, dialogue,
-// event) fire each key once when playback passes its time.
+// event) fire each key once when playback passes its time. Subtitle keys show their `text` (or
+// the localized text of their `key`) from their time for `duration` seconds.
 //
 // {"duration": 8, "tracks": [
 //   {"id": "cam", "kind": "camera", "keys": [
@@ -22,6 +23,7 @@ import EngineScene
 //     {"time": 4.01, "position": [0, 1.6, 2], "rotation": [0, 0, 0], "cut": true}]},
 //   {"id": "boom", "kind": "particles", "keys": [{"time": 2, "effect": "FX/Explosion.vfx", "position": [0, 1, 0]}]},
 //   {"id": "fade", "kind": "fade", "keys": [{"time": 7, "amount": 0}, {"time": 8, "amount": 1, "color": [0, 0, 0]}]},
+//   {"id": "subs", "kind": "subtitle", "keys": [{"time": 1, "key": "intro.line1", "text": "Wake up.", "speaker": "Ann", "duration": 3}]},
 //   {"id": "done", "kind": "event", "keys": [{"time": 8, "name": "introDone"}]}]}
 //
 // `TimelinePlayer` (EngineRendering) plays one at runtime; the Timeline Builder tab edits it.
@@ -47,6 +49,10 @@ public enum TimelineTrackKind: String, Codable, CaseIterable, Sendable {
     /// Starts a conversation: the target's `DialoguePlayer` (or a `.dialogue` file the key names)
     /// at an optional `node`; `wait` holds the timeline until the conversation ends.
     case dialogue
+    /// Shows a subtitle: `text`, or the text of the localization `key` in the player's language
+    /// (`Localization.current`; `text` when no string table has it), with an optional
+    /// `speaker`, for `duration` seconds (default: until the track's next key, else 3 s).
+    case subtitle
 
     /// Kinds whose keys blend over time (the rest fire once per key).
     public var isContinuous: Bool { self == .camera || self == .transform || self == .fade }
@@ -61,6 +67,7 @@ public enum TimelineTrackKind: String, Codable, CaseIterable, Sendable {
         case .fade: "Screen Fade"
         case .event: "Event"
         case .dialogue: "Dialogue"
+        case .subtitle: "Subtitles"
         }
     }
 
@@ -75,6 +82,7 @@ public enum TimelineTrackKind: String, Codable, CaseIterable, Sendable {
         case .fade: ["easing", "amount", "color", "cut"]
         case .event: ["name", "value"]
         case .dialogue: ["dialogue", "node", "wait"]
+        case .subtitle: ["text", "key", "speaker", "duration"]
         }
     }
 }
@@ -138,13 +146,19 @@ public struct TimelineKey: Codable, Equatable, Sendable {
     public var node: String?
     /// Dialogue: hold the timeline at this key until the conversation ends.
     public var wait: Bool?
+    /// Subtitle: the line as written (shown when `key` is empty or no string table has it).
+    public var text: String?
+    /// Subtitle: a localization key (a `.strings` key) to show instead of `text`.
+    public var key: String?
+    /// Subtitle: who says it (shown before the line; may be a localization key too).
+    public var speaker: String?
 
     public init(time: Float = 0, easing: Easing? = nil, position: Vec3? = nil, rotation: Vec3? = nil, scale: Vec3? = nil,
                 lookAt: Vec3? = nil, lookAtEntity: String? = nil, fov: Float? = nil, cut: Bool? = nil, path: [Vec3]? = nil,
                 followPath: Bool? = nil, clip: String? = nil, blend: Float? = nil, speed: Float? = nil, volume: Float? = nil,
                 pitch: Float? = nil, loop: Bool? = nil, duration: Float? = nil, effect: String? = nil, amount: Float? = nil,
                 color: Vec3? = nil, name: String? = nil, value: String? = nil, dialogue: String? = nil, node: String? = nil,
-                wait: Bool? = nil) {
+                wait: Bool? = nil, text: String? = nil, key: String? = nil, speaker: String? = nil) {
         self.time = time
         self.easing = easing
         self.position = position
@@ -171,11 +185,14 @@ public struct TimelineKey: Codable, Equatable, Sendable {
         self.dialogue = dialogue
         self.node = node
         self.wait = wait
+        self.text = text
+        self.key = key
+        self.speaker = speaker
     }
 
     private enum CodingKeys: String, CodingKey {
         case time, easing, position, rotation, scale, lookAt, lookAtEntity, fov, cut, path, followPath, clip, blend, speed
-        case volume, pitch, loop, duration, effect, amount, color, name, value, dialogue, node, wait
+        case volume, pitch, loop, duration, effect, amount, color, name, value, dialogue, node, wait, text, key, speaker
     }
 
     /// Every key is optional (`time` defaults to 0).
@@ -207,6 +224,9 @@ public struct TimelineKey: Codable, Equatable, Sendable {
         dialogue = try c.decodeIfPresent(String.self, forKey: .dialogue)
         node = try c.decodeIfPresent(String.self, forKey: .node)
         wait = try c.decodeIfPresent(Bool.self, forKey: .wait)
+        text = try c.decodeIfPresent(String.self, forKey: .text)
+        key = try c.decodeIfPresent(String.self, forKey: .key)
+        speaker = try c.decodeIfPresent(String.self, forKey: .speaker)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -237,6 +257,9 @@ public struct TimelineKey: Codable, Equatable, Sendable {
         try c.encodeIfPresent(dialogue, forKey: .dialogue)
         try c.encodeIfPresent(node, forKey: .node)
         try c.encodeIfPresent(wait, forKey: .wait)
+        try c.encodeIfPresent(text, forKey: .text)
+        try c.encodeIfPresent(key, forKey: .key)
+        try c.encodeIfPresent(speaker, forKey: .speaker)
     }
 
     /// A short description for lists and the timeline strip.
@@ -252,6 +275,9 @@ public struct TimelineKey: Codable, Equatable, Sendable {
             let file = dialogue.map { $0.pathLastComponent.pathDeletingExtension }
             let what = [file, node].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
             return (what.isEmpty ? "talk" : what) + (wait == true ? " (waits)" : "")
+        case .subtitle:
+            let line = text.flatMap { $0.isEmpty ? nil : $0 } ?? key.map { "[\($0)]" } ?? "(no text)"
+            return speaker.flatMap { $0.isEmpty ? nil : "\($0): \(line)" } ?? line
         default: return ""
         }
     }
@@ -399,6 +425,11 @@ public struct Timeline: Codable, Equatable, Sendable {
         return copy
     }
 
+    /// The localization keys of every subtitle key, in track order.
+    public var localizationKeys: [String] {
+        tracks.filter { $0.trackKind == .subtitle }.flatMap { $0.keys.compactMap { $0.key.flatMap { $0.isEmpty ? nil : $0 } } }
+    }
+
     /// The (track, key) indices of discrete keys (animation, audio, particles, event, dialogue) passed when
     /// playback moves from `from` (exclusive; nil: from before the start, so keys at 0 fire) to
     /// `to` (inclusive), in time order. Muted and unknown tracks are skipped. No wrapping.
@@ -471,6 +502,18 @@ extension TimelineTrack {
         return s.progress == 0 ? qa : Quat.slerp(qa, qb, s.progress).normalized
     }
 
+    /// The subtitle key showing at `time`: the last key at or before it, while within its
+    /// `duration` (default: until the next key, else 3 s). nil when none shows.
+    public func subtitleIndex(at time: Float) -> Int? {
+        guard let i = keys.lastIndex(where: { $0.time <= time }) else { return nil }
+        let start = keys[i].time
+        let end: Float
+        if let duration = keys[i].duration, duration > 0 { end = start + duration }
+        else if i + 1 < keys.count { end = keys[i + 1].time }
+        else { end = start + 3 }
+        return time < end ? i : nil
+    }
+
     /// The screen fade at `time`: sRGB color and amount 0...1 (nil without fade keys).
     public func fade(at time: Float) -> (color: Vec3, amount: Float)? {
         guard let s = span(at: time, where: { $0.amount != nil || $0.color != nil }) else { return nil }
@@ -531,6 +574,9 @@ public enum TimelineCheck {
                     if let file = key.dialogue, !file.isEmpty, let assetExists, !assetExists(file) {
                         problems.append("\(at): no dialogue '\(file)'")
                     }
+                case .subtitle:
+                    if (key.text ?? "").isEmpty && (key.key ?? "").isEmpty { problems.append("\(at) has no text or key") }
+                    if let duration = key.duration, duration < 0 { problems.append("\(at): duration \(Self.format(duration)) is below 0") }
                 }
             }
         }
@@ -603,8 +649,10 @@ extension AssetDatabase {
             + report.errors.filter { $0.path == path }.map { "import failed: \($0.message)" }
     }
 
-    /// Problems with `timeline`, with sounds and effects checked against the project.
+    /// Problems with `timeline`, with sounds and effects checked against the project, and
+    /// (when the project has `.strings` files) subtitle keys they lack or don't translate.
     public func timelineProblems(_ timeline: Timeline) -> [String] {
         TimelineCheck.problems(timeline, assetExists: { [unowned self] in assetID(forTableValue: $0) != nil })
+            + localizationIssues(keys: timeline.localizationKeys).map { "localization: \($0)" }
     }
 }

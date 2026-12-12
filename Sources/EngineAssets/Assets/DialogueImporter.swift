@@ -70,9 +70,12 @@ extension AssetDatabase {
     }
 
     /// Problems with `dialogue`, with portraits checked against the project.
-    /// The `uiLayout` is checked to be a `.ui` file that works as a dialogue box.
+    /// The `uiLayout` is checked to be a `.ui` file that works as a dialogue box. When the
+    /// project has `.strings` files, keys they lack and keys a language doesn't translate are
+    /// reported too.
     public func dialogueIssues(_ dialogue: DialogueAsset) -> [DialogueIssue] {
         var issues = dialogue.validate(assetExists: { [unowned self] in assetID(forTableValue: $0) != nil })
+        issues += localizationIssues(keys: dialogue.localizationEntries.map(\.key)).map { DialogueIssue("localization: \($0)") }
         if !dialogue.uiLayout.isEmpty, let id = assetID(forTableValue: dialogue.uiLayout) {
             if let build = uiBuild(of: id) {
                 issues += DialogueLayoutKeys.problems(in: build).map { DialogueIssue("UI layout: \($0)") }

@@ -232,6 +232,7 @@ public struct AssetImporterRegistry: Sendable {
         registry.register(UIBuildImporter())
         registry.register(InputMapImporter())
         registry.register(DialogueImporter())
+        registry.register(StringTableImporter())
         registry.register(AbilityImporter())
         registry.register(AuraImporter())
         registry.register(LootImporter())
