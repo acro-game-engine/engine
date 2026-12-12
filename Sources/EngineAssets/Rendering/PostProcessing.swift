@@ -102,6 +102,31 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
     public var colorblind: ColorblindMode
     public var colorblindStrength: Float
     public var colorblindSimulate: Bool
+    /// Screen-space ambient occlusion (GTAO, Roadmap 8A; `SceneRenderer+ScreenSpace.swift`): the
+    /// cosine-weighted visibility of the hemisphere around each pixel, found by searching the
+    /// depth buffer for horizons within `ambientOcclusionRadius` meters, darkens the ambient light
+    /// (diffuse, and reflections through a bent-normal cone). `ambientOcclusionIntensity` is its
+    /// exponent (1 = the measured visibility, 2 = darker). Off on the low quality preset
+    /// (`RenderQuality.ambientOcclusionSlices`), on WebGL 2 and WebGPU.
+    public var ambientOcclusion: Bool
+    public var ambientOcclusionIntensity: Float
+    public var ambientOcclusionRadius: Float
+    /// Screen-space indirect diffuse light (SSGI): rays traced through the depth buffer up to
+    /// `screenSpaceGIDistance` meters pick up last frame's lit color where they hit, so a bright
+    /// wall tints the floor beside it; rays that leave the screen or miss fall back to the light
+    /// probes (or the sky). Half resolution below ultra, accumulated over frames and denoised.
+    /// `screenSpaceGIIntensity` scales the change (0 = the probes' light, 1 = full).
+    public var screenSpaceGI: Bool
+    public var screenSpaceGIIntensity: Float
+    public var screenSpaceGIDistance: Float
+    /// Screen-space reflections (SSR): a mirror ray traced through the depth buffer up to
+    /// `screenSpaceReflectionsDistance` meters replaces the reflection probes' (or the sky's)
+    /// reflection where it hits; blurred with roughness and faded out toward
+    /// `screenSpaceReflectionsMaxRoughness`, where the probes take over entirely.
+    public var screenSpaceReflections: Bool
+    public var screenSpaceReflectionsIntensity: Float
+    public var screenSpaceReflectionsMaxRoughness: Float
+    public var screenSpaceReflectionsDistance: Float
 
     /// The scene's color vision filter as a `ColorVisionFilter`.
     public var colorVision: ColorVisionFilter {
@@ -121,7 +146,21 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
                 chromaticAberration: Float = 0, filmGrain: Float = 0,
                 depthOfField: Bool = false, focusDistance: Float = 10, focusRange: Float = 2, aperture: Float = 2.8,
                 focalLength: Float = 50, maxBlur: Float = 1.5, focusTarget: String = "", lut: String = "", lutIntensity: Float = 1,
-                colorblind: ColorblindMode = .none, colorblindStrength: Float = 1, colorblindSimulate: Bool = false) {
+                colorblind: ColorblindMode = .none, colorblindStrength: Float = 1, colorblindSimulate: Bool = false,
+                ambientOcclusion: Bool = false, ambientOcclusionIntensity: Float = 1, ambientOcclusionRadius: Float = 0.6,
+                screenSpaceGI: Bool = false, screenSpaceGIIntensity: Float = 1, screenSpaceGIDistance: Float = 4,
+                screenSpaceReflections: Bool = false, screenSpaceReflectionsIntensity: Float = 1,
+                screenSpaceReflectionsMaxRoughness: Float = 0.6, screenSpaceReflectionsDistance: Float = 20) {
+        self.ambientOcclusion = ambientOcclusion
+        self.ambientOcclusionIntensity = ambientOcclusionIntensity
+        self.ambientOcclusionRadius = ambientOcclusionRadius
+        self.screenSpaceGI = screenSpaceGI
+        self.screenSpaceGIIntensity = screenSpaceGIIntensity
+        self.screenSpaceGIDistance = screenSpaceGIDistance
+        self.screenSpaceReflections = screenSpaceReflections
+        self.screenSpaceReflectionsIntensity = screenSpaceReflectionsIntensity
+        self.screenSpaceReflectionsMaxRoughness = screenSpaceReflectionsMaxRoughness
+        self.screenSpaceReflectionsDistance = screenSpaceReflectionsDistance
         self.colorblind = colorblind
         self.colorblindStrength = colorblindStrength
         self.colorblindSimulate = colorblindSimulate
@@ -162,6 +201,9 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
         case lift, gamma, gain, saturation, contrast, vignette, vignetteSoftness, chromaticAberration, filmGrain
         case depthOfField, focusDistance, focusRange, aperture, focalLength, maxBlur, focusTarget, lut, lutIntensity
         case colorblind, colorblindStrength, colorblindSimulate
+        case ambientOcclusion, ambientOcclusionIntensity, ambientOcclusionRadius
+        case screenSpaceGI, screenSpaceGIIntensity, screenSpaceGIDistance
+        case screenSpaceReflections, screenSpaceReflectionsIntensity, screenSpaceReflectionsMaxRoughness, screenSpaceReflectionsDistance
     }
 
     /// Missing keys take their defaults, so scene files stay loadable when fields are added.
@@ -198,7 +240,24 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
         colorblind = ((try? c.decodeIfPresent(ColorblindMode.self, forKey: .colorblind)) ?? nil) ?? d.colorblind
         colorblindStrength = try c.decodeIfPresent(Float.self, forKey: .colorblindStrength) ?? d.colorblindStrength
         colorblindSimulate = try c.decodeIfPresent(Bool.self, forKey: .colorblindSimulate) ?? d.colorblindSimulate
+        ambientOcclusion = try c.decodeIfPresent(Bool.self, forKey: .ambientOcclusion) ?? d.ambientOcclusion
+        ambientOcclusionIntensity = try c.decodeIfPresent(Float.self, forKey: .ambientOcclusionIntensity) ?? d.ambientOcclusionIntensity
+        ambientOcclusionRadius = try c.decodeIfPresent(Float.self, forKey: .ambientOcclusionRadius) ?? d.ambientOcclusionRadius
+        screenSpaceGI = try c.decodeIfPresent(Bool.self, forKey: .screenSpaceGI) ?? d.screenSpaceGI
+        screenSpaceGIIntensity = try c.decodeIfPresent(Float.self, forKey: .screenSpaceGIIntensity) ?? d.screenSpaceGIIntensity
+        screenSpaceGIDistance = try c.decodeIfPresent(Float.self, forKey: .screenSpaceGIDistance) ?? d.screenSpaceGIDistance
+        screenSpaceReflections = try c.decodeIfPresent(Bool.self, forKey: .screenSpaceReflections) ?? d.screenSpaceReflections
+        screenSpaceReflectionsIntensity = try c.decodeIfPresent(Float.self, forKey: .screenSpaceReflectionsIntensity)
+            ?? d.screenSpaceReflectionsIntensity
+        screenSpaceReflectionsMaxRoughness = try c.decodeIfPresent(Float.self, forKey: .screenSpaceReflectionsMaxRoughness)
+            ?? d.screenSpaceReflectionsMaxRoughness
+        screenSpaceReflectionsDistance = try c.decodeIfPresent(Float.self, forKey: .screenSpaceReflectionsDistance)
+            ?? d.screenSpaceReflectionsDistance
     }
+
+    /// Whether any screen-space lighting effect (ambient occlusion, indirect diffuse light,
+    /// reflections) is on.
+    public var screenSpaceLighting: Bool { ambientOcclusion || screenSpaceGI || screenSpaceReflections }
 
     public static var fieldHints: [String: FieldHints] {
         [
@@ -225,6 +284,17 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
             "colorblind": FieldHints(displayName: "Colorblind filter", tooltip: "Correct the image for this color vision deficiency"),
             "colorblindStrength": FieldHints(range: 0...1, step: 0.01, displayName: "Colorblind strength"),
             "colorblindSimulate": FieldHints(displayName: "Simulate colorblindness", tooltip: "Show what a player with it sees instead of correcting"),
+            "ambientOcclusion": FieldHints(displayName: "Ambient occlusion (GTAO)", tooltip: "Screen-space ambient occlusion; off on low quality"),
+            "ambientOcclusionIntensity": FieldHints(range: 0...4, step: 0.05, displayName: "AO intensity", tooltip: "Exponent on the visibility (1 = measured)"),
+            "ambientOcclusionRadius": FieldHints(range: 0.05...5, step: 0.05, displayName: "AO radius (m)"),
+            "screenSpaceGI": FieldHints(displayName: "Screen-space GI", tooltip: "One bounce of indirect light from the screen, probes off screen; off on low quality"),
+            "screenSpaceGIIntensity": FieldHints(range: 0...2, step: 0.05, displayName: "SSGI intensity"),
+            "screenSpaceGIDistance": FieldHints(range: 0.25...50, step: 0.25, displayName: "SSGI distance (m)", tooltip: "How far rays search"),
+            "screenSpaceReflections": FieldHints(displayName: "Screen-space reflections", tooltip: "Reflections traced on screen, probes where they miss; off on low quality"),
+            "screenSpaceReflectionsIntensity": FieldHints(range: 0...1, step: 0.05, displayName: "SSR intensity"),
+            "screenSpaceReflectionsMaxRoughness": FieldHints(range: 0.05...1, step: 0.05, displayName: "SSR max roughness",
+                                                             tooltip: "Rougher surfaces keep the probes' reflection"),
+            "screenSpaceReflectionsDistance": FieldHints(range: 1...200, step: 1, displayName: "SSR distance (m)", tooltip: "How far rays search"),
         ]
     }
 

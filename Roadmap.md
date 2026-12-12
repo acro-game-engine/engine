@@ -22,8 +22,9 @@ shipped (editor camera, IK and ragdolls, agent playtesting; fur and hair, physic
 mesh and crowds; lighting probes, interaction and damage, camera rigs), and so have 5A (water),
 5B (items, inventory and crafting), 5C (game UI and accessibility kit; what it left is in Tools.md),
 6A (cloth), 6B (weapons and projectiles, abilities, stats), 7A (the job system, parallel physics and
-replication, and the staged scheduler; what it left is in Tools.md), 7B (NPC perception and utility AI)
-and 7C (Steam and achievements; Tools.md lists what's left).
+replication, and the staged scheduler; what it left is in Tools.md), 7B (NPC perception and utility AI),
+7C (Steam and achievements; Tools.md lists what's left) and 8A (screen-space GI, AO and
+reflections; Tools.md lists what's left).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -92,13 +93,6 @@ All of Wave 6 has shipped: what its tasks left is in Tools.md.
 All of Wave 7 has shipped: what its tasks left is in Tools.md.
 
 ## Wave 8: better lighting, online play, faces
-
-### 8A. Screen-space GI, AO and reflections
-
-Lane: rendering. Touches `EngineRendering` post passes.
-
-- Screen-space indirect diffuse light, a better ambient occlusion pass, and SSR that falls back to
-  the reflection probes (3A).
 
 ### 8B. Dedicated server and lobbies
 

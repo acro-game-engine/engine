@@ -118,7 +118,7 @@ extension SceneRenderer {
     /// The depth the pass reads (called by `renderShadows` after the other prepasses).
     func renderSubsurfaceDepth(frame: Frame) {
         guard let setup = subsurface.setup else { return }
-        if let shared = particleDepth?.texture ?? volumetric.depth ?? contactShadows.depth
+        if let shared = particleDepth?.texture ?? volumetric.depth ?? contactShadows.depth ?? screenSpace.depth
             ?? depthOfField.postProcessor?.sceneDepth?.texture,
            shared.width == setup.size.width, shared.height == setup.size.height {
             subsurface.depth = shared

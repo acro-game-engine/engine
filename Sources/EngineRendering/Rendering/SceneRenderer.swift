@@ -340,6 +340,12 @@ public final class SceneRenderer {
     let subsurface = SubsurfaceState()
     /// Sun contact shadows of the main view (see `SceneRenderer+ContactShadows.swift`).
     let contactShadows = ContactShadowState()
+    /// Screen-space ambient occlusion, indirect light and reflections (SceneRenderer+ScreenSpace.swift).
+    let screenSpace = ScreenSpaceState()
+    /// Which screen-space lighting effects ran last frame (`PostProcessSettings.ambientOcclusion`,
+    /// `screenSpaceGI`, `screenSpaceReflections`), at what grid size, and whether they had last
+    /// frame's image.
+    public internal(set) var screenSpaceStatus = ScreenSpaceEffectsStatus()
     /// The frame's weather (SceneRenderer+Weather.swift).
     let weatherState = WeatherRenderState()
     /// The frame's water (SceneRenderer+Water.swift).
@@ -400,6 +406,10 @@ public final class SceneRenderer {
         var reflectionExtra = Vec4.zero
         /// Light probes (probes.glsl): reflection probes, irradiance volumes, the irradiance-only view (1). Zeros without probes.
         var probes = Vec4.zero
+        /// Screen-space lighting (screen_space.glsl, SceneRenderer+ScreenSpace.swift): the record's texels per
+        /// row (0: off) and rows, log2 of pixels per texel, the effects; and their intensities and max roughness.
+        var screenSpace = Vec4.zero
+        var screenSpaceParams = Vec4.zero
         /// Weather (weather_surface.glsl; read only by the weather variants): world → occlusion map,
         /// wetness / puddles / snow / time, and the map's size, the rain and the depth bias.
         var weatherMap = Mat4.identity
@@ -682,6 +692,7 @@ public final class SceneRenderer {
     public func resetMotion() {
         previousViewProj = nil
         prep.motion.reset()
+        screenSpace.resetHistory()
     }
 
     /// Whether `prepare` applies the player's display choices (`PlayerDisplaySettings.current`:
@@ -727,6 +738,7 @@ public final class SceneRenderer {
         volumetric.setup = nil
         depthOfField.setup = nil
         subsurface.setup = nil
+        screenSpace.setup = nil
         engine.postProcessor?.sceneDepth = nil
 
         guard let (_, camera, cameraWorld) = RenderPrep.findCamera(in: world, preferred: self.camera) else {
@@ -810,6 +822,8 @@ public final class SceneRenderer {
                           size: size, clearColor: camera.clearColor)
         prepareSubsurface(engine: engine, projection: jitteredProjection, viewProjection: jittered, eye: eye,
                           reversedZ: camera.reversedZ, size: size)
+        // Last: its history capture runs first on the HDR scene image.
+        prepareScreenSpace(engine: engine, view: view, projection: jitteredProjection, eye: eye, reversedZ: camera.reversedZ, size: size)
     }
 
     /// Sets up the sky and image-based lighting of `environment` for this frame.
@@ -946,6 +960,7 @@ public final class SceneRenderer {
         renderParticleDepth(frame: frame)
         renderVolumetricDepth(frame: frame)
         renderContactShadows(frame: frame)
+        renderScreenSpace(frame: frame)
         renderAtmosphereDepth(frame: frame)
         renderWeatherOcclusion(frame: frame)
         renderWeatherDepth(frame: frame)
@@ -1427,6 +1442,7 @@ public final class SceneRenderer {
         environmentLighting.bindLighting(in: pass)
         bindProbes(in: pass)
         bindContactShadows(in: pass)
+        bindScreenSpace(in: pass)
         bindWeather(in: pass)
         let weatherSurfaces = weatherState.surfacesActive && uniforms.weather != .zero
         var current: (pipeline: PipelineKey, material: Int, skin: Int)?
@@ -1441,6 +1457,7 @@ public final class SceneRenderer {
                                             encoded: encodesSky)
                 bindProbes(in: pass)
                 bindContactShadows(in: pass)
+                bindScreenSpace(in: pass)
                 bindWeather(in: pass)
                 current = nil  // the sky replaced the pipeline and the material's bindings
             }

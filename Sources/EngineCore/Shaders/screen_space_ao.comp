@@ -1,0 +1,116 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Screen-space ambient occlusion (SceneRenderer+ScreenSpace.swift): ground-truth ambient
+// occlusion (GTAO; Jimenez et al., "Practical Real-Time Strategies for Accurate Indirect
+// Occlusion", 2016, with the integration and bent normal of Intel's XeGTAO, 2021). Per texel,
+// `ao.z` slices through the view direction (turned by noise every frame); along each, the depth
+// buffer's highest horizon on both sides within `ao.x` meters (`ao.w` samples per side, denser
+// near the center, fading out over the radius' last 60%), clamped to the hemisphere of the
+// normal; the cosine-weighted visible arc between the horizons, projected onto the normal, is the
+// slice's visibility. Their sum over the sum of the slices' unoccluded values, raised to `ao.y`,
+// is the occlusion; the bent normal is the visible directions' mean. Writes raw plane 0: occlusion (8 bits) | the view-space bent normal
+// (octahedral, 12 bits each). Denoised by screen_space_denoise.comp.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "screen_space_common.glsl"
+
+layout(set = 2, binding = 24, std430) readonly buffer Geometry {
+    uint words[];
+} geometry;
+layout(set = 2, binding = 25, std430) buffer Raw {
+    uint words[];
+} raw;
+
+#include "screen_space_trace.glsl"
+
+uint packOcclusion(float ao, vec3 bent) {
+    uvec2 o = uvec2(clamp(octEncode(bent) * 0.5 + 0.5, 0.0, 1.0) * 4095.0 + 0.5);
+    return uint(clamp(ao, 0.0, 1.0) * 255.0 + 0.5) | (o.x << 8) | (o.y << 20);
+}
+
+void main() {
+    ivec2 m = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 grid = ivec2(pc.grid.xy);
+    if (m.x >= grid.x || m.y >= grid.y) return;
+    int index = texelIndex(m);
+    float d = geometryDepth(index);
+    if (d <= 0.0) {
+        raw.words[index] = packOcclusion(1.0, vec3(0.0, 0.0, 1.0));
+        return;
+    }
+    vec3 p = viewPosition(texelNDC(m), d);
+    vec3 n = geometryNormal(index);
+    vec3 v = normalize(-p);
+    float radius = pc.ao.x;
+    // The radius in texels at this depth.
+    float reach = radius * pc.projection[1][1] * 0.5 * pc.size.y / d / float(1 << int(pc.grid.z));
+    if (reach < 1.0) {
+        raw.words[index] = packOcclusion(1.0, n);
+        return;
+    }
+    reach = min(reach, 96.0);
+    int slices = int(pc.ao.z), steps = int(pc.ao.w);
+    float sliceJitter = noise(vec2(m), 0.0), stepJitter = noise(vec2(m), 1.0);
+    float falloffRange = 0.6 * radius;
+    float falloffMul = -1.0 / falloffRange, falloffAdd = (radius - falloffRange) / falloffRange + 1.0;
+    float visibility = 0.0, unoccluded = 0.0;
+    vec3 bent = vec3(0.0);
+    for (int s = 0; s < slices; s++) {
+        float phi = (float(s) + sliceJitter) * PI / float(slices);
+        vec2 omega = vec2(cos(phi), -sin(phi));       // on the screen (y down)
+        vec3 direction = vec3(cos(phi), sin(phi), 0.0);  // the same in view space (y up)
+        vec3 ortho = normalize(direction - v * dot(direction, v));
+        vec3 axis = normalize(cross(ortho, v));
+        vec3 projected = n - axis * dot(n, axis);
+        float projectedLength = length(projected);
+        if (projectedLength < 1e-4) continue;
+        float cosN = clamp(dot(projected, v) / projectedLength, -1.0, 1.0);
+        float angleN = (dot(ortho, projected) >= 0.0 ? 1.0 : -1.0) * acos(cosN);
+        // The lowest horizons: the surface's own tangent plane.
+        float low0 = cos(angleN + 0.5 * PI), low1 = cos(angleN - 0.5 * PI);
+        float horizon0 = low0, horizon1 = low1;
+        for (int k = 0; k < steps; k++) {
+            float t = (float(k) + stepJitter) / float(steps);
+            vec2 offset = omega * max(1.0, reach * t * t);
+            for (int side = 0; side < 2; side++) {
+                ivec2 q = ivec2(floor(vec2(m) + 0.5 + (side == 0 ? offset : -offset)));
+                if (q.x < 0 || q.y < 0 || q.x >= grid.x || q.y >= grid.y) continue;
+                float qd = geometryDepth(texelIndex(q));
+                if (qd <= 0.0) continue;
+                vec3 delta = viewPosition(texelNDC(q), qd) - p;
+                float distance = length(delta);
+                if (distance < 1e-5) continue;
+                float weight = clamp(distance * falloffMul + falloffAdd, 0.0, 1.0);
+                float h = dot(delta / distance, v);
+                if (side == 0) {
+                    horizon0 = max(horizon0, mix(low0, h, weight));
+                } else {
+                    horizon1 = max(horizon1, mix(low1, h, weight));
+                }
+            }
+        }
+        float h0 = -acos(clamp(horizon1, -1.0, 1.0));
+        float h1 = acos(clamp(horizon0, -1.0, 1.0));
+        h0 = angleN + clamp(h0 - angleN, -0.5 * PI, 0.5 * PI);
+        h1 = angleN + clamp(h1 - angleN, -0.5 * PI, 0.5 * PI);
+        float sinN = sin(angleN);
+        float arc0 = (cosN + 2.0 * h0 * sinN - cos(2.0 * h0 - angleN)) * 0.25;
+        float arc1 = (cosN + 2.0 * h1 * sinN - cos(2.0 * h1 - angleN)) * 0.25;
+        visibility += projectedLength * (arc0 + arc1);
+        // The same slice with nothing in the way (horizons on the tangent plane): cos n + n sin n.
+        unoccluded += projectedLength * (cosN + angleN * sinN);
+        float t0 = (6.0 * sin(h0 - angleN) - sin(3.0 * h0 - angleN) + 6.0 * sin(h1 - angleN) - sin(3.0 * h1 - angleN)
+                    + 16.0 * sinN - 3.0 * (sin(h0 + angleN) + sin(h1 + angleN))) / 12.0;
+        float t1 = (-cos(3.0 * h0 - angleN) - cos(3.0 * h1 - angleN) + 8.0 * cosN
+                    - 3.0 * (cos(h0 + angleN) + cos(h1 + angleN))) / 12.0;
+        bent += (ortho * t0 + v * t1) * projectedLength;
+    }
+    // A ratio over the slices' unoccluded values: exactly 1 on an open surface, where the plain
+    // average is only 1 in expectation (and clamping it would bias it low).
+    visibility = unoccluded > 1e-5 ? clamp(visibility / unoccluded, 0.0, 1.0) : 1.0;
+    float ao = pow(visibility, max(pc.ao.y, 0.0));
+    float bentLength = length(bent);
+    raw.words[index] = packOcclusion(ao, bentLength > 1e-5 ? bent / bentLength : n);
+}

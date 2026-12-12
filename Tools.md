@@ -798,8 +798,8 @@ not the bake.
 Sun contact shadows and temporal shadow noise (2026-12-02; the first two gaps above). Existing pieces reused:
 the camera depth prepass (`renderDepthPrepass`, already shared by particles, volumetric fog, depth of field and
 the subsurface pass; now also by contact shadows, and DoF / subsurface reuse theirs), compute passes and the
-probes' storage-buffer-in-fragment pattern. There is no SSAO or plain TAA in the engine (TAAU and FSR 3 are the
-temporal filters). Binding: the lit mesh shaders use all seven texture slots (material 1-5, environment 6,
+probes' storage-buffer-in-fragment pattern. There was no SSAO then (Roadmap 8A added GTAO, below) and there is no plain
+TAA in the engine (TAAU and FSR 3 are the temporal filters). Binding: the lit mesh shaders use all seven texture slots (material 1-5, environment 6,
 BRDF table 7), so instead of a new texture binding on every backend the mask is a storage buffer (slot 2,
 binding 26), one uint per pixel: the view depth the ray started from (float, low 8 bits cleared) | visibility
 (8 bits); an empty buffer is bound when there is none. WebGL 2 has neither compute nor storage buffers, so its
@@ -4313,6 +4313,84 @@ Not done:
 - macOS depots take the build for this Mac's architecture (no universal binary). On Windows a game
   module can't call EngineSteam directly (it lives in Engine.dll without exported symbols);
   `ScenePlayback` drives it.
+
+### Screen-space GI, AO and reflections (`ambientOcclusion`, `screenSpaceGI`, `screenSpaceReflections`, Roadmap 8A)
+
+Three post-process settings (`PostProcessSettings`, so `.postfx` files, a scene's post-process
+component, `PostFXVolume` blending, the Post-FX tab, the Inspector and the `postfx.*` tools all
+have them), each off by default with an intensity and a reach:
+
+- `ambientOcclusion`: GTAO (XeGTAO's horizon integration) with a bent normal.
+  `ambientOcclusionIntensity` (0..4, a power on the visibility) and `ambientOcclusionRadius` (m).
+  It darkens the ambient diffuse light (Jimenez's multi-bounce fit, so bright surfaces lose less)
+  and the ambient specular through a cone around the bent normal.
+- `screenSpaceGI`: one bounce of last frame's lit image, traced in screen space (cosine-weighted
+  rays), denoised and accumulated over frames. Rays that leave the screen, miss or hit a back face
+  fall back to the probes (the irradiance volume, or the sky's ambient), weighted by the fraction
+  that missed. `screenSpaceGIIntensity` (0..2), `screenSpaceGIDistance` (m).
+- `screenSpaceReflections`: a mirror ray with binary refinement, a sharp and a blurred level the
+  lit shader mixes by roughness, faded out toward `screenSpaceReflectionsMaxRoughness`; where the
+  trace misses (or leaves the screen) the reflection probes (3A) take over.
+  `screenSpaceReflectionsIntensity` (0..1), `screenSpaceReflectionsDistance` (m).
+
+Quality: `RenderQuality` gives the slices and steps of the occlusion, the rays and steps of the
+indirect light and the reflection's steps; all are 0 on **low**, which turns the effects off.
+Below ultra the passes run at half resolution (`screenSpaceHalfResolution`). `ENGINE_SCREEN_SPACE=0`
+turns them off on any preset.
+
+How it runs (SceneRenderer+ScreenSpace.swift): before the scene pass, compute passes at the grid
+resolution rebuild normals from the shared depth prepass ("screen space prep"), trace "ssao",
+"ssgi" and "ssr" (both read last frame's lit HDR image, which "ss history" downsamples after the
+scene pass), then "screen space denoise" (a depth-, plane- and normal-aware Gaussian, 3x3 for the
+occlusion and 5x5 over every second texel for the indirect light, plus temporal accumulation
+validated by the distance from last frame's eye) and "ssr blur" (the sharp and blurred levels).
+They write a record of seven words per texel to a storage buffer the lit mesh shaders read
+(storage slot 4, binding 28; screen_space.glsl): four bilinear taps around the pixel, counting only
+those at the fragment's distance, folded into the ambient term after the probes. Planar
+reflections and the WebGL 2 shaders (`NO_CONTACT_SHADOWS` implies `NO_SCREEN_SPACE`) leave it out.
+`SceneRenderer.screenSpaceStatus` says what ran and at what size. Metal and Vulkan render the same
+image (the post shaders filter by hand with texelFetch).
+
+GPU cost (2026-12-12, Apple M5 MacBook Air, demo `screenspace8a` at 2560x1440 with 4x MSAA, grid
+1280x720, `ENGINE_VSYNC=0`, mean of 300 frames from `ENGINE_GPU_PROFILE`; another Swift build was
+running on the machine, so Metal's times in particular are noisy; ms):
+
+| Pass | Vulkan high | Vulkan medium | Metal high | Metal medium |
+|---|---|---|---|---|
+| screen space prep | 0.12 | 0.13 | 0.36 | 0.36 |
+| ssao | 2.05 | 1.13 | 4.17 | 2.09 |
+| ssgi | 4.10 | 1.69 | 5.70 | 2.29 |
+| ssr | 1.53 | 1.35 | 2.11 | 1.76 |
+| screen space denoise | 2.49 | 2.53 | 3.48 | (about the same as high) |
+| ssr blur | 1.86 | 1.90 | 2.59 | 2.44 |
+| ss history | 0.02 | 0.01 | 0.39 | 0.44 |
+| total of the passes | 12.2 | 8.7 | 18.8 | about 13 |
+
+The record read in the lit shader added 2.2 ms to the scene pass on Vulkan (10.0 to 12.2 ms with
+all three on, high). The whole frame's GPU time on Vulkan high went from 12.4 ms (effects off) to
+26.5 ms. Halving the denoiser's occlusion taps (5x5 to 3x3) and the reflection blur's taps (offsets
+0, ±1, ±3, ±5) took about 2.3 ms (Metal) off before these numbers. Ultra runs at full resolution:
+about four times these.
+
+Demo: samples `screenspace8a` (a room with a sunlit red wall, a glossy floor, an irradiance volume
+and a reflection probe); `SS8A_AO=0`, `SS8A_GI=0`, `SS8A_SSR=0`, `SS8A_PROBES=0` (`SS8A_ALL=0`),
+keys O, G, R, P. Tests: `ScreenSpace8ASettingsTests` (quality levels, settings round trip and
+warnings, volume blending, shader sources) and `ScreenSpace8AGPUTests` (status, the crease
+darkening, red bounce light on a white floor, a block mirrored in a glossy floor; Metal and Vulkan).
+
+Gaps (honest):
+- Too slow for low-end GPUs at 1440p (above). Depth lives in a storage buffer, not a texture with
+  mips, so the traces don't use a hierarchical-Z march; that, fewer GI rays with more temporal
+  reuse, and quarter-resolution GI are the next steps.
+- Normals come from depth, so normal maps don't change the traces or the bent normal (they do
+  change the shading that reads the record).
+- A faint fine dither from the half-resolution noise is visible on flat, evenly lit surfaces.
+- The reflections have no temporal filter; the GI's second and later bounces come only through
+  feedback (last frame's image already holds this frame's indirect light).
+- The occlusion also darkens the indirect light's probe fallback; skin (`mesh_skin*`) doesn't
+  read the record; editor `renderView` views (Scene view, Post-FX tab preview) don't run the
+  passes, only game cameras do.
+- Off on WebGPU and WebGL 2 (WebGPU's WGSL compiles; it wasn't run in a browser).
 
 ## Follow-ups
 

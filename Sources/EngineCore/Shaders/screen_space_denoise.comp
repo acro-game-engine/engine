@@ -1,0 +1,140 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Screen-space lighting, denoising (SceneRenderer+ScreenSpace.swift): turns the raw ambient
+// occlusion and indirect light (screen_space_ao.comp, screen_space_gi.comp) into this frame's
+// record for the lit shaders (planes 0-3, see screen_space_common.glsl).
+// - Spatial: a depth- and normal-aware Gaussian, over the 3x3 neighbors for the occlusion and
+//   5x5 taps over every second texel (a 9x9 reach) for the indirect light (fewer rays per
+//   texel, so a wider reach).
+//   Only texels within about 2% of the center's depth from its plane and with similar normals
+//   take part, so nothing bleeds across silhouettes or creases.
+// - Temporal: the texel's world position is found in last frame's record (by last frame's
+//   view-projection); if that record holds the same surface (its distance from last frame's eye
+//   matches within 1% plus the distance's change over a texel at this slope), the new value moves 15% (occlusion) or 10% (indirect light) of the way
+//   from the old one, so the noise, which turns every frame, averages out over 7-10 frames.
+//   Disocclusions, camera cuts and the first frame take the new value as it is.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "screen_space_common.glsl"
+
+layout(set = 2, binding = 24, std430) readonly buffer Geometry {
+    uint words[];
+} geometry;
+layout(set = 2, binding = 25, std430) readonly buffer Raw {
+    uint words[];
+} raw;
+layout(set = 2, binding = 26, std430) readonly buffer PreviousRecord {
+    uint words[];
+} previousRecord;
+layout(set = 2, binding = 27, std430) writeonly buffer Record {
+    uint words[];
+} record;
+
+#include "screen_space_trace.glsl"
+
+float rawOcclusion(uint word, out vec3 bent) {
+    vec2 o = vec2(float((word >> 8) & 4095u), float(word >> 20)) / 4095.0 * 2.0 - 1.0;
+    bent = octDecode(o);
+    return float(word & 255u) / 255.0;
+}
+
+void main() {
+    ivec2 m = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 grid = ivec2(pc.grid.xy);
+    if (m.x >= grid.x || m.y >= grid.y) return;
+    int index = texelIndex(m);
+    int count = texelCount();
+    float d = geometryDepth(index);
+    if (d <= 0.0) {
+        // The sky: a distance no fragment matches.
+        record.words[index] = 0x7f000000u | 255u;
+        record.words[count + index] = 0u;
+        record.words[2 * count + index] = 0u;
+        record.words[3 * count + index] = floatBitsToUint(1.0);
+        return;
+    }
+    vec3 p = viewPosition(texelNDC(m), d);
+    vec3 n = geometryNormal(index);
+    vec3 world = (pc.inverseView * vec4(p, 1.0)).xyz;
+    float distance = length(world - pc.eye.xyz);
+    bool occlusionOn = pc.flags.x > 0.5, indirectOn = pc.flags.y > 0.5;
+
+    float ao = 1.0;
+    vec3 bent = n;
+    vec3 indirect = vec3(0.0);
+    float missed = 1.0;
+    // Neighbors count if they lie on the center's plane (within 2% of its depth): that keeps
+    // surfaces seen at a glancing angle, whose depth changes fast across the screen, together.
+    float tolerance = 0.02 * d + 0.01;
+    for (int phase = 0; phase < 2; phase++) {
+        bool occlusionPass = phase == 0;
+        if (occlusionPass ? !occlusionOn : !indirectOn) continue;
+        // Occlusion: 3x3 neighbors. Indirect light: 5x5 taps over every second texel (a 9x9 reach;
+        // a checkerboard of them lines up with the noise's diagonals and leaves stripes).
+        int stride = occlusionPass ? 1 : 2, reach = occlusionPass ? 1 : 2;
+        float total = 0.0, aoSum = 0.0, missSum = 0.0;
+        vec3 bentSum = vec3(0.0), colorSum = vec3(0.0);
+        for (int y = -reach; y <= reach; y++) {
+            for (int x = -reach; x <= reach; x++) {
+                ivec2 q = m + ivec2(x, y) * stride;
+                if (q.x < 0 || q.y < 0 || q.x >= grid.x || q.y >= grid.y) continue;
+                int qi = texelIndex(q);
+                float qd = geometryDepth(qi);
+                if (qd <= 0.0 || abs(dot(n, viewPosition(texelNDC(q), qd) - p)) > tolerance) continue;
+                float similar = max(dot(geometryNormal(qi), n), 0.0);
+                similar *= similar;
+                similar *= similar;
+                float w = exp((occlusionPass ? -0.5 : -0.25) * float(x * x + y * y)) * similar * similar;
+                if (w <= 1e-4) continue;
+                total += w;
+                if (occlusionPass) {
+                    vec3 qb;
+                    aoSum += w * rawOcclusion(raw.words[qi], qb);
+                    bentSum += w * qb;
+                } else {
+                    colorSum += w * unpackRGB9E5(raw.words[count + qi]);
+                    missSum += w * uintBitsToFloat(raw.words[2 * count + qi]);
+                }
+            }
+        }
+        if (total <= 0.0) continue;
+        if (occlusionPass) {
+            ao = aoSum / total;
+            float bentLength = length(bentSum);
+            bent = bentLength > 1e-5 ? bentSum / bentLength : n;
+        } else {
+            indirect = colorSum / total;
+            missed = missSum / total;
+        }
+    }
+
+    // Temporal accumulation from last frame's record.
+    if (pc.previousEye.w > 0.5 && (occlusionOn || indirectOn)) {
+        vec3 uv = previousUV(world);
+        vec2 at = (uv.xy * pc.size.xy - 0.5) / float(1 << int(pc.grid.z));
+        ivec2 q = ivec2(floor(at + 0.5));
+        if (uv.z > 0.5 && q.x >= 0 && q.y >= 0 && q.x < grid.x && q.y < grid.y) {
+            int qi = texelIndex(q);
+            uint word = previousRecord.words[qi];
+            float expected = length(world - pc.previousEye.xyz);
+            // Within 1% plus what the distance changes over a texel at this slope (the nearest texel may be half a texel off).
+            float texelSize = 2.0 * d / (pc.projection[1][1] * pc.size.y) * float(1 << int(pc.grid.z));
+            float slope = texelSize / max(abs(dot(n, normalize(-p))), 0.15);
+            if (abs(uintBitsToFloat(word & 0xffffff00u) - expected) < 0.01 * expected + 0.01 + slope) {
+                if (occlusionOn) ao = mix(float(word & 255u) / 255.0, ao, 0.15);
+                if (indirectOn) {
+                    indirect = mix(unpackRGB9E5(previousRecord.words[2 * count + qi]), indirect, 0.1);
+                    missed = mix(uintBitsToFloat(previousRecord.words[3 * count + qi]), missed, 0.1);
+                }
+            }
+        }
+    }
+
+    vec3 bentWorld = normalize(mat3(pc.inverseView) * bent);
+    record.words[index] = (floatBitsToUint(distance) & 0xffffff00u) | uint(clamp(ao, 0.0, 1.0) * 255.0 + 0.5);
+    record.words[count + index] = packSnorm2x16(octEncode(bentWorld));
+    record.words[2 * count + index] = packRGB9E5(indirect);
+    record.words[3 * count + index] = floatBitsToUint(clamp(missed, 0.0, 1.0));
+}
