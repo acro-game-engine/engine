@@ -45,9 +45,9 @@ struct CharacterLedge {
 extension PhysicsWorld {
     /// Whether a crouching character at `feet` has room to stand up to its full `height`
     /// (true when it isn't crouching). `body` is its own kinematic body, skipped by the cast.
-    public func canStand(_ controller: CharacterController, at feet: Vec3, body: BodyID? = nil) -> Bool {
+    public func canStand(_ controller: CharacterController, at feet: Vec3, body: BodyID? = nil, entity: Entity? = nil) -> Bool {
         guard controller.isCrouching else { return true }
-        let sweep = CharacterSweep(world: self, controller: controller, body: body)
+        let sweep = CharacterSweep(world: self, controller: controller, body: body, entity: entity)
         let rise = controller.height - controller.currentHeight
         guard rise > 1e-4 else { return true }
         guard let hit = sweep.cast(feet, Vec3(0, 1, 0), rise + controller.skinWidth) else { return true }
@@ -55,11 +55,11 @@ extension PhysicsWorld {
     }
 
     /// Crouch input: crouch at once, stand up when there is room.
-    func updateCrouch(_ c: inout CharacterController, at feet: Vec3, body: BodyID?) {
+    func updateCrouch(_ c: inout CharacterController, at feet: Vec3, body: BodyID?, entity: Entity? = nil) {
         guard c.mode == .walking else { return }
         if c.crouch && !c.isCrouching {
             c.isCrouching = true
-        } else if !c.crouch && c.isCrouching && canStand(c, at: feet, body: body) {
+        } else if !c.crouch && c.isCrouching && canStand(c, at: feet, body: body, entity: entity) {
             c.isCrouching = false
         }
     }

@@ -255,9 +255,12 @@ extension PhysicsWorld {
     /// kinematic `body` (a capsule from `colliderShape` / `colliderOffset` in a body frame at the
     /// feet) to have it skipped by the queries and moved there with `moveKinematic`, which
     /// also fires triggers. Dynamic bodies it walks into get `pushForce` as an impulse.
+    /// `entity` is the one it belongs to: the bodies of a `Ragdoll` on it are skipped too (with a
+    /// `body` they are found from it).
     @discardableResult
-    public func moveCharacter(_ controller: inout CharacterController, from position: Vec3, dt: Float, body: BodyID? = nil) -> Vec3 {
-        stepCharacter(&controller, from: position, dt: dt, body: body, sideEffects: true)
+    public func moveCharacter(_ controller: inout CharacterController, from position: Vec3, dt: Float, body: BodyID? = nil,
+                              entity: Entity? = nil) -> Vec3 {
+        stepCharacter(&controller, from: position, dt: dt, body: body, entity: entity, sideEffects: true)
     }
 
     /// The same step as `moveCharacter` without touching the world: no pushes, and `body` (only
@@ -267,15 +270,16 @@ extension PhysicsWorld {
     /// produces are exactly `moveCharacter`'s in the same world.
     @discardableResult
     public func predictCharacter(_ controller: inout CharacterController, from position: Vec3, dt: Float, ignoring body: BodyID? = nil) -> Vec3 {
-        stepCharacter(&controller, from: position, dt: dt, body: body, sideEffects: false)
+        stepCharacter(&controller, from: position, dt: dt, body: body, entity: nil, sideEffects: false)
     }
 
-    private func stepCharacter(_ controller: inout CharacterController, from position: Vec3, dt: Float, body: BodyID?, sideEffects: Bool) -> Vec3 {
+    private func stepCharacter(_ controller: inout CharacterController, from position: Vec3, dt: Float, body: BodyID?, entity: Entity?,
+                               sideEffects: Bool) -> Vec3 {
         guard dt > 0 else { return position }
         var c = controller
         var pos = position
-        updateCrouch(&c, at: pos, body: body)
-        var sweep = CharacterSweep(world: self, controller: c, body: body)
+        updateCrouch(&c, at: pos, body: body, entity: entity)
+        var sweep = CharacterSweep(world: self, controller: c, body: body, entity: entity)
         sweep.depenetrate(&pos)
         if c.mode != .walking {
             pos = stepMove(&c, from: pos, dt: dt, sweep: sweep)
@@ -424,7 +428,7 @@ extension PhysicsWorld {
         for e in entities {
             guard var controller = world.get(CharacterController.self, for: e), var transform = world.get(Transform.self, for: e) else { continue }
             let old = controller
-            let position = moveCharacter(&controller, from: transform.position, dt: dt, body: body(for: e))
+            let position = moveCharacter(&controller, from: transform.position, dt: dt, body: body(for: e), entity: e)
             if position != transform.position {
                 transform.position = position
                 world.add(transform, to: e)
@@ -453,13 +457,14 @@ struct CharacterSweep {
     let walkable: Float
     let down = Vec3(0, -1, 0)
 
-    init(world: PhysicsWorld, controller: CharacterController, body: BodyID?) {
+    init(world: PhysicsWorld, controller: CharacterController, body: BodyID?, entity: Entity? = nil) {
         self.world = world
         c = controller
         shape = controller.colliderShape
         baked = Shape(shape)
-        // Its own ragdoll's hit boxes (a `Ragdoll` on the same entity) don't block it.
-        let ragdoll = body.flatMap { world.entity(of: $0) }.map { world.ragdollBodies(of: $0) } ?? []
+        // Its own ragdoll's hit boxes (a `Ragdoll` on the same entity) don't block it, also when
+        // it has no kinematic body of its own.
+        let ragdoll = (entity ?? body.flatMap { world.entity(of: $0) }).map { world.ragdollBodies(of: $0) } ?? []
         filter = QueryFilter(mask: controller.collisionMask, excluding: (body.map { [$0] } ?? []) + ragdoll)
         walkable = cosf(min(max(controller.maxSlopeAngle, 0), 89.9) * .pi / 180)
     }
