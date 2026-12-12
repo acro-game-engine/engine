@@ -6,6 +6,9 @@ import Testing
 @testable import EngineRendering
 @testable import EngineScene
 @testable import EngineGameplay
+@testable import EngineGraphics
+@testable import EngineBackends
+@testable import Engine
 
 // Weather (ACRO_NEEDS 25): the deterministic schedule (servers agree), transitions and zone
 // blending, lightning, surfaces, gameplay modifiers, replication to clients and the occlusion
@@ -283,5 +286,274 @@ import Testing
         #expect(exposure(Vec3(5, 0, 5)) == 1, "the open yard")
         // Depth grows downward (nearer the sky = smaller), linearly in height.
         #expect(depth(of: 3, at: 0, 0) < depth(of: 0, at: 0, 0))
+    }
+
+    // MARK: Roadmap 9A
+
+    /// `rainOnLens` (raindrops on the lens): off by default, decoded when missing, round-trips,
+    /// warns outside 0...1 and blends like the other amounts.
+    @Test func weather9ARainOnLensSettingDefaultsOffAndBlends() throws {
+        #expect(PostProcessSettings().rainOnLens == 0)
+        let decoded = try JSONDecoder().decode(PostProcessSettings.self, from: Data("{}".utf8))
+        #expect(decoded.rainOnLens == 0)
+        var look = PostProcessSettings()
+        look.rainOnLens = 0.8
+        let back = try JSONDecoder().decode(PostProcessSettings.self, from: JSONEncoder().encode(look))
+        #expect(back.rainOnLens == 0.8 && back == look)
+        look.rainOnLens = 1.5
+        #expect(look.validationWarnings().contains { $0.contains("rainOnLens") })
+        look.rainOnLens = 1
+        #expect(abs(PostProcessSettings().blended(to: look, weight: 0.25).rainOnLens - 0.25) < 1e-5)
+        #expect(PostProcessSettings.fieldHints["rainOnLens"] != nil)
+    }
+
+    /// The new variants exist for every backend and keep the plain ones untouched.
+    @Test func weather9AShaderSources() throws {
+        let shaders = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/EngineCore/Shaders")
+        func read(_ name: String) throws -> String { try String(contentsOf: shaders.appendingPathComponent(name), encoding: .utf8) }
+        for name in ["mesh_skin_weather.frag", "mesh_fur_weather.frag"] {
+            for ext in ["spv", "metal", "wgsl", "gles"] {
+                #expect(FileManager.default.fileExists(atPath: shaders.appendingPathComponent("\(name).\(ext)").path), "\(name).\(ext)")
+            }
+        }
+        let skin = try read("mesh_skin_weather.frag")
+        #expect(skin.contains("#define WEATHER_SURFACE") && skin.contains("#define SKIN_SHADING") && skin.contains("-DWEATHER_NO_MAP"))
+        #expect(try read("mesh_fur_weather.frag").contains("#define FUR_WEATHER"))
+        #expect(try read("mesh_fur.frag").contains("#include \"fur_shading.glsl\""))
+        let surface = try read("weather_surface.glsl")
+        #expect(surface.contains("void weatherFur(") && surface.contains("void weatherRippleReflection("))
+        #expect(surface.contains("curvature"), "puddles only on flat ground")
+        #expect(try read("mesh_surface.glsl").contains("weatherRippleReflection(screenSpace, vWorldPos)"))
+        let occlusion = try read("weather_occlusion.comp")
+        #expect(occlusion.contains("uniform Indoor") && occlusion.contains("toUnit[16]"))
+        #expect(WeatherRenderState.maxIndoorVolumes == 16)
+        #expect(MemoryLayout<WeatherIndoorUniforms>.size == 64 + 32 + 16 * 64 + 16 * 16)
+        #expect(MemoryLayout<WeatherIndoorUniforms>.size <= maxUniformDataSize)
+        #expect(try read("weather_screen.frag").contains("vec4 lens;"))
+        #expect(MemoryLayout<WeatherScreenUniforms>.size == 64 + 8 * 16)
+    }
+}
+
+// MARK: - Roadmap 9A on the GPU
+
+@MainActor private final class Weather9AHost: SceneRenderHost {
+    let device: RenderDevice
+    let quality: RenderQuality
+    let debugDraw = DebugDraw()
+    let renderSize = (width: 96, height: 64)
+    var aspectRatio: Float { 96.0 / 64.0 }
+    var clearColor = Vec4(0, 0, 0, 1)
+    var clearDepth: Float = 1
+    var postProcess: PostProcessSettings?
+    let postProcessor: PostProcessor?
+
+    init(device: RenderDevice, quality: RenderQuality) throws {
+        self.device = device
+        self.quality = quality
+        postProcessor = try PostProcessor(device: device)
+    }
+
+    func jittered(_ projection: Mat4) -> Mat4 { projection }
+}
+
+/// Puddle reflections, wet skin, indoor volumes in the occlusion map and raindrops on the lens
+/// (Roadmap 9A), rendered on Metal and Vulkan.
+@MainActor @Suite(.serialized) struct Weather9AGPUTests {
+    enum Scene {
+        /// A rough dark floor in standing water under a bright block, seen low (the 8A mirror scene).
+        case puddle
+        /// A grey floor seen from above, an indoor volume (no roof) over its left half.
+        case indoor
+        /// Two skin spheres: one in the open, one under a roof.
+        case skin
+        /// The camera in the open (`roofed`: under a roof) in rain.
+        case lens(roofed: Bool)
+    }
+
+    /// A one-type profile: `rain` falling (0 none), surfaces soaked, puddles everywhere flat.
+    static func soaked(rain: Float, puddles: Float) -> WeatherProfile {
+        WeatherProfile(types: [WeatherType(name: "soaked", precipitation: rain > 0 ? .rain : .none, intensity: rain, wetness: 1,
+                                           puddles: puddles)])
+    }
+
+    static func world(_ scene: Scene, look: PostProcessSettings, weather: Bool) -> World {
+        let world = World()
+        _ = world.spawn(look)
+        _ = world.spawn(SceneEnvironment(skyColor: Vec3(0.5, 0.55, 0.6), groundColor: Vec3(0.3, 0.3, 0.3), ambientIntensity: 0.35,
+                                         fogDensity: 0))
+        func box(_ position: Vec3, _ scale: Vec3, _ material: String) {
+            _ = world.spawn(Transform(position: position, scale: scale), MeshRenderer(mesh: .cube, material: MaterialHandle(material)))
+        }
+        var profile = soaked(rain: 0, puddles: 0)
+        switch scene {
+        case .puddle:
+            profile = soaked(rain: 0, puddles: 1)
+            let toLight = normalize(Vec3(0.3, 1, 0.6))
+            _ = world.spawn(Transform(rotation: .lookRotation(forward: -toLight)), DirectionalLight(intensity: 1.5, castsShadows: false))
+            _ = world.spawn(Transform.looking(from: Vec3(0, 0.35, 2.5), at: Vec3(0, 0.25, 0)),
+                            Camera(fovY: 50 * .pi / 180, near: 0.05, far: 50, clearColor: Vec4(0.02, 0.02, 0.02, 1)))
+            box(Vec3(0, -0.05, 0), Vec3(8, 0.1, 8), "w9a.asphalt")
+            box(Vec3(0, 0.4, -0.5), Vec3(0.8, 0.8, 0.4), "w9a.white")
+        case .indoor:
+            _ = world.spawn(Transform(rotation: .lookRotation(forward: normalize(Vec3(0.2, -1, -0.3)))),
+                            DirectionalLight(intensity: 1.5, castsShadows: false))
+            _ = world.spawn(Transform.looking(from: Vec3(0, 6, 2.5), at: Vec3(0, 0, -0.5)),
+                            Camera(fovY: 60 * .pi / 180, near: 0.05, far: 50, clearColor: Vec4(0.02, 0.02, 0.02, 1)))
+            box(Vec3(0, -0.05, 0), Vec3(12, 0.1, 12), "w9a.grey")
+            // A room with no roof mesh: x < 0, 3 m tall.
+            _ = world.spawn(Transform(position: Vec3(-3, 1, 0)), WeatherVolume(profile: "w9a", zone: "w9a", indoor: true, size: Vec3(6, 3, 12),
+                                                                                blendDistance: 0))
+        case .skin:
+            _ = world.spawn(Transform(rotation: .lookRotation(forward: -normalize(Vec3(0.4, 1, 0.8)))),
+                            DirectionalLight(intensity: 0.6, castsShadows: false))
+            _ = world.spawn(Transform.looking(from: Vec3(0, 0.6, 5), at: Vec3(0, 0.5, 0)),
+                            Camera(fovY: 50 * .pi / 180, near: 0.05, far: 50, clearColor: Vec4(0.02, 0.02, 0.02, 1)))
+            _ = world.spawn(Transform(position: Vec3(-1.3, 0.5, 0), scale: Vec3(repeating: 0.9)),
+                            MeshRenderer(mesh: .sphere, material: MaterialHandle("w9a.skin")))
+            _ = world.spawn(Transform(position: Vec3(1.3, 0.5, 0), scale: Vec3(repeating: 0.9)),
+                            MeshRenderer(mesh: .sphere, material: MaterialHandle("w9a.skin")))
+            // The right sphere's roof, above the camera's view.
+            box(Vec3(1.3, 2.2, 0), Vec3(1.6, 0.1, 1.6), "w9a.grey")
+        case .lens(let roofed):
+            profile = soaked(rain: 1, puddles: 0)
+            _ = world.spawn(Transform(rotation: .lookRotation(forward: -normalize(Vec3(0.3, 1, 0.6)))),
+                            DirectionalLight(intensity: 1.5, castsShadows: false))
+            _ = world.spawn(Transform.looking(from: Vec3(0, 1.7, 2), at: Vec3(0, 1, -2)),
+                            Camera(fovY: 60 * .pi / 180, near: 0.05, far: 50, clearColor: Vec4(0.2, 0.25, 0.3, 1)))
+            box(Vec3(0, -0.05, 0), Vec3(20, 0.1, 20), "w9a.grey")
+            if roofed { box(Vec3(0, 3, 2), Vec3(4, 0.2, 4), "w9a.grey") }
+        }
+        if weather {
+            let soaked = profile
+            world.weather.profiles = { $0 == "w9a" ? soaked : nil }
+            world.weather.clock = { 1_800_000_000 }
+            _ = world.spawn(WeatherVolume(profile: "w9a", zone: "w9a", isGlobal: true))
+        }
+        world.propagateTransforms()
+        return world
+    }
+
+    struct Result {
+        var pixels: [UInt8]
+        var indoorMapped: Int
+        var lensWetness: Float
+        var lensExposed: Bool?
+    }
+
+    /// The main view's pixels (RGBA8) after `frames` frames, per backend.
+    static func render(_ scene: Scene, look: PostProcessSettings = PostProcessSettings(), weather: Bool = true,
+                       quality: RenderQuality = .high, frames count: Int = 8) throws -> [String: Result] {
+        var out: [String: Result] = [:]
+        try TestDevices.forEachBackend { device, frames in
+            let host = try Weather9AHost(device: device, quality: quality)
+            let renderer = try SceneRenderer(device: device, quality: quality)
+            try renderer.registerMaterial(Material(baseColor: Vec4(0.8, 0.8, 0.8, 1), roughness: 0.9), key: "w9a.white")
+            try renderer.registerMaterial(Material(baseColor: Vec4(0.5, 0.5, 0.5, 1), roughness: 0.9), key: "w9a.grey")
+            try renderer.registerMaterial(Material(baseColor: Vec4(0.18, 0.18, 0.19, 1), roughness: 0.9), key: "w9a.asphalt")
+            try renderer.registerMaterial(Material.skin(.medium), key: "w9a.skin")
+            let world = world(scene, look: look, weather: weather)
+            let target = try device.makeRenderTarget(RenderTargetDescriptor(width: 96, height: 64, multisampled: false))
+            var pixels: [UInt8]?
+            for _ in 0..<count {
+                try frames.run { frame in
+                    renderer.prepare(world: world, engine: host)
+                    renderer.renderShadows(frame: frame)
+                    frame.renderPass(into: target, clearColor: host.clearColor) { pass in renderer.draw(pass) }
+                    _ = host.postProcessor?.sceneEffect?(target.texture)
+                    device.readBack(target) { pixels = $0.pixels }
+                }
+            }
+            device.waitIdle()
+            if let folder = ProcessInfo.processInfo.environment["W9A_DUMP"], let pixels {
+                let name = "\(scene)-\(weather ? "wet" : "dry")\(look.screenSpaceReflections ? "-ssr" : "")".replacingOccurrences(of: " ", with: "")
+                try? Image(width: 96, height: 64, pixels: pixels)
+                    .writePNG(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(device.backend).png"))
+            }
+            out["\(device.backend)"] = Result(pixels: try #require(pixels), indoorMapped: renderer.weatherIndoorVolumesMapped,
+                                              lensWetness: renderer.weatherLensWetness, lensExposed: renderer.weatherLensExposed)
+        }
+        return out
+    }
+
+    static func luminance(_ p: [UInt8], x: Range<Int>, y: Range<Int>) -> Double {
+        var sum = 0, n = 0
+        for row in y { for col in x { sum += Int(p[(row * 96 + col) * 4]) + Int(p[(row * 96 + col) * 4 + 1]) + Int(p[(row * 96 + col) * 4 + 2]); n += 3 } }
+        return Double(sum) / Double(max(n, 1))
+    }
+
+    /// The mean change of the pixels in the box that show something in `a` (brighter than the background).
+    static func difference(_ a: [UInt8], _ b: [UInt8], x: Range<Int>, y: Range<Int>) -> Double {
+        var sum = 0, n = 0
+        for row in y {
+            for col in x where Int(a[(row * 96 + col) * 4]) > 60 {
+                for c in 0..<3 { sum += abs(Int(a[(row * 96 + col) * 4 + c]) - Int(b[(row * 96 + col) * 4 + c])); n += 1 }
+            }
+        }
+        return Double(sum) / Double(max(n, 1))
+    }
+
+    @Test func weather9APuddlesMirrorTheBlockThroughScreenSpaceReflections() throws {
+        let probesOnly = try Self.render(.puddle)
+        var look = PostProcessSettings()
+        look.screenSpaceReflections = true
+        let traced = try Self.render(.puddle, look: look, frames: 12)
+        for (backend, plain) in probesOnly {
+            let mirrored = try #require(traced[backend]).pixels
+            // Below the block the puddle shows it (brighter); without the trace it shows the dark sky.
+            var best = 0.0
+            for y in 36..<60 {
+                best = max(best, Self.luminance(mirrored, x: 38..<58, y: y..<(y + 1)) - Self.luminance(plain.pixels, x: 38..<58, y: y..<(y + 1)))
+            }
+            #expect(best > 10, "\(backend): the brightest gain under the block is \(best)")
+            let side = abs(Self.luminance(mirrored, x: 0..<10, y: 50..<64) - Self.luminance(plain.pixels, x: 0..<10, y: 50..<64))
+            #expect(side < 6, "\(backend): side changed by \(side)")
+        }
+    }
+
+    @Test func weather9AIndoorVolumeKeepsItsFloorDryWithoutARoof() throws {
+        let dry = try Self.render(.indoor, weather: false, frames: 3)
+        let wet = try Self.render(.indoor, frames: 3)
+        for (backend, plain) in dry {
+            let result = try #require(wet[backend])
+            #expect(result.indoorMapped == 1, "\(backend)")
+            // Left of the middle (x < 0, inside the room) as dry as without weather; right of it darker.
+            let insideDry = Self.luminance(plain.pixels, x: 8..<40, y: 16..<48), inside = Self.luminance(result.pixels, x: 8..<40, y: 16..<48)
+            let outsideDry = Self.luminance(plain.pixels, x: 56..<88, y: 16..<48), outside = Self.luminance(result.pixels, x: 56..<88, y: 16..<48)
+            #expect(abs(inside - insideDry) < 3, "\(backend): the room's floor \(insideDry) -> \(inside)")
+            #expect(outside < outsideDry - 15, "\(backend): the yard \(outsideDry) -> \(outside)")
+        }
+    }
+
+    @Test func weather9ASkinGetsWetUnderTheOpenSkyOnly() throws {
+        // Low quality: pre-integrated skin, no screen-space scattering pass to run in the test.
+        let dry = try Self.render(.skin, weather: false, quality: .low, frames: 3)
+        let wet = try Self.render(.skin, quality: .low, frames: 3)
+        for (backend, plain) in dry {
+            let soaked = try #require(wet[backend]).pixels
+            // The open sphere (left half of the image) changes; the roofed one (right half) doesn't.
+            let open = Self.difference(plain.pixels, soaked, x: 4..<44, y: 14..<50)
+            let roofed = Self.difference(plain.pixels, soaked, x: 52..<92, y: 14..<50)
+            #expect(open > 3, "\(backend): the open sphere changed by \(open)")
+            #expect(roofed < open * 0.35, "\(backend): the roofed sphere changed by \(roofed) (open \(open))")
+        }
+    }
+
+    @Test func weather9ALensGetsRainOnlyUnderTheOpenSky() throws {
+        var look = PostProcessSettings()
+        look.rainOnLens = 1
+        let open = try Self.render(.lens(roofed: false), look: look)
+        let roofed = try Self.render(.lens(roofed: true), look: look)
+        let low = try Self.render(.lens(roofed: false), look: look, quality: .low, frames: 4)
+        let off = try Self.render(.lens(roofed: false), frames: 4)
+        for (backend, result) in open {
+            #expect(result.lensExposed == true, "\(backend)")
+            #expect(result.lensWetness > 0.9, "\(backend): \(result.lensWetness)")
+            let covered = try #require(roofed[backend])
+            #expect(covered.lensExposed == false, "\(backend)")
+            #expect(covered.lensWetness < 0.05, "\(backend): \(covered.lensWetness)")
+            #expect(try #require(low[backend]).lensWetness == 0, "\(backend): off on low")
+            #expect(try #require(off[backend]).lensExposed == nil, "\(backend): no readback without rainOnLens")
+        }
     }
 }

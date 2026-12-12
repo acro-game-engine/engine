@@ -11,6 +11,12 @@
 //   says it pours, marched (six steps) from 600 m to 8 km along rays that pass under the clouds (Schneider
 //   2015: precipitation in the weather map darkens and drops rain under the clouds).
 // - Lightning: a flash brightens the sky (the clouds lit from inside).
+// - Raindrops on the lens (Roadmap 9A; `PostProcessSettings.rainOnLens`): while the camera is under
+//   the open sky in rain, drops land on the lens and evaporate (or run down) over a few seconds;
+//   under cover they dry off. Two layers of hashed cells (big drops, small droplets), at most one
+//   drop per cell, so each pixel tests two cells. A drop is a thin lens: it shows the scene behind
+//   it flipped and magnified (read from the opposite side of the drop, blurred with three taps),
+//   with a darker rim and a small highlight.
 
 #include "post_common.glsl"
 
@@ -27,6 +33,7 @@ layout(set = 2, binding = 2, std140) uniform Screen {
     vec4 flash;      // rgb: how much a flash multiplies the sky's light, w: unused
     vec4 shafts;     // x: rain shaft amount, y: cloud base height (world y), z: ground height, w: unused
     vec4 size;       // xy: 1 / render size, z: sky distance (m), w: unused
+    vec4 lens;       // x: drops on the lens (0-1), y: width / height, z: time (s), w: unused
 } u;
 
 layout(location = 0) out vec4 outColor;
@@ -50,6 +57,36 @@ float noise3(vec3 p) {
 }
 
 float noise2(vec2 p) { return noise3(vec3(p, 0.5)); }
+
+// One layer of lens drops: cells `cells` tall; returns the offset (in uv) to read the scene from
+// and, in w, the drop's coverage (z: its rim shading, 1 inside ... darker at the edge).
+vec4 lensDrop(vec2 uv, float cells, float amount, float time, float layer) {
+    vec2 q = vec2(uv.x * u.lens.y, uv.y) * cells;
+    vec2 cell = floor(q);
+    float seed = hash3(vec3(cell, layer));
+    // Each drop lives `life` seconds from a random start, then a new one lands somewhere in the cell.
+    float life = mix(2.5, 6.0, hash3(vec3(cell, layer + 7.0)));
+    float age = (time + seed * 97.0) / life;
+    float generation = floor(age);
+    float phase = age - generation;
+    vec3 g = vec3(cell + generation * 13.0, layer + 3.0);
+    // Fewer drops in light rain; most cells hold none.
+    if (hash3(g) > amount * (layer < 0.5 ? 0.22 : 0.3)) return vec4(0.0);
+    float radius = mix(0.16, 0.34, hash3(g + 1.0));
+    vec2 center = vec2(hash3(g + 2.0), hash3(g + 4.0)) * (1.0 - 2.0 * radius - 0.06) + radius + 0.03;
+    // A third of the big drops run down the lens as they age.
+    if (layer < 0.5 && hash3(g + 5.0) < 0.33) center.y += phase * phase * 0.35;
+    vec2 d = (fract(q) - center) / radius;
+    float r2 = dot(d, d);
+    // Shrinks as it evaporates.
+    float size = 1.0 - smoothstep(0.55, 1.0, phase);
+    if (r2 >= size * size) return vec4(0.0);
+    float r = sqrt(r2) / max(size, 1e-3);
+    float coverage = 1.0 - smoothstep(0.8, 1.0, r);
+    // Flipped and magnified: the drop shows the scene from its far side.
+    vec2 offset = -d * radius / cells * vec2(1.0 / u.lens.y, 1.0) * 0.7;
+    return vec4(offset, 1.0 - 0.3 * smoothstep(0.6, 1.0, r), coverage);
+}
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -118,6 +155,25 @@ void main() {
         vec2 sp = vec2(dot(uv, along), dot(uv, vec2(-along.y, along.x)));
         float grit = noise2(vec2(sp.x * 60.0 - t * u.dustColor.w * 0.6, sp.y * 900.0));
         color += u.dustColor.rgb * smoothstep(0.8, 1.0, grit) * dust * 0.25;
+    }
+
+    // Raindrops on the lens.
+    if (u.lens.x > 0.0) {
+        vec4 big = lensDrop(uv, 7.0, u.lens.x, u.lens.z, 0.0);
+        vec4 small = lensDrop(uv, 24.0, u.lens.x, u.lens.z * 1.3, 1.0);
+        vec4 drop = big.w > 0.0 ? big : small;
+        if (drop.w > 0.0) {
+            ivec2 maxTexel = ivec2(1.0 / u.size.xy) - 1;
+            vec2 at = (uv + drop.xy) / u.size.xy;
+            // Out of focus: three taps around the refracted spot.
+            vec3 seen = (loadClamped(sceneImage, ivec2(at), maxTexel) + loadClamped(sceneImage, ivec2(at + vec2(4.0, 1.0)), maxTexel)
+                         + loadClamped(sceneImage, ivec2(at + vec2(-1.0, 4.0)), maxTexel)) / 3.0;
+            vec3 lit = mix(color, seen, 0.85) * drop.z;
+            // A small highlight toward the top left of the drop.
+            vec2 toLight = -drop.xy / max(length(drop.xy), 1e-5);
+            lit += vec3(luminance(seen) * 0.6 + 0.05) * smoothstep(0.7, 0.95, dot(toLight, normalize(vec2(-0.6, -0.8)))) * (1.0 - drop.z) * 2.0;
+            color = mix(color, lit, drop.w * min(u.lens.x * 1.5, 1.0) * 0.85);
+        }
     }
     outColor = vec4(color, alpha);
 }

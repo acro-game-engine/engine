@@ -177,13 +177,15 @@ extension SceneRenderer {
         furBlockScratch.withUnsafeBytes { pass.setUniformData($0, index: 2, stage: .all) }
     }
 
-    /// The fur shader: mesh_fur(_skinned / _sim).vert with mesh_fur.frag.
-    func furShader(skinned: Bool, simulated: Bool = false) -> ShaderSource? {
+    /// The fur shader: mesh_fur(_skinned / _sim).vert with mesh_fur.frag, or mesh_fur_weather.frag
+    /// while the frame's weather wets or snows on surfaces.
+    func furShader(skinned: Bool, simulated: Bool = false, weather: Bool = false) -> ShaderSource? {
         let vertex = skinned ? "mesh_fur_skinned" : simulated ? "mesh_fur_sim" : "mesh_fur"
-        if let shader = furShaders[vertex] { return shader }
+        let fragment = weather ? "mesh_fur_weather" : "mesh_fur"
+        if let shader = furShaders[vertex + "+" + fragment] { return shader }
         do {
-            let shader = try ShaderSource.load(vertex: vertex, fragment: "mesh_fur", bundle: .engineResources)
-            furShaders[vertex] = shader
+            let shader = try ShaderSource.load(vertex: vertex, fragment: fragment, bundle: .engineResources)
+            furShaders[vertex + "+" + fragment] = shader
             return shader
         } catch {
             print("SceneRenderer: fur shader unavailable: \(error)")

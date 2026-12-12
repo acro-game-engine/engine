@@ -493,8 +493,9 @@ public final class SceneRenderer {
         /// Skin and eye shading (mesh_skin(_probes).frag, mesh_skin_paint(_probes).frag with
         /// `painted`; `Material.usesSkinShading`). Never with `graph`, `fur` or `wind`.
         var skin: Bool = false
-        /// The weather variants (mesh*_weather.frag, which include the probes; mesh_terrain_weather.frag
-        /// for terrains) while the frame's weather wets or snows on surfaces. Never with `fur` or `skin`.
+        /// The weather variants (mesh*_weather.frag, which include the probes; mesh_skin_weather.frag for
+        /// skin, mesh_fur_weather.frag for fur, mesh_terrain_weather.frag for terrains) while the
+        /// frame's weather wets or snows on surfaces. Not with vertex-painted skin.
         var weather: Bool = false
         /// Octahedral impostors (mesh_impostor.vert / .frag; `Material.impostor`). Never with `graph`,
         /// `skinned`, `painted`, `wind`, `probes` or `weather`.
@@ -1467,7 +1468,8 @@ public final class SceneRenderer {
                 key.skinned = batch.skin >= 0
                 key.painted = !key.skinned && key.graph == nil && !paintUnavailable && meshes[batch.mesh].paintBuffer != nil
                 key.probes = uniforms.probes != .zero && key.graph == nil && key.fur == nil
-                key.weather = weatherSurfaces && (key.graph == nil || key.graph == "terrain-splat") && key.fur == nil && !key.skin
+                // Skin and fur have weather variants of their own (Roadmap 9A); vertex-painted skin doesn't.
+                key.weather = weatherSurfaces && (key.graph == nil || key.graph == "terrain-splat") && !(key.skin && key.painted)
                 if key.weather { key.probes = false }
                 if key.impostor {
                     key.painted = false
@@ -1558,13 +1560,15 @@ public final class SceneRenderer {
         }
         if key.fur != nil {
             // Simulated hair cards carry last frame's positions in the paint stream.
-            guard let furShader = furShader(skinned: key.skinned, simulated: key.painted) else { return nil }
+            guard let furShader = furShader(skinned: key.skinned, simulated: key.painted, weather: key.weather) else { return nil }
             shader = furShader
         }
         if key.skin {
-            guard let skinShader = skinShader(skinned: key.skinned, probes: key.probes, painted: key.painted) else { return nil }
+            guard let skinShader = skinShader(skinned: key.skinned, probes: key.probes, painted: key.painted, weather: key.weather) else {
+                return nil
+            }
             shader = skinShader
-        } else if key.weather && key.graph == nil {
+        } else if key.weather && key.graph == nil && key.fur == nil {
             guard let weatherFragment = weatherFragmentShader(painted: key.painted, alphaTested: key.alphaTested) else { return nil }
             shader.metalFragmentSource = weatherFragment.metalFragmentSource
             shader.metalFragmentColor0Source = weatherFragment.metalFragmentColor0Source

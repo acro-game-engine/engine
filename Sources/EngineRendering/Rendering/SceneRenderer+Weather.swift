@@ -17,14 +17,18 @@ import EngineGameplay
 ///   darker storm bases) to an atmosphere sky's profile;
 /// - renders the precipitation occlusion map: the opaque scene's depth from straight above the
 ///   camera (an orthographic depth pass, 80 m across), copied into a storage buffer for the lit
-///   shaders (weather_occlusion.comp);
-/// - draws the lit meshes and terrains with the weather variants (mesh*_weather.frag,
-///   mesh_terrain_weather.frag: wet, puddled and snowed surfaces where the map says the sky is open)
-///   while surfaces are wet or snowy;
+///   shaders (weather_occlusion.comp), with indoor `WeatherVolume`s added to the copy as roofs, so
+///   floors inside them stay dry without a roof mesh;
+/// - draws the lit meshes, skin, fur and terrains with the weather variants (mesh*_weather.frag,
+///   mesh_skin_weather.frag, mesh_fur_weather.frag, mesh_terrain_weather.frag: wet, puddled and
+///   snowed surfaces where the map says the sky is open; puddles mirror the scene through the
+///   screen-space reflections when they're on) while surfaces are wet or snowy;
 /// - draws camera-following precipitation, rain splashes and lightning bolts after the particles
 ///   (weather_precip.vert/.frag; culled by the occlusion map);
 /// - chains a screen-space pass into the post-processing (weather_screen.frag): blowing dust, sand
-///   or ash, fog on the sky, rain shafts and lightning in the sky.
+///   or ash, fog on the sky, rain shafts, lightning in the sky and raindrops on the lens
+///   (`PostProcessSettings.rainOnLens`, while the camera is under the open sky: the map's texel
+///   above the camera is read back each time the map is redrawn).
 /// Without `WeatherVolume`s nothing here runs and every scene renders as before.
 final class WeatherRenderState {
     /// This frame's conditions at the camera (nil: no weather).
@@ -70,6 +74,21 @@ final class WeatherRenderState {
     var failed: Set<String> = []
     var lightColor = Vec3(1, 1, 1)
     var surfacesActive: Bool { wetness + puddles + snow > 0.001 }
+    /// Indoor volumes added to the occlusion map this frame (world → unit shape, sphere or box).
+    var indoor: [(toUnit: Mat4, sphere: Bool)] = []
+    /// Raindrops on the lens: how wet it is (0-1), whether the camera was under the open sky at the
+    /// last readback (nil before the first), the weather clock of the last update and whether the
+    /// frame draws them.
+    var lens: Float = 0
+    var lensExposure: Float?
+    var lensClock: Double?
+    var lensSettled = false
+    var lensActive = false
+    /// The camera's position when the map was planned (its texel is read back for the lens).
+    var mapEye = Vec3.zero
+
+    /// The most indoor volumes the occlusion map holds (`Indoor` in weather_occlusion.comp).
+    static let maxIndoorVolumes = 16
 
     /// Meters the occlusion map covers.
     static let mapExtent: Float = 80
@@ -114,6 +133,19 @@ struct WeatherScreenUniforms: BitwiseCopyable {
     var flash: Vec4
     var shafts: Vec4
     var size: Vec4
+    var lens: Vec4
+}
+
+/// Must match `Indoor` in weather_occlusion.comp (std140).
+struct WeatherIndoorUniforms: BitwiseCopyable {
+    var mapToWorld = Mat4.identity
+    var depthRow = Vec4.zero
+    var info = Vec4.zero
+    var toUnit: (Mat4, Mat4, Mat4, Mat4, Mat4, Mat4, Mat4, Mat4, Mat4, Mat4, Mat4, Mat4, Mat4, Mat4, Mat4, Mat4) =
+        (.identity, .identity, .identity, .identity, .identity, .identity, .identity, .identity,
+         .identity, .identity, .identity, .identity, .identity, .identity, .identity, .identity)
+    var shape: (Vec4, Vec4, Vec4, Vec4, Vec4, Vec4, Vec4, Vec4, Vec4, Vec4, Vec4, Vec4, Vec4, Vec4, Vec4, Vec4) =
+        (.zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero)
 }
 
 private struct WeatherDepthUniforms: BitwiseCopyable {
@@ -136,7 +168,12 @@ extension SceneRenderer {
         state.sunlight = 1
         state.ambient = 1
         state.bolt = []
-        guard world.existingStore(WeatherVolume.self) != nil else { return }
+        state.indoor = []
+        guard world.existingStore(WeatherVolume.self) != nil else {
+            state.lens = 0
+            state.lensSettled = false
+            return
+        }
         let node = world.weather
         if !node.readsFiles, let assets { world.useWeatherAssets { [weak assets] in assets } }
         let now = node.now
@@ -145,17 +182,45 @@ extension SceneRenderer {
         state.conditions = c
         state.time = Float(world.time.elapsed.truncatingRemainder(dividingBy: 3600))
         let w = c.presence
+        // Indoor volumes near the camera go into the occlusion map (which then keeps their floors
+        // dry); the others (global ones, more than the map holds, or no map on this device) mask
+        // the surfaces by how far the camera is inside them, as the sounds and the dust are.
+        let mapsIndoor = device.supportsStorageBuffers && !state.failed.contains("map")
+        let reach = WeatherRenderState.mapExtent * 0.5 * 1.05
+        var unmapped: Float = 0
+        for item in node.volumes() where item.volume.indoor {
+            let v = item.volume
+            if mapsIndoor, !v.isGlobal, state.indoor.count < WeatherRenderState.maxIndoorVolumes {
+                let half = v.shape == .sphere ? Vec3(repeating: max(v.radius, 1e-4)) : Vec3(max(v.size.x, 1e-4), max(v.size.y, 1e-4), max(v.size.z, 1e-4)) * 0.5
+                let toUnit = Mat4(translation: .zero, rotation: .identity, scale: Vec3(1 / half.x, 1 / half.y, 1 / half.z)) * item.matrix.inverse
+                // The volume's footprint (its corners' bounds) against the map's square.
+                var lo = Vec3(repeating: .infinity), hi = Vec3(repeating: -.infinity)
+                for k in 0..<8 {
+                    let corner = Vec3(k & 1 == 0 ? -half.x : half.x, k & 2 == 0 ? -half.y : half.y, k & 4 == 0 ? -half.z : half.z)
+                    let p = item.matrix * Vec4(corner, 1)
+                    lo = Vec3(min(lo.x, p.x), min(lo.y, p.y), min(lo.z, p.z))
+                    hi = Vec3(max(hi.x, p.x), max(hi.y, p.y), max(hi.z, p.z))
+                }
+                if hi.x >= eye.x - reach, lo.x <= eye.x + reach, hi.z >= eye.z - reach, lo.z <= eye.z + reach {
+                    state.indoor.append((toUnit, v.shape == .sphere))
+                }
+                continue
+            }
+            unmapped = max(unmapped, v.influence(at: eye, volumeWorld: item.matrix))
+        }
+        let surfacesOutdoors = 1 - unmapped
         // Surfaces lag the weather when the "weather" system runs; else they show its targets.
         if world.systemNames(in: .update).contains("weather") {
-            state.wetness = node.surfaceWetness * c.outdoors
-            state.snow = node.surfaceSnow * c.outdoors
+            state.wetness = node.surfaceWetness * surfacesOutdoors
+            state.snow = node.surfaceSnow * surfacesOutdoors
         } else {
-            state.wetness = c.wetness * w * c.outdoors
-            state.snow = c.snowCover * w * c.outdoors
+            state.wetness = c.wetness * w * surfacesOutdoors
+            state.snow = c.snowCover * w * surfacesOutdoors
         }
-        // Indoors (an indoor volume) the floor is dry, but the map still shelters what is under
-        // roofs; outside it, the whole map applies.
+        // Inside an unmapped indoor volume the floor is dry, but the map still shelters what is
+        // under roofs; outside it, the whole map applies.
         state.puddles = min(c.puddles * w, state.wetness)
+        updateLens(conditions: c, clock: world.time.elapsed)
         state.sunlight = 1 + (c.sunlight - 1) * w
         state.ambient = 1 + (c.ambient - 1) * w
         environment.fogDensity += c.fogDensity * w
@@ -175,6 +240,27 @@ extension SceneRenderer {
             if flash.bolt { state.bolt = Self.boltPoints(flash, eye: eye) }
             state.boltLight = i
         }
+    }
+
+    /// Raindrops on the lens: wetter while the camera is under the open sky in rain (about 1.5 s to
+    /// settle), drying off under cover or when the rain stops (about 5 s).
+    func updateLens(conditions c: WeatherConditions, clock: Double) {
+        let state = weatherState
+        defer { state.lensClock = clock }
+        guard let open = state.lensExposure else {
+            state.lens = 0
+            return
+        }
+        let target = min(max(c.rain * c.outdoors * open, 0), 1)
+        guard state.lensSettled, let last = state.lensClock else {
+            // Settled at once when the camera's exposure is first known (screenshots).
+            state.lens = target
+            state.lensSettled = true
+            return
+        }
+        let dt = Float(min(max(clock - last, 0), 0.25))
+        let tau: Float = target > state.lens ? 1.5 : 5
+        state.lens += (target - state.lens) * (1 - expf(-dt / tau))
     }
 
     /// A jagged polyline from the cloud base to the ground (24 points at most): xyz and half width.
@@ -266,6 +352,7 @@ extension SceneRenderer {
         default: 512
         }
         let extent = WeatherRenderState.mapExtent * 0.5
+        state.mapEye = eye
         let clip = SceneRenderer.lightViewProjection(toLight: Vec3(0, 1, 0), center: eye, extent: extent, distance: 400, mapSize: size, snap: true)
         state.mapClip = clip
         state.mapMatrix = ShadowAtlasLayout.clipToTexture * clip
@@ -280,12 +367,17 @@ extension SceneRenderer {
         let d0 = clip * Vec4(eye.x, 0, eye.z, 1), d1 = clip * Vec4(eye.x, 1, eye.z, 1)
         state.heightScale = d1.z - d0.z
         state.heightOffset = d0.z
-        // Every opaque item in the square (shadow casters or not: the ground must hold splashes).
+        // Every opaque item in the square (shadow casters or not: the ground must hold splashes),
+        // except characters (skinned meshes, skin and fur), which would shelter themselves.
         let half = extent * 1.05
         let region = Bounds(center: Vec3(eye.x, eye.y, eye.z), halfExtent: Vec3(half, 100_000, half))
         let items = prep.items.compactMap { item -> RenderItem? in
             let d = item.bounds.center - region.center, r = item.bounds.halfExtent + region.halfExtent
             guard !item.transparent, item.skin < 0, abs(d.x) <= r.x, abs(d.z) <= r.z else { return nil }
+            if item.material >= 0, item.material < materials.count {
+                let material = materials[item.material].material
+                if material.usesSkinShading || material.fur != nil { return nil }
+            }
             var copy = item
             copy.castsShadows = true
             return copy
@@ -332,16 +424,56 @@ extension SceneRenderer {
         }
         if let pipeline = state.copyPipeline, let buffer = state.occlusionBuffer, let sampler = state.sampler {
             let n = state.mapSize
+            let indoor = weatherIndoorUniforms()
             frame.computePass(label: "weather occlusion") { pass in
                 pass.setPipeline(pipeline)
                 pass.setTexture(texture, index: 1)
                 pass.setSampler(sampler, index: 1)
                 pass.setStorageBuffer(buffer, index: 0)
+                pass.setUniformData(indoor, index: 2)
                 pass.setPushConstants(SIMD4<Int32>(Int32(n), 0, 0, 0))
                 pass.dispatch(threads: ComputeSize(n, n), of: pipeline)
             }
+            readLensExposure(buffer: buffer, frame: frame)
         }
         state.mapReady = true
+    }
+
+    /// The indoor volumes for weather_occlusion.comp.
+    func weatherIndoorUniforms() -> WeatherIndoorUniforms {
+        let state = weatherState
+        var u = WeatherIndoorUniforms()
+        u.mapToWorld = state.mapMatrix.inverse
+        u.depthRow = Vec4(state.mapMatrix.c0.z, state.mapMatrix.c1.z, state.mapMatrix.c2.z, state.mapMatrix.c3.z)
+        let count = min(state.indoor.count, WeatherRenderState.maxIndoorVolumes)
+        u.info = Vec4(Float(count), 0, 0, 0)
+        withUnsafeMutableBytes(of: &u.toUnit) { raw in
+            let m = raw.bindMemory(to: Mat4.self)
+            for i in 0..<count { m[i] = state.indoor[i].toUnit }
+        }
+        withUnsafeMutableBytes(of: &u.shape) { raw in
+            let v = raw.bindMemory(to: Vec4.self)
+            for i in 0..<count { v[i] = Vec4(state.indoor[i].sphere ? 1 : 0, 0, 0, 0) }
+        }
+        return u
+    }
+
+    /// Reads back the map's texel above the camera (no stall: it arrives a frame or two later) to
+    /// tell whether the lens is under the open sky. Only while the frame draws lens drops.
+    func readLensExposure(buffer: GPUBuffer, frame: Frame) {
+        let state = weatherState
+        guard state.lensActive else { return }
+        let n = state.mapSize
+        let m = state.mapMatrix * Vec4(state.mapEye, 1)
+        let tx = Int((m.x * Float(n)).rounded(.down)), ty = Int((m.y * Float(n)).rounded(.down))
+        guard tx >= 0, ty >= 0, tx < n, ty < n else { return }
+        // Covered when something is more than 30 cm above the camera.
+        let eyeDepth = m.z, bias = 0.3 * abs(state.heightScale)
+        frame.readBack(buffer, offset: (ty * n + tx) * 4, length: 4) { [weak state] bytes in
+            guard let state, bytes.count == 4 else { return }
+            let top = Float(bitPattern: UInt32(bytes[0]) | UInt32(bytes[1]) << 8 | UInt32(bytes[2]) << 16 | UInt32(bytes[3]) << 24)
+            state.lensExposure = eyeDepth <= top + bias ? 1 : 0
+        }
     }
 
     /// Binds the occlusion buffer (storage buffer 3) for the weather variants.
@@ -494,12 +626,22 @@ extension SceneRenderer {
         state.screenUniforms = nil
         state.screenSetup = nil
         state.screenDepth = nil
+        state.lensActive = false
         guard let c = state.conditions, size.width > 0, size.height > 0, let postProcessor = engine.postProcessor,
               !state.failed.contains("screen") else { return }
         let dust = c.dust * c.presence * c.outdoors
         let skyFog = 1 - expf(-c.fogDensity * c.presence * 250)
         let shafts = c.rainShafts * c.presence
-        guard dust > 0.01 || skyFog > 0.01 || shafts > 0.01 || state.flash > 0.001 else { return }
+        // Raindrops on the lens: the look's amount, not on low quality.
+        let rainOnLens = quality == .low ? 0 : min(max(engine.postProcess?.rainOnLens ?? 0, 0), 1)
+        state.lensActive = rainOnLens > 0
+        if !state.lensActive {
+            state.lensExposure = nil
+            state.lensSettled = false
+            state.lens = 0
+        }
+        let lens = state.lens * rainOnLens
+        guard dust > 0.01 || skyFog > 0.01 || shafts > 0.01 || state.flash > 0.001 || lens > 0.005 else { return }
         func luminance(_ v: Vec3) -> Float { v.x * 0.2126 + v.y * 0.7152 + v.z * 0.0722 }
         let ambient = luminance(state.lightColor)
         let sun = uniforms.map { luminance(Vec3($0.lightColor.x, $0.lightColor.y, $0.lightColor.z) * $0.lightDir.w) * max($0.lightDir.y, 0) } ?? 0
@@ -511,7 +653,8 @@ extension SceneRenderer {
             dustColor: Vec4(dustLight, 4 + c.windStrength * 6),
             fog: Vec4(environment.fogColor, skyFog), flash: Vec4(Vec3(0.85, 0.9, 1) * state.flash * 1.2, 0),
             shafts: Vec4(shafts, ground + 1200, ground, 0),
-            size: Vec4(1 / Float(size.width), 1 / Float(size.height), 4000, 0))
+            size: Vec4(1 / Float(size.width), 1 / Float(size.height), 4000, 0),
+            lens: Vec4(lens, Float(size.width) / Float(size.height), state.time, 0))
         state.screenSetup = (viewProjection, eye, reversedZ)
         state.screenSize = size
         engine.postProcess = engine.postProcess ?? .passthrough
@@ -590,4 +733,12 @@ extension SceneRenderer {
     public var weatherConditions: WeatherConditions? { weatherState.conditions }
     /// Whether the occlusion map was rendered this frame.
     public var weatherOcclusionReady: Bool { weatherState.mapReady }
+    /// How wet the camera's lens is (0-1, before `PostProcessSettings.rainOnLens`): 0 without rain on
+    /// the lens, under cover or before the camera's exposure is known.
+    public var weatherLensWetness: Float { weatherState.lens }
+    /// Whether the camera was under the open sky at the last readback of the occlusion map (nil
+    /// before the first, or while the frame draws no lens drops).
+    public var weatherLensExposed: Bool? { weatherState.lensExposure.map { $0 > 0.5 } }
+    /// How many indoor volumes the occlusion map holds this frame.
+    public var weatherIndoorVolumesMapped: Int { weatherState.indoor.count }
 }

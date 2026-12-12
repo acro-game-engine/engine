@@ -23,8 +23,8 @@ mesh and crowds; lighting probes, interaction and damage, camera rigs), and so h
 5B (items, inventory and crafting), 5C (game UI and accessibility kit; what it left is in Tools.md),
 6A (cloth), 6B (weapons and projectiles, abilities, stats), 7A (the job system, parallel physics and
 replication, and the staged scheduler; what it left is in Tools.md), 7B (NPC perception and utility AI),
-7C (Steam and achievements; Tools.md lists what's left) and 8A (screen-space GI, AO and
-reflections; Tools.md lists what's left).
+7C (Steam and achievements; Tools.md lists what's left), 8A (screen-space GI, AO and
+reflections; Tools.md lists what's left) and 9A (weather; Tools.md "Weather" lists what's left).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -64,8 +64,7 @@ Shipped (ACRO_NEEDS item 23): `SkyMode.atmosphere` (Hillaire 2020 LUTs, aerial p
 moon, stars), volumetric clouds with temporal reprojection and cloud shadows, `TimeOfDay` replicated from
 the server, `.sky` profiles with tints by hour and `SkyVolume` zone blending, `sky.*` tools and the Sky tab.
 Notes, measurements and gaps in Tools.md ("Sky Builder, time of day and volumetric clouds"); left to do:
-aerial perspective in editor views, clouds intersecting tall geometry, a better cloud upsample, weather
-(9A).
+aerial perspective in editor views, clouds intersecting tall geometry, a better cloud upsample.
 
 ### 4C. Localization
 
@@ -117,23 +116,6 @@ Dialogue builders.
 - glTF morph targets, expression presets, and lip sync driven by Dialogue lines and their audio.
 
 ## Wave 9: weather, the first templates, a shared look
-
-### 9A. Weather
-
-Lane: rendering. Touches VFX, post-FX, materials (wetness) and `SceneEnvironment`.
-
-- Rain, snow, wet surfaces and puddles, wind gusts and lightning. Drives VFX, post-FX, sound,
-  `SceneEnvironment.wind` and how wet materials look. Uses a `.weather` file and blends between
-  presets.
-
-Done (ACRO_NEEDS 25; docs/Builders.md "Weather Builder", Tools.md "Weather"): `.weather` profiles of
-weather types with a deterministic Markov schedule per zone (`WeatherVolume`, zone border blending,
-indoor masks), server replication (`WeatherMessage`, `NetGameplayServices.weather`), camera-following
-precipitation culled by a top-down occlusion map, wet / puddled / snowy lit surfaces and terrains,
-weather clouds, fog and wind, lightning with thunder, a screen-space dust pass, ambient loops,
-`world.weather` with gameplay modifiers and Visual Script nodes, the Weather tab and `weather.*`
-tools. Open: see Tools.md's gaps (no rain on glass or characters, WebGL 2 surfaces unmasked, no
-volumetric rain shafts in the cloud march).
 
 ### 9B. Templates: action and platformer
 

@@ -4,6 +4,12 @@
 // top-down depth map (rendered from straight above the camera, the topmost surface per texel)
 // into storage buffer 0, one float per texel, row by row, so the weather variants of the mesh
 // shaders (weather_surface.glsl), which have no texture slot left, can read it.
+//
+// Indoor `WeatherVolume`s (Roadmap 9A) are added as roofs: where the texel's vertical line
+// crosses a volume (a box or a sphere, through its world → unit-shape matrix), the topmost point
+// of that crossing counts as a surface, so what lies inside the volume below its top is sheltered
+// even without a roof mesh. Only this buffer has them: the precipitation reads the depth map, so
+// splashes don't land on an invisible roof.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -13,6 +19,15 @@ layout(set = 2, binding = 24, std430) writeonly buffer Heights {
     float depth[];
 } heights;
 
+// Must match `WeatherIndoorUniforms` (SceneRenderer+Weather.swift).
+layout(set = 2, binding = 2, std140) uniform Indoor {
+    mat4 mapToWorld;     // (u, v, depth, 1) -> world
+    vec4 depthRow;       // world -> map depth: dot(xyz, p) + w
+    vec4 info;           // x: volumes
+    mat4 toUnit[16];     // world -> the volume's unit shape (box: |x|, |y|, |z| <= 1; sphere: |p| <= 1)
+    vec4 shape[16];      // x: 0 box, 1 sphere
+} indoor;
+
 layout(push_constant) uniform Push {
     ivec4 size;  // x: texels per side
 } pc;
@@ -21,5 +36,40 @@ void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     int n = pc.size.x;
     if (p.x >= n || p.y >= n) return;
-    heights.depth[p.y * n + p.x] = texelFetch(sampler2D(occlusionDepth, pointSampler), p, 0).r;
+    float top = texelFetch(sampler2D(occlusionDepth, pointSampler), p, 0).r;
+    int volumes = int(indoor.info.x + 0.5);
+    if (volumes > 0) {
+        // The texel's vertical line: world (x, y, z) for any y, as a + y b in each volume's unit space.
+        vec2 uv = (vec2(p) + 0.5) / float(n);
+        vec4 w = indoor.mapToWorld * vec4(uv, 0.5, 1.0);
+        vec3 column = w.xyz / w.w;
+        for (int i = 0; i < volumes; i++) {
+            mat4 m = indoor.toUnit[i];
+            vec3 a = (m * vec4(column.x, 0.0, column.z, 1.0)).xyz;
+            vec3 b = m[1].xyz;  // d(local) / d(world y)
+            float highest = -1e30;
+            if (indoor.shape[i].x < 0.5) {
+                // Slabs: |a + y b| <= 1 on each axis.
+                float lo = -1e30, hi = 1e30;
+                bool hit = true;
+                for (int k = 0; k < 3; k++) {
+                    if (abs(b[k]) < 1e-8) {
+                        if (abs(a[k]) > 1.0) hit = false;
+                    } else {
+                        float t0 = (-1.0 - a[k]) / b[k], t1 = (1.0 - a[k]) / b[k];
+                        lo = max(lo, min(t0, t1));
+                        hi = min(hi, max(t0, t1));
+                    }
+                }
+                if (hit && lo <= hi) highest = hi;
+            } else {
+                // |a + y b|² = 1.
+                float qa = dot(b, b), qb = 2.0 * dot(a, b), qc = dot(a, a) - 1.0;
+                float disc = qb * qb - 4.0 * qa * qc;
+                if (qa > 1e-12 && disc >= 0.0) highest = (-qb + sqrt(disc)) / (2.0 * qa);
+            }
+            if (highest > -1e29) top = min(top, dot(indoor.depthRow.xyz, vec3(column.x, highest, column.z)) + indoor.depthRow.w);
+        }
+    }
+    heights.depth[p.y * n + p.x] = top;
 }
