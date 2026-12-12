@@ -293,6 +293,41 @@ import Testing
         #expect(world.get(Inventory.self, for: player)?.containers[0].slots.contains { $0?.item == "wolfPelt" } == false)
     }
 
+    /// Weight, currencies and the crafting window (Roadmap 5B): the HUD writes them and a click on a recipe crafts.
+    @Test func craftingWindowWeightAndCurrenciesBind() throws {
+        let rig = Rig()
+        let world = rig.world, player = rig.showcase.player
+        world.items.register([ItemDefinition(id: "ore5B", name: "Ore", stackSize: 20, weight: 1.5),
+                              ItemDefinition(id: "bar5B", name: "Bar", stackSize: 20, weight: 1)])
+        world.crafting.register(CraftingRecipe(id: "smelt5B", name: "Smelt Ore", inputs: [ItemGrant("ore5B", count: 2)], outputs: [ItemGrant("bar5B")],
+                                               time: 1, station: "forge5B"))
+        world.crafting.register(CraftingRecipe(id: "gild5B", inputs: [ItemGrant("bar5B")], outputs: [ItemGrant("ore5B")], currencies: ["guildMarks5B": 3]))
+        let forge = world.spawn(Transform(position: world.get(Transform.self, for: player)!.position), CraftingStation(kind: "forge5B"))
+        let before = world.inventoryWeight(of: player)
+        world.grantItems([ItemGrant("ore5B", count: 4)], money: 0, currencies: ["valeTokens": 12], to: player)
+        world.modify(Inventory.self, for: player) { $0.maxWeight = 200 }
+        rig.hud.openCrafting(forge)
+        let window = try #require(rig.hud.openWindow("crafting"))
+        rig.refresh()
+        #expect(rig.hud.values["currencyText"] == .string("Vale Tokens 12"))
+        #expect(rig.hud.values["weightText"] == .string("\(GameplayHUD.weightText(before + 6)) / 200"))
+        let crafting = try #require(rig.hud.values["crafting"])
+        #expect(crafting.text("station") == "forge5B")
+        let list = rig.widget("recipeList", in: window, as: HUDList.self)
+        let smelt = try #require(list.items.firstIndex { $0.text("recipe") == "smelt5B" })
+        let gild = try #require(list.items.firstIndex { $0.text("recipe") == "gild5B" })
+        #expect(list.items[smelt].flag("can") && !list.items[gild].flag("can"))
+        #expect(list.items[gild].text("reason").contains("Bar"), "\(list.items[gild])")
+        click(rig.ui, try #require(list.cellForPin(smelt)).rect.center)
+        #expect(world.craftingJob(of: player)?.recipe == "smelt5B")
+        rig.refresh()
+        #expect(rig.hud.values["crafting"]?.flag("crafting") == true)
+        run(world, 1.2)
+        rig.refresh()
+        #expect(world.get(Inventory.self, for: player)?.count(of: "bar5B") == 1)
+        #expect(rig.hud.values["crafting"]?.flag("crafting") == false)
+    }
+
     @Test func dialogsAndRollPopupsAnswer() throws {
         let rig = Rig()
         var answer: String?

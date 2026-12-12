@@ -598,8 +598,9 @@ equipment's stat modifiers and what others see, so a request is all or nothing. 
 same API for typed client requests. Sources: `EngineScene/Gameplay/Items/` (`ItemDefinition.swift`,
 `Inventory.swift`, `InventoryOperations.swift` the rules, `InventoryWorld.swift` the API,
 `InventoryStore.swift`), `EngineAssets/Assets/ItemTable.swift`, `EngineNet/Net/InventoryNet.swift`,
-tools in `EditorCore/EditorInventoryCommands.swift`. Tests: `InventoryTests`, `InventoryNetTests`,
-`InventoryToolsTests`.
+tools in `EditorCore/EditorInventoryCommands.swift`. Crafting, weight and currencies (Roadmap 5B)
+are in `Crafting.swift`, `Pickups.swift`, `EngineAssets/Assets/RecipeTable.swift` and the editor's
+`EditorCraftingCommands.swift`. Tests: `InventoryTests`, `InventoryNetTests`, `InventoryToolsTests`.
 
 ### Item tables
 
@@ -773,11 +774,81 @@ then the inventory (rolled back if it fails), experience saved with the next cha
 between the two can still leave a quest turned in without its rewards there. Dedicated servers pick
 the stores from their flags (`GameplayStores`: `--database`, else save game slots, else memory).
 
+### Crafting, weight and currencies (Roadmap 5B)
+
+**Recipes** are a data table with the columns `inputs` and `outputs` (`DataTable.isRecipeTable`),
+edited in the Data Table tab and with `table.*` like any other; each row is a recipe named by its
+id: `inputs` and `outputs` are item lists as text (`copperBar x3, leatherStrip x2`), and the
+optional columns are `name`, `description`, `icon`, `category`, `time` (seconds per craft; 0
+crafts at once), `station` (a `CraftingStation` kind that must be in range: anvil, forge, …),
+`money`, `currencies` (`valeTokens 5`), `level` (the `level` stat) and `requires` (a stat
+formula, `smithing >= 10`). The tab and imports warn about lists that don't parse, recipes that
+make or cost nothing, negative times and costs, requirements that don't parse and items the item
+table doesn't have (`recipeTableIssues`). `DataTable.starterRecipeTable` crafts from the starter
+item table's copper ore and bars, leather strips, peacebloom and vials.
+
+An `Inventory`'s `recipes` names the table its character crafts from; a `CraftingStation {kind,
+range, recipes}` adds its own table for anyone using it; `world.crafting.register` adds recipes
+in code (`useItemTables` sets the table loader). `world.recipes(for:at:)` lists what a character
+can use and `craftingProblem(_:station:by:)` says why it can't craft one now.
+
+`world.startCrafting(recipe, quantity:, station:, by:)` checks the recipe, requirements, station
+(the given one or the nearest of the recipe's kind in range), materials, money, currencies and
+room, then starts a `CraftingJob` that the "items" system advances (`updateCrafting`). Each craft
+is one atomic inventory edit through the store when its time is up, checked again then (materials
+sold or moved, the station walked away from or a requirement lost end the job with a `failed`
+event, and nothing is taken), so nothing can be duplicated or lost; a recipe with no time crafts
+the whole quantity in one edit. Crafted gear (not stackable) gets a `crafter` property with the
+character's owner. One job per character (`busy`); `cancelCrafting` stops it after the crafts
+done. `world.crafting.events(after:)` (`started`, `crafted`, `finished`, `failed`, `cancelled`)
+and `stats` (crafts, items consumed and made) follow it. Refusals: `unknownRecipe`,
+`missingMaterials`, `noStation`, `requirementsNotMet`, `notEnoughMoney`, `notEnoughCurrency`,
+`inventoryFull`, `tooHeavy`, `busy`.
+
+**Weight**: `ItemDefinition.weight` (the item table's `weight` column) per item; a character's
+limit is its `carryWeight` stat when it has one, else `Inventory.maxWeight` (0: no limit)
+(`world.weightLimit(of:)`, `inventoryWeight(of:)`). Every edit that adds items (grants, loot,
+purchases, buyback, crafts, trades, pickups) is refused as `tooHeavy` when it would end over the
+limit; edits that only move or remove items never are, so a character over its limit (the stat
+dropped) can still unload.
+
+**Currencies**: `Inventory.currencies` holds named currencies beside `money` (honor, tokens…;
+`amount(of:)`, the "money" name is `money`). `world.grantCurrency(_:amount:to:)`,
+`grantItems(_:money:currencies:to:)` (all in one edit), vendor offers and recipes that cost them;
+they're saved with the inventory and sent to the owner in `InventoryUpdate.currencies`.
+
+**Pickups and containers** grant real items: when a character with an `Inventory` interacts, a
+`Pickup {item, count}` puts its item in its bags ("money" grants money) and a `Container {items,
+money, loot}` grants its items, money and one roll of its `.loot` table (rolled once, on the first
+open) in one edit (`world.takePickup`, `openContainer`). With no room or too much weight the
+interaction's result is "full": the pickup stays, the container keeps its contents, and the
+Interactable's uses aren't spent.
+
+**Networking**: `InventoryRequest` op `craft` (`slot` the recipe, `count` the quantity, `target`
+the station) and `cancelCraft` run on the server like the other ops; the owner gets the
+inventory updates for each craft and a `CraftingUpdate {recipe, left, done, elapsed, time,
+crafting, ended, failure, message}` when its job changes (`NetInventoryClient.crafting`,
+`onCrafting`, `craft(_:quantity:station:)`, `cancelCraft()`). The fuzz sends crafts and cancels
+too and counts what crafting consumed and made in its conservation check.
+
+**Visual Script** (engine.items): Give Item, Take Item, Count Item, Get Currency, Add Currency, Get
+Weight, Craft, Cancel Crafting, Can Craft, Get Crafting, Give Loot Table, Fill Loot (rolls a table
+into a Container), Buy From Vendor, Sell To Vendor, and the events On Item Event (the items log)
+and On Crafting Event.
+
+**HUD**: the `mmoCrafting` window (`GameplayHUD.openCrafting(station)`, the `toggleCrafting`
+button, alternate-click on a unit with a `CraftingStation`) lists recipes bound to
+`crafting.recipes` (click crafts one, right-click as many as it can, up to 100) with progress and
+a Cancel button; `mmoBags` shows `weightText` and `currencyText` and `mmoVendor` currency
+prices. The HUD writes `weight`, `maxWeight`, `weightText`,
+`currencies`, `currencyText` and `crafting {station, recipes, recipe, progress, left, text}`.
+Networked, crafting goes through `NetInventoryClient`.
+
 ### Networking
 
 Server-authoritative, nothing predicted. `NetInventoryServer` (on a `NetServerMessages`) handles
 `InventoryRequest {request, op, from, to, slot, count, expect, target, index}` from a client's
-player entity: `op` is move, split, equip, unequip, destroy, use, sort, drop or loot. A request
+player entity: `op` is move, split, equip, unequip, destroy, use, sort, drop, loot, craft or cancelCraft. A request
 number at or below the client's last one is refused as `duplicateRequest`; locations, counts and
 `expect` are checked by the item rules; then it runs the World API and replies `InventoryReply`
 (accepted or the `ItemFailure`, the revision, items removed). After each change, and in
@@ -810,7 +881,11 @@ mirror all equal the server's inventory. A run: 1,686 accepted, 8,020 refused, 2
 `item.newTable` (a starter item table), `inventory.get` (items, equipment, counts, the equipment's
 modifiers, visuals, log, warnings), `inventory.give` (grants; `table` adds an Inventory),
 `inventory.move` (move, split, merge, swap, equip by moving to a slot; `sort: true`),
-`inventory.equip` (equip, or `unequip: slot`) and `inventory.remove` (destroy, drop or use). In
+`inventory.equip` (equip, or `unequip: slot`) and `inventory.remove` (destroy, drop or use);
+`crafting.newTable` (starter recipes), `crafting.get` (a table's recipes and warnings, or what a
+character can craft now and why not, its job and events) and `crafting.craft` (craft or cancel;
+`client` sends it as a network client). `inventory.give` takes `money` and `currencies`;
+`inventory.get` reports money, currencies, weight and its limit and the crafting job. In
 edit mode each change is one undo step on the Inventory; while playing it changes the live world.
 See [MCPTools.md](https://github.com/acro-game-engine/editor/blob/main/docs/MCPTools.md).
 
@@ -929,7 +1004,8 @@ for the looters. Each step is a `LootEvent` (`world.loot.events`: rollStarted, c
 ```
 
 A `Vendor {file, items}` component sells the file's offers then its own. `price` is money per
-purchase, `cost` items taken per purchase, `count` items per purchase, `stock` purchases before it
+purchase, `currencies` other currencies taken per purchase (`{"valeTokens": 5}`, from
+`Inventory.currencies`), `cost` items taken per purchase, `count` items per purchase, `stock` purchases before it
 sells out (0: unlimited) and `restock` seconds after the first purchase from full until it refills
 (per vendor entity, in memory; `world.saveCharacters` / `loadVendorStock` persist it in the records store). `world.buyFromVendor(vendor, index:, quantity:, expect: itemID, by:)`,
 `sellToVendor(vendor, at:, count:, expect:, by:)` (the item table's `sellPrice` × `sellRate`; bag
@@ -938,9 +1014,9 @@ across vendors; in memory, and with a records store saved per player, in the sal
 when the store has transactions), `buyBack(from:index:expect:by:)` (the same instance for what it sold
 for) and `repairAtVendor(_:by:)` (`repairCost` per missing durability point, equipped and in bags;
 `repairCost(of:at:)`). `world.grantMoney` / `takeMoney` change money alone. New refusals:
-`notEnoughMoney` (money or cost items), `outOfStock`, `cannotSell`, `noVendor`, `noRoll`,
+`notEnoughMoney` (money or cost items), `notEnoughCurrency`, `outOfStock`, `cannotSell`, `noVendor`, `noRoll`,
 `cannotRoll`. `world.vendors.stats` is the ledger (bought, cost taken, sold, bought back,
-discarded off the buyback list, money in and out).
+discarded off the buyback list, money in and out, `currencyIn` by currency).
 
 ### Networking
 

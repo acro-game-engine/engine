@@ -201,6 +201,19 @@ extension World {
         return nil
     }
 
+    /// The most `entity`'s items may weigh: its `carryWeight` stat when its `Attributes` have
+    /// one above 0, else `Inventory.maxWeight` (0: no limit).
+    public func weightLimit(of entity: Entity, _ inventory: Inventory? = nil) -> Double {
+        if let carry = get(Attributes.self, for: entity)?.values["carryWeight"], carry > 0 { return Double(carry) }
+        return (inventory ?? get(Inventory.self, for: entity))?.maxWeight ?? 0
+    }
+
+    /// What `entity`'s items weigh now (bags and equipment).
+    public func inventoryWeight(of entity: Entity) -> Double {
+        guard let inventory = get(Inventory.self, for: entity) else { return 0 }
+        return inventory.weight { [unowned self] in items.definition($0, table: inventory.table)?.weight ?? 0 }
+    }
+
     // MARK: The atomic edit
 
     /// Runs `body` on a copy of `entity`'s inventory and commits it: store first, then the
@@ -224,6 +237,7 @@ extension World {
                                      idFailed = true
                                      return 0
                                  })
+        edit.weightLimit = weightLimit(of: entity, old)
         do {
             try body(&edit)
         } catch let error as ItemError {
@@ -371,6 +385,29 @@ extension World {
             hook(entity, get(Inventory.self, for: entity)?.owner ?? "", destroyed)
         }
         return result
+    }
+
+    /// Takes `count` of `item` from `entity`'s bags (smallest stacks first; equipment isn't
+    /// touched), or nothing when it has fewer (`missingMaterials`). Quest hand-ins, scripts.
+    @discardableResult
+    public func takeItems(_ item: String, count: Int = 1, from entity: Entity) -> ItemResult {
+        run(entity, "take", item: item, count: count) { edit in
+            guard count >= 1 else { throw ItemError(.badCount, "take \(count) \(item)") }
+            do { try edit.removeItems(item, count: count) } catch let error as ItemError where error.failure == .notEnoughMoney {
+                throw ItemError(.missingMaterials, error.message)
+            }
+            return ItemResult(removed: count, item: item)
+        }
+    }
+
+    /// Adds `amount` of `currency` to `entity`'s inventory ("" or "money": `money`; a negative
+    /// amount takes, refused when it has less). One stored edit.
+    @discardableResult
+    public func grantCurrency(_ currency: String, amount: Int, to entity: Entity) -> ItemResult {
+        run(entity, "currency", item: currency.isEmpty ? Inventory.moneyCurrency : currency, count: amount) { edit in
+            try edit.changeCurrency(currency, by: amount)
+            return ItemResult(item: currency, money: currency.isEmpty || currency == Inventory.moneyCurrency ? amount : 0)
+        }
     }
 
     /// Merges stacks and orders the bags.
@@ -646,8 +683,8 @@ extension World {
 
     // MARK: The "items" system
 
-    /// Applies inventories changed outside the API (scene files, the inspector) and keeps
-    /// equipment visuals attached to characters. `World.addGameplay` runs it every frame.
+    /// Applies inventories changed outside the API (scene files, the inspector), keeps
+    /// equipment visuals attached to characters and advances crafting (`updateCrafting`). `World.addGameplay` runs it every frame.
     public func updateItems() {
         let state = items
         var inventories: [(Entity, Inventory)] = []
@@ -658,6 +695,7 @@ extension World {
         for entity in state.synced.keys where !isAlive(entity) || !has(Inventory.self, for: entity) { state.synced[entity] = nil }
         updateWeaponsDrawn()
         updateEquipmentAttachments()
+        updateCrafting()
     }
 
     /// Attaches and detaches equipment visuals (`items.attachVisual`) to match each entity's

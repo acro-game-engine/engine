@@ -52,6 +52,8 @@ extension World {
         }
         var editA = InventoryEdit(oldA, definition: { [unowned self] in items.definition($0, table: oldA.table) }, newID: newID)
         var editB = InventoryEdit(oldB, definition: { [unowned self] in items.definition($0, table: oldB.table) }, newID: newID)
+        editA.weightLimit = weightLimit(of: a, oldA)
+        editB.weightLimit = weightLimit(of: b, oldB)
         func take(_ offer: TradeOffer, from edit: inout InventoryEdit) throws -> [ItemInstance] {
             guard offer.money >= 0, edit.inventory.money >= offer.money else { throw ItemError(.notEnoughMoney, "not enough money") }
             edit.inventory.money -= offer.money

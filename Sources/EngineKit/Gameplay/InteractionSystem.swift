@@ -189,21 +189,36 @@ public final class InteractionSystem {
             if !lever.target.isEmpty, let other = world.firstEntity(named: lever.target), other != target {
                 Self.toggle(other, in: world)
             }
-        } else if var container = world.get(Container.self, for: target) {
-            if !container.open {
+        } else if world.get(Container.self, for: target)?.open == false {
+            // An interactor with an Inventory gets real items, all or nothing (World.openContainer).
+            var other = world.get(Container.self, for: target)?.items ?? [:]
+            var refused = false
+            if let opened = world.openContainer(target, by: interactor) {
+                other = opened.other
+                refused = !opened.result.succeeded
+            }
+            if refused {
+                result = "full"
+            } else if var container = world.get(Container.self, for: target) {
                 container.open = true
                 world.modify(Interactor.self, for: interactor) { player in
-                    for (item, count) in container.items { player.items[item, default: 0] += count }
+                    for (item, count) in other { player.items[item, default: 0] += count }
                 }
                 container.items = [:]
+                container.money = 0
                 result = "looted"
                 world.add(container, to: target)
             }
         } else if let pickup = world.get(Pickup.self, for: target) {
-            world.modify(Interactor.self, for: interactor) { $0.items[pickup.item, default: 0] += pickup.count }
-            result = "picked up"
+            if let taken = world.takePickup(target, by: interactor) {
+                result = taken.succeeded ? "picked up" : "full"
+            } else {
+                world.modify(Interactor.self, for: interactor) { $0.items[pickup.item, default: 0] += pickup.count }
+                result = "picked up"
+            }
         }
         world.modify(Interactable.self, for: target) { i in
+            guard result != "full" else { return }
             i.uses += 1
             if i.once { i.enabled = false }
             if world.get(Container.self, for: target)?.open == true { i.enabled = false }
@@ -213,7 +228,7 @@ public final class InteractionSystem {
         events.append(event)
         if events.count > 128 { events.removeFirst(events.count - 128) }
         // Quest interact, gather and deliver objectives (ACRO_NEEDS 12).
-        world.creditInteraction(target, by: interactor)
+        if result != "full" { world.creditInteraction(target, by: interactor) }
         if result == "picked up" {
             unhighlight(target, in: world)
             world.despawn(target)

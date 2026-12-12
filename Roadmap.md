@@ -19,7 +19,8 @@ rendering feature edits `EngineRendering` and the shaders.
 Waves are ordered by importance and by what they need: a wave only builds on earlier waves. The
 first wave left is the most important, and later waves are progressively less. Waves 1 to 3 have
 shipped (editor camera, IK and ragdolls, agent playtesting; fur and hair, physics v2, navigation
-mesh and crowds; lighting probes, interaction and damage, camera rigs), and so has 5A (water).
+mesh and crowds; lighting probes, interaction and damage, camera rigs), and so have 5A (water) and
+5B (items, inventory and crafting).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -76,30 +77,6 @@ when the language changes, number and date formatting per language, and complex 
 (Arabic, Hebrew, Indic scripts draw unjoined, left to right).
 
 ## Wave 5: water, items and a shippable game UI
-
-### 5B. Items, inventory and crafting
-
-Lane: gameplay. Touches new gameplay components in `EngineScene`, `SaveGames.swift`, the Data
-Table and Visual Script.
-
-- Item definitions stored in Data Tables, inventories with stacking, weight and slots, equipment
-  that attaches to character bones, crafting recipes, and pickups. Inventories save through
-  `SaveGame`. Includes `items.*` MCP tools and Visual Script nodes. The default inventory UI is a
-  `.ui` layout.
-- **Status (2026-12-02):** items, inventory and equipment done (ACRO_NEEDS 10, docs/Gameplay.md
-  "Items, inventory and equipment"): item tables (Data Table Builder, `item.newTable`), item
-  instances, bags in bag slots, stacking / splitting / merging / sorting, equipment stats through
-  `Attributes` and a basic `.meshbuild`-on-a-bone visual hook, loot and drops (`Loot`),
-  server-authoritative requests (`NetInventoryServer`), an `InventoryStore` with in-memory and
-  `SaveGame` stores, `inventory.*` tools. Still to do: crafting recipes, weight, Visual Script
-  nodes, the default inventory `.ui` layout, and `Pickup` / `Container` interactables granting
-  real items.
-- **Status (2026-12-02):** loot tables and vendors done (ACRO_NEEDS 11, docs/Gameplay.md "Loot
-  tables, group loot and vendors"): `.loot` tables (nested, chances, weights, counts, conditions,
-  per-player quest drops, money) with previews, corpse loot by tagger and group with need / greed /
-  pass rolls, round robin and master looter, `.vendor` files with stock, buyback and repair,
-  `Inventory.money`, typed net messages, `loot.*` / `vendor.*` tools. Still to do: a loot window and
-  roll `.ui`, a vendor `.ui`, Visual Script nodes, several currencies, persisted buyback and stock.
 
 ### 5C. Game UI and accessibility kit
 
