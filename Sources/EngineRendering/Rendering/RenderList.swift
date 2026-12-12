@@ -223,6 +223,7 @@ public struct RenderPrep {
         let hasArrays = world.existingStore(MeshArray.self) != nil
         let hasLODs = world.existingStore(MeshLOD.self) != nil
         let hasGrooms = world.existingStore(GroomRenderer.self) != nil
+        let hasCloth = world.existingStore(Cloth.self) != nil
         let hasDrawDistances = world.existingStore(DrawDistance.self) != nil && lodViewpoint != nil
         let drawSettings = hasDrawDistances ? Self.findDrawDistanceSettings(in: world) : DrawDistanceSettings()
         worldStats = RenderPrepStats()
@@ -253,6 +254,11 @@ public struct RenderPrep {
                 (meshKey, materialKey) = lodKeys(lod, entity: entity, renderer: renderer, model: transform.matrix)
                 lodSeen += 1
                 if meshKey.isEmpty { return }  // nothing at this level
+            }
+            // Simulated cloth (ClothSystem.swift) draws its own mesh in place of the source mesh.
+            if hasCloth, meshKey == renderer.mesh.key, let cloth = world.get(Cloth.self, for: entity), !cloth.simulatedMesh.isEmpty,
+               meshes.contains(cloth.simulatedMesh) {
+                meshKey = cloth.simulatedMesh
             }
             let mesh = meshes.id(of: meshKey), material = materials.id(of: materialKey)
             guard let mesh, let material else {

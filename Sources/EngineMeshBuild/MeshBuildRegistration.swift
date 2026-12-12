@@ -12,6 +12,7 @@ package func registerMeshBuildImporters(_ registry: inout AssetImporterRegistry)
     registry.register(PathBuildImporter())
     registry.register(CharacterImporter())
     registry.register(GroomImporter())
+    registry.register(ClothImporter())
 }
 
 #if ENGINE_DLLS

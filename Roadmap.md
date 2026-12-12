@@ -19,7 +19,7 @@ rendering feature edits `EngineRendering` and the shaders.
 Waves are ordered by importance and by what they need: a wave only builds on earlier waves. The
 first wave left is the most important, and later waves are progressively less. Waves 1 to 3 have
 shipped (editor camera, IK and ragdolls, agent playtesting; fur and hair, physics v2, navigation
-mesh and crowds; lighting probes, interaction and damage, camera rigs), and so has 5A (water).
+mesh and crowds; lighting probes, interaction and damage, camera rigs), and so have 5A (water) and 6A (cloth).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -128,15 +128,6 @@ Lane: text and UI. Touches `EngineUI`, post-FX filters, input actions, and the U
   colorblind filters and the high-contrast theme. See docs/Gameplay.md "Keybinds" and Tools.md.
 
 ## Wave 6: cloth, combat depth and performance tools
-
-### 6A. Cloth
-
-Lane: animation. Touches a new solver beside `EnginePhysics`, skinning in `EngineAssets`, and the
-Character Builder.
-
-- A position-based cloth solver for capes, flags and skirts, pinned to bones and colliding with
-  character capsules. Uses a `.cloth` file and one AI call to apply it, the same as
-  `groom.apply`.
 
 ### 6B. Weapons and abilities
 

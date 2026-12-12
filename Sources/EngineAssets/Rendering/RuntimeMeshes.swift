@@ -16,10 +16,15 @@ public final class RuntimeMeshes {
     struct Entry<T> {
         var value: T
         var revision: Int
+        /// The `vertexRevision` of the last `updateVertices` (0: none since it was set).
+        var vertexRevision = 0
     }
 
     /// Goes up with every change.
     public private(set) var revision = 0
+    /// Goes up with every `updateVertices` (which leaves `revision` alone: renderers copy the new
+    /// vertices into the mesh's buffer instead of registering it again).
+    public private(set) var vertexRevision = 0
     private(set) var meshes: [String: Entry<MeshGeometry>] = [:]
     private(set) var materials: [String: Entry<Material>] = [:]
 
@@ -29,6 +34,26 @@ public final class RuntimeMeshes {
     public func setMesh(_ geometry: MeshGeometry, key: String) {
         revision += 1
         meshes[key] = Entry(value: geometry, revision: revision)
+    }
+
+    /// Replaces the vertices of the mesh under `key`, keeping its indices, skin and paint (cloth
+    /// does this every frame). Renderers copy them into the mesh's vertex buffer before the frame's
+    /// passes (`RenderDevice.updateBuffer`) rather than registering it again. Returns false, and
+    /// changes nothing, when there is no such mesh or the vertex count differs (use `setMesh`).
+    @discardableResult
+    public func updateVertices(_ vertices: [MeshVertex], key: String) -> Bool {
+        guard var entry = meshes[key], entry.value.vertices.count == vertices.count else { return false }
+        vertexRevision += 1
+        entry.value.vertices = vertices
+        entry.vertexRevision = vertexRevision
+        meshes[key] = entry
+        return true
+    }
+
+    /// Meshes whose vertices `updateVertices` replaced since vertex revision `since`, with them,
+    /// unless the mesh itself was set again since topology revision `meshesSince` (then `changes` has it).
+    public func vertexChanges(since: Int, meshesSince: Int) -> [(String, [MeshVertex])] {
+        meshes.filter { $0.value.vertexRevision > since && $0.value.revision <= meshesSince }.map { ($0.key, $0.value.value.vertices) }
     }
 
     /// Sets (or replaces) the material under `key`.

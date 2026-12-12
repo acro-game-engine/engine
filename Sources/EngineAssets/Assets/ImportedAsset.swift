@@ -602,6 +602,8 @@ public struct PrefabNode: Equatable, Sendable, Codable {
     public var lod: MeshLOD?
     /// Fur grown on the node's mesh (instantiating adds the `GroomRenderer`); mesh builds, terrain scatter and grooms use it.
     public var groom: GroomRenderer?
+    /// Simulates the node's mesh as cloth (instantiating adds the `Cloth`); `.cloth` previews use it.
+    public var cloth: Cloth?
     /// What the node is made of (instantiating adds the `PhysicsSurface`); mesh builds and terrains set it.
     public var physicsSurface: PhysicsSurface?
     /// Merges the node's descendants far away (instantiating adds the `HLODCluster`); grid maps set it on their chunks.
@@ -676,6 +678,7 @@ extension World {
             if let motion = node.tilemapMotion { add(motion, to: entity) }
             if let lod = node.lod { add(lod, to: entity) }
             if let groom = node.groom { add(groom, to: entity) }
+            if let cloth = node.cloth { add(cloth, to: entity) }
             if let surface = node.physicsSurface { add(surface, to: entity) }
             if let hlod = node.hlod { add(hlod, to: entity) }
             if let drawDistance = node.drawDistance { add(drawDistance, to: entity) }

@@ -1323,7 +1323,8 @@ Rigged characters from templates (humanoid, quadruped, bird, blob) with proporti
 region colors and `.meshbuild` gear attached to bones. Skeletons, skinned bodies and stock clips
 (idle, walk, run, jump, attack, die, with footstep / hit events) are generated in code per
 template. Imported as a prefab with an `Animator` set up: a `locomotion` blend on `speed` and
-`jump` / `attack` / `die` triggers. The tab plays clips with a bones overlay. Tools:
+`jump` / `attack` / `die` triggers. Garments from `.cloth` files (`cloth` key; "Cloth" below) are fitted, skinned
+and simulated. The tab plays clips with a bones overlay. Tools:
 `character.new`, `.get`, `.set`, `.edit`, `.open`, `.bones`. Not done in 0.15.0: glTF clips on a character
 skeleton; skeleton editing; per-part colors in an attachment; authored clip curves; animation
 in the edit-mode Scene view; clips in GameRunner (no asset database); looks unchecked in the
@@ -3616,6 +3617,71 @@ Not done: FFT waves (Gerstner only), the camera under the water (no underwater f
 beyond a flipped normal), transparent objects and particles over water are covered by the composite (it runs
 after the scene pass), water pixels skip volumetric fog, and the GPU's wave heights aren't read back to
 compare with the CPU's (they share the formula).
+
+### Cloth (`.cloth`, `Cloth`, `ClothSystem`, Roadmap 6A)
+
+`.cloth` files (`ClothProfile` in EnginePhysics/Cloth; `ClothImporter` in EngineMeshBuild, version 1; presets cape, flag,
+skirt, banner) describe a cloth: `shape` (panel, cape, skirt, mesh), `size`, `segments`, `flare`, `pin` (top, left,
+right, corners, paint, none) with `pinDepth` / `pinPaint` / `bone`, `mass`, `stretch`, `bend`, `tether`,
+`maxDistance`, `damping`, `drag`, `lift`, `wind`, `gravity`, `thickness`, `friction`, `substeps`,
+`selfCollision`, `collide`, `colliders`, `floor`, `color`, `roughness`, `texture`. Every key is optional;
+out-of-range values come back as warnings (`validationWarnings`). The importer makes `mesh/cloth` (the
+generated sheet; `ClothGarment.mesh`), `material/cloth` (double-sided) and a preview prefab (a flag on a pole, a
+banner under a crossbar, a cape or skirt on a capsule mannequin with `Cloth` colliders).
+
+Solver (`ClothSimulation`, EnginePhysics/Cloth/ClothSolver.swift): XPBD with small steps (one pass of each
+constraint per substep, multipliers reset each substep; stretch solved forward and back). Compliance from the 0-1
+stiffness on a log scale (stretch 1 is rigid, 10^(-2-5s) otherwise; bend 10^(-5b)). Constraints: every edge
+(stretch), the opposite corners of each pair of triangles (bending), long-range attachments to the nearest pinned
+particle along the cloth (Dijkstra; `tether` x the geodesic rest length), and `maxDistance` from the skinned target.
+Air: per-triangle drag and lift from the wind relative to the triangle's velocity (air density 1.2), with gusts
+rolling along the wind (the fur and foliage formula) and turbulence; scene wind strength 1 is 8 m/s
+(`ClothWind.speedPerStrength`). Colliders (`ClothCollider`): spheres, capsules and planes with friction, moved
+across the substeps from where they were. Optional self-collision through a hashed grid (counting sort, once per
+step). Accelerations are clamped to 200 m/s² and speeds to 60 m/s, and a non-finite step resets the cloth to its
+targets (`recoveries`). Everything runs in a fixed order, so the same inputs give the same bits.
+
+Runtime (`ClothSystem`, EngineAssets/Physics/ClothSystem.swift; `World.addClothSimulation(assets:jobs:)`, added
+by `ScenePlayback`): a `.renderPrep` system after the transforms that steps `world.time.fixedStepsThisFrame`
+steps of `world.fixedTimestep`. For each entity with `Cloth` and `MeshRenderer` it welds the mesh's vertices into
+particles (`ClothBinding`, seams joined within 0.1 mm), pins them by the rule, poses the targets (skinned through
+the entity's `Skin`, `SkinPose.joints`, then the entity's matrix), gathers colliders (the profile's on named bones,
+the component's on other entities, nearby `CharacterController` capsules and sphere / capsule `Collider`s outside
+the cloth's own character, the floor) and the wind (`SceneEnvironment.wind` blended toward `world.weather` where a
+`WeatherVolume` is), and resets on the first frame or a jump of more than 2 m. Job system: one cloth per job
+(`JobSystem.parallelFor`, batch size 1), each cloth sequential inside, so results don't depend on the thread
+count. Write-back: positions to the vertices in the entity's mesh space, area-weighted normals per particle and
+tangents from the UVs (`ClothBinding.write`, `recomputeNormals`), published as an unskinned runtime mesh
+(`World.runtimeMeshes`, key `cloth:<entity>#<system>`) that `RenderPrep.gather` draws instead of the entity's
+mesh (`Cloth.simulatedMesh`, not saved). `RuntimeMeshes.updateVertices` replaces the vertices of a registered
+mesh in place, and `SceneRenderer.syncRuntimeMeshes` uploads only changed vertex buffers
+(`RenderDevice.updateBuffer`, `uploadRuntimeVertices(frame:)`, next to the hair upload): backend-neutral, checked on
+Metal and Vulkan with the demo.
+
+Character hook: `.character` `cloth` (`{"cape": "Cloth/Cape.cloth"}`). `CharacterRig.clothFit` places a cape at
+the shoulders behind the back and a skirt at the hips, sized to the rig, with capsule and sphere colliders from the
+body segments of the bones it touches; `CharacterImporter` (version 5) makes `mesh/cloth <name>` skinned to the fit
+bone and an entity "Cloth <Name>" with `MeshRenderer`, `Skin` and `Cloth` (colliders on the bone entities).
+
+Editor: EditorBuildersAnimation/EditorClothCommands.swift (`cloth.new`, `.get`, `.set`, `.edit`, `.preview`,
+`.examples`, `.presets`, `.apply`: one undo step on an entity or a character) and ClothWorkspace.swift (the Cloth
+tab, `cloth.open`); the Character Builder's Cloth section and its preview world simulate cloth; `Cloth` in the
+component catalog. Docs: docs/Builders.md "Cloth Builder". Demo scene `cloth` (samples; a flag, a banner and a
+caped character walking in place; `CLOTH_WIND`, `CLOTH_CLIP`; W cycles the wind).
+
+Tests: `ClothTests` (profiles decode and warn; stable at the fixed step in a storm; deterministic with
+colliders and self-collision; tethers hold a stretchy banner and it settles; spheres, capsules and the floor push
+out; pins follow their targets and maxDistance holds; bindings weld seams, skin targets and write normals; runtime
+meshes update in place; the system's result doesn't depend on the thread count; the world system steps exactly
+the fixed steps; the importer's preview and a cape fitted to a character). Editor `ClothToolsTests` (new / edit /
+set / undo / examples / presets; apply to an entity and a character in one undo step; the Cloth tab simulating
+and the Character Builder's section).
+
+Not done: cloth doesn't simulate in the edit-mode Scene view (play mode, the Cloth tab and the Character Builder
+do); no GPU solver (a few dozen cloths of a few hundred particles each fit the CPU budget); self-collision is
+particle against particle only (no continuous collision, so fast thin colliders can pass through); the `mesh`
+shape's importer preview is a panel stand-in; no tearing; colliders other than spheres, capsules and planes (boxes,
+meshes) are ignored; `cloth.preview` isn't covered by tests (it needs the editor window).
 
 ### Streamed worlds (`.world`, `WorldStreamer`, region packs, ACRO_NEEDS item 19, Roadmap 10B)
 
