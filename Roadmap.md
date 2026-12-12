@@ -96,25 +96,18 @@ All of Wave 7 has shipped: what its tasks left is in Tools.md.
 
 ### 8B. Dedicated server and lobbies
 
-Lane: multiplayer. Touches `EngineNet`, `GameRunner`, a null graphics backend in
-`EngineBackends`, and export.
+Lane: multiplayer. Touches `Engine/Server`, `EngineKit/Server`, `GameRunner`.
 
-- **Dedicated server build:** a headless export (no window or GPU, null graphics backend) for
-  Linux and Windows, plus a Docker image and a health-check endpoint. **Done for Linux (and macOS)**
-  (ACRO_NEEDS item 1, docs/Server.md): `GraphicsBackend.null`, `ENGINE_HEADLESS=1` builds,
-  `DedicatedServer` (fixed 20 Hz tick, `/healthz`, JSON logs, graceful SIGTERM shutdown, saves,
-  avatars, the module's typed messages), `Editor --build-server` / `game.buildServer` for Linux
-  x86_64 and arm64 with a Dockerfile. Windows servers wait for Winsock in `UDPTransport`.
-- **Lobby and matchmaking:** lobbies, invites, ready states and host migration. NAT punch-through
-  with a relay server fallback that can be hosted yourself. Steam lobbies are available when
-  Steam integration is enabled. **MMO instances and matchmaking done** (ACRO_NEEDS item 17,
-  docs/Server.md "Instances"): instanced dungeons, raids, battlegrounds and arenas (a `World` per
-  copy, many per instance host process or a process per raid / battleground), portals over the
-  zone handoff, reset rules, weekly raid lockouts with extension, enrage timers, the world
-  service's `InstanceDirector` with the dungeon finder (roles), battleground (faction teams) and
-  rated arena (Elo) queues popping through the group ready check, capture points, honor and
-  deserter. Session-game lobbies (invites to a host, host migration), NAT punch-through and relays
-  remain.
+The rest is done: the dedicated server for Linux and macOS (docs/Server.md), MMO instances and
+matchmaking (docs/Server.md "Instances"), and session-game lobbies with host migration, NAT
+punch-through with the relay fallback, the self-hostable rendezvous server and Steam lobbies
+(docs/Networking.md "Lobbies, NAT punch-through and relays"; Tools.md lists what they left).
+
+- **Windows dedicated servers:** the transports already run on Winsock (`UDPTransport`,
+  WebSocket, `PunchTransport`, `RendezvousServer`), but `DedicatedServer`, `RendezvousHost`,
+  `ServerHealthEndpoint` and `ServerLog` are compiled for macOS and Linux only (POSIX signals,
+  `usleep` / `clock_gettime`, BSD sockets for the health endpoint). Port them (console control
+  handler for shutdown, the health endpoint over `NetSocket`), and the Windows server export.
 
 ### 8C. Facial blend shapes
 

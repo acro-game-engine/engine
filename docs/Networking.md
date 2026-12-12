@@ -114,7 +114,8 @@ one platform* (all peers the same build and architecture) is feasible later.
   engine runs a `World` without a window already: tests do it).
 - **Player-hosted (listen server)**: one player's game is the server. Needs NAT traversal
   (UDP hole punching via a rendezvous server; works for ~80-90% of pairs) and a **relay fallback**
-  (TURN-like; the rest), and the host's uplink is the bandwidth limit.
+  (TURN-like; the rest), and the host's uplink is the bandwidth limit. Both are built: see
+  "Lobbies, NAT punch-through and relays".
 - **Pure P2P mesh** is only natural for lockstep / rollback with few players.
 - Platform services (Steam Datagram Relay / Steam Networking Sockets, Epic Online Services P2P,
   console services) provide relays, NAT traversal and identity; a transport abstraction lets them
@@ -1184,6 +1185,100 @@ GameRunner-style client targets, casts, loots, equips and turns in a quest again
 acting as a client; a playtest driving network play).
 
 
+## Lobbies, NAT punch-through and relays (Roadmap 8B)
+
+Session games (a match among friends, a listen server or a dedicated one) gather in a **lobby**
+first. `Lobby` (EngineNet/Lobby) is what a game, its Visual Scripts and the lobby screen talk to; a
+`LobbyBackend` does the work:
+
+| Backend | Where the lobby lives | Use |
+|---|---|---|
+| `NetLobbyBackend` | a `LobbyServer`, inside the self-hostable rendezvous server (`GameRunner rendezvous`, docs/Server.md) | any platform, no store account |
+| `SteamLobbyBackend` (EngineSteam) | Steam's matchmaking (`ISteamMatchmaking`, through the run-time loaded `SteamworksBackend`) | games on Steam (`Steam.makeLobbyBackend()`) |
+| `LoopbackLobbyService` | a `LobbyServer` and its players in one process | tests, the editor's `lobby.*` tools, demos |
+
+```swift
+let lobby = Lobby(backend: NetLobbyBackend(transport: punch.lobbyChannel, server: punch.lobbyServer), playerName: "Ana")
+lobby.create(LobbySettings(name: "Friday", maxMembers: 4, isPublic: true, mode: "ctf"))   // or lobby.join(code: "K7QX2M")
+world.lobby = lobby                                  // Visual Script nodes and the lobby screen
+let screen = world.gameUI!.showLobby(lobby)          // the "lobby" preset of the game UI kit
+screen.matchAddress = { PunchToken.matchAddress(punch.token) }
+// every frame
+for event in lobby.update(dt: dt) { … }              // .entered, .memberJoined, .readyChanged, .chat, .hostChanged, .matchStarted, .failed…
+screen.update()
+```
+
+- **What a lobby holds** (`LobbyState`): a 6-character join code (31 symbols without look-alikes;
+  typed in any case, with spaces or dashes), the host, members in join order with a ready flag and
+  their own key-values (`setMemberData`: a character pick, a team, a punch token), the host's
+  `LobbySettings` (name, 2-64 members, public or by code only, mode, join in progress, the game's
+  own key-values), the phase (`open`, `inGame`) and the match (`LobbyMatch`: an address, the host,
+  an epoch), the **session data** (`setSessionData`: the game's state of the match, up to 8 KB, each
+  value at most ~1 KB on the rendezvous server) and the last 20 chat lines. Services send the whole
+  state on every change; `Lobby` compares states to raise events, so events never arrive twice or
+  out of order.
+- **Host-only calls** (`updateSettings`, `setSessionData`, `startMatch`, `kick`) made by a member
+  fail at once with `.failed(.notHost)`; the service refuses them too.
+- **Starting**: the host calls `startMatch(address:)` with where to connect ("host:port" of a
+  dedicated or listen server, or "punch:<token>" for a host reached through the punch transport);
+  every member gets `.matchStarted`. Members can't join a running match unless `joinInProgress`.
+- **Host migration**: when the host leaves or goes silent (6 s), the member who joined earliest
+  hosts (`LobbyHostMigration.nextHost`: lowest join order, then lowest id; the same rule on Steam,
+  whose own pick hands over to it). Everything else stays: code, settings, ready states, chat and
+  the session data. A running match keeps `phase == .inGame` with `match == nil` until the new host
+  restarts it from the session data (`startMatch` again: epoch + 1) and the others reconnect.
+  Keep the session data current while hosting (the score after each round), since a crashed host
+  hands over only what it stored.
+- **The protocol** (`LobbyWire`, LobbyServer.swift): datagrams tagged `L`; requests one at a time,
+  resent until answered (a repeated sequence number is answered, never applied twice); the state in
+  parts of 1,000 bytes; keep-alives every 0.5 s carry the revision a member has, and the server
+  answers with what is missing. Tested with 20% loss, 10% duplicates, jitter and multi-part states.
+
+**NAT punch-through and the relay** (Rendezvous.swift). `PunchTransport` is a `NetTransport` over
+one UDP socket, so a `NetServer` / `NetClient` runs on it unchanged: its peers are other players'
+tokens (random 64-bit numbers, shared in lobby member data, `PunchTransport.lobbyKey`, or in the
+match address). The rendezvous server (`RendezvousServer`) records each token's public address as
+it sees it; `connect(to:)` asks it to introduce both sides, which then probe each other's public
+and local addresses every 100 ms. The first answered probe makes the route **direct**; with no
+answer within `punchTimeout` (3 s; symmetric NATs, strict firewalls) the peer stays **relayed**
+through the server. Datagrams flow through the relay from the start, so a connection doesn't wait
+for punching. `forceRelay` skips punching; `dropProbes` simulates a NAT that blocks every probe.
+
+```swift
+let punch = PunchTransport(socket: try UDPTransport(host: "0.0.0.0"), rendezvous: rendezvousAddress)
+let server = NetServer(world: world, transport: punch, security: .insecureDevelopment)        // the host
+let client = NetClient(world: World(), transport: punch, server: punch.connect(to: hostToken),  // a member
+                       security: .insecureDevelopment)
+```
+
+Datagrams on the socket start with a tag: `L` lobby, `C` control (register, connect, introduce),
+`R` relayed (8-byte token, then the payload: 9 bytes over the 1,200-byte limit, still under IPv6's
+minimum MTU), `P` probes, `D` direct data. The relay forwards only from the address a token
+registered from and only between tokens that were introduced, with a per-token byte rate
+(512 KB/s by default). Tokens aren't secret credentials: use connect tokens (`NetServerSecurity`)
+for anything that matters.
+
+**Steam lobbies** (EngineSteam/SteamLobbies.swift): `SteamLobbyBackend` keeps the engine's fields in
+the Steam lobby's data (`acro.code`, `acro.settings`, `acro.session`, `acro.match`…) and each
+member's in `acro.member`; lobbies are found by code with a lobby list filter (they are created
+public; only those with `isPublic` are listed by `requestList`); overlay invites arrive as
+`.invited(code: "STEAM<lobby id>", from:)`, which `join(code:)` takes. Steam has no kick: the host
+marks the member and its game leaves. `FakeSteamMatchmaking` is Steam's matchmaking in memory
+(several players in one process); `ACRO_FAKE_STEAM=1` gives a game one.
+
+Tests: `Lobby8BTests` (lobby flow, full lobbies, kick and leave, host migration mid-match with the
+session data, a silent host timing out, loss and duplicates, the lobby screen, Visual Script nodes,
+punch-through to a direct route on 127.0.0.1, forced relay and a failed punch falling back to the
+relay, refused relay packets, a whole session with the lobby and a NetServer / NetClient over the
+punch transport, `RendezvousHost` health, Steam lobbies over the fake). Editor: `Lobby8BToolsTests`.
+
+Not done: punch-through was only run on loopback (no real NATs, no hairpinning tests, no port
+prediction for symmetric NATs: those pairs are relayed); the relay is one process (no regions or
+TURN-style allocation); lobbies live in the rendezvous server's memory (a restart drops them, and
+members see `.left(.disconnected)`); the Steam lobby backend hasn't run against the real Steam client
+(no SDK here), and Steam Networking Sockets / Steam Datagram Relay aren't used as a transport;
+no skill-based matchmaking for session games (the MMO queues are in docs/Server.md "Instances").
+
 ## Phased plan (suggested cards)
 
 1. **Net: connection layer** - **done (card 662)**: challenge / response handshake, client ids,
@@ -1212,4 +1307,6 @@ acting as a client; a playtest driving network play).
 7. **Determinism (only if rollback is wanted)** - engine-owned transcendental math for simulation
    code, desync hashing, a cross-platform determinism CI job (the fingerprint test on Linux x86_64 /
    arm64 and macOS).
-8. **Relay / NAT traversal** - rendezvous + hole punching service, relay fallback, or Steam / EOS.
+8. **Relay / NAT traversal** - **done (Roadmap 8B)**: the rendezvous server with lobbies, hole
+   punching and the relay fallback (`RendezvousServer`, `PunchTransport`), Steam lobbies; see
+   "Lobbies, NAT punch-through and relays". EOS and Steam's own relays aren't used.

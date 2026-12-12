@@ -49,6 +49,8 @@ let usage = """
       Live operations (docs/LiveOps.md): servers [--gm-port <port>] [--gm-host 127.0.0.1] [--gm-cert <pem> --gm-key <pem>] [--gm-login <url>]
                       (the GM tools' MCP endpoint; also on world run); clients [--report-url <url>] [--telemetry on|off] [--crash-test <s>]
            GameRunner db migrate | status [--database <url>]   (the gameplay database, docs/Server.md "Database")
+           GameRunner rendezvous [--host ::] [--port 7790] [--health-port 8091 | --no-health] [--log text|json] [--relay-rate <bytes/s>]
+                      [--member-timeout 6] [--duration <s>]   (lobbies, NAT punch-through and the relay: docs/Server.md "Rendezvous and relay server")
            GameRunner world run | seed | verify --world <world.json> …   (a multi-zone world's service: docs/Server.md "Multi-zone worlds")
            GameRunner <target> [scene.json] --server --world <world.json> --zone <id> …   (one zone server of it)
            GameRunner <target> [scene.json] --zone-bot --world-service <url> --owner <key> --name <name> [bot options]   (ZoneRun.swift)
@@ -144,6 +146,26 @@ if arguments.first == "db" {
     #endif
 }
 #if canImport(Darwin) || canImport(Glibc)
+// `GameRunner rendezvous …`: the lobby, NAT punch-through and relay server (docs/Server.md "Rendezvous and relay server").
+if arguments.first == "rendezvous" {
+    var options = RendezvousHostOptions()
+    options.logFormat = .text
+    var rest = Array(arguments.dropFirst())
+    do {
+        while !rest.isEmpty {
+            let flag = rest.removeFirst()
+            let known = try options.apply(flag: flag) {
+                guard !rest.isEmpty else { throw ServerError("\(flag) needs a value") }
+                return rest.removeFirst()
+            }
+            if !known { fail("unknown rendezvous option \(flag)") }
+        }
+        let status = try MainActor.assumeIsolated { try RendezvousHost(options: options).run() }
+        exit(status)
+    } catch {
+        fail("\(error)")
+    }
+}
 if arguments.first == "world" {
     let status = MainActor.assumeIsolated { ZoneWorldCommand.run(Array(arguments.dropFirst())) }
     exit(status)

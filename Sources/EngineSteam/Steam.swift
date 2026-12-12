@@ -160,7 +160,9 @@ public final class Steam {
     public static func start(settings: SteamRuntimeSettings, environment: [String: String] = ProcessInfo.processInfo.environment)
         -> Result<Steam, SteamStartError> {
         if environment["ACRO_FAKE_STEAM"] == "1" {
-            return .success(Steam(backend: FakeSteamBackend(appID: settings.appID ?? 0), settings: settings))
+            let fake = FakeSteamBackend(appID: settings.appID ?? 0)
+            fake.matchmaking = FakeSteamMatchmaking().client(steamID: fake.steamID, name: "Player")
+            return .success(Steam(backend: fake, settings: settings))
         }
         switch SteamworksBackend.load(appID: settings.appID ?? 0, restartIfNecessary: settings.restartThroughSteam ?? false) {
         case .success(let backend): return .success(Steam(backend: backend, settings: settings))
@@ -170,6 +172,20 @@ public final class Steam {
 
     public var isRunning: Bool { backend.isRunning }
     public var isSteamDeck: Bool { backend.isSteamDeck }
+
+    // MARK: Lobbies
+
+    /// Steam's matchmaking: the real client's, or the fake backend's (`FakeSteamBackend.matchmaking`).
+    public var matchmaking: (any SteamMatchmaking)? {
+        (backend as? any SteamMatchmaking) ?? (backend as? FakeSteamBackend)?.matchmaking
+    }
+
+    /// A lobby backend over Steam's matchmaking (Roadmap 8B, SteamLobbies.swift) for a `Lobby`;
+    /// nil without Steam. Its callbacks arrive through `update`, so keep calling it.
+    public func makeLobbyBackend() -> SteamLobbyBackend? {
+        guard backend.isRunning, let matchmaking else { return nil }
+        return SteamLobbyBackend(steam: matchmaking)
+    }
 
     // MARK: Achievements, saves, input
 
