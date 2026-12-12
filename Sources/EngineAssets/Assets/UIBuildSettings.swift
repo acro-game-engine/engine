@@ -210,8 +210,9 @@ extension UIBuild {
     }
 
     /// The general settings screen (Roadmap 5C basics): interface scale, audio volumes,
-    /// graphics quality, mouse sensitivity, invert Y, click-to-move, subtitles and a Key
-    /// Bindings button that opens the keybind screen.
+    /// graphics quality, mouse sensitivity, invert Y, click-to-move, subtitles, a Key
+    /// Bindings button that opens the keybind screen, and Graphics…, Audio… and
+    /// Accessibility… buttons that open the settings pages (UIBuildMenus.swift).
     public static var settings: UIBuild {
         let window = "settingsWindow"
         // Two columns: interface and audio on the left; graphics, controls and accessibility on the right.
@@ -281,6 +282,12 @@ extension UIBuild {
             UIBuildWidget(id: "settingsKeybinds", type: .button, parent: right, text: "Key Bindings…", event: "settings.keybinds"),
             section("settingsAccessibility", left, "Accessibility"),
             toggle("settingsSubtitles", left, "Subtitles", bind: "settings.subtitles"),
+            // The settings pages (UIBuildMenus.swift).
+            UIBuildWidget(id: "settingsPages", type: .hstack, parent: window, anchor: .bottomLeft, spacing: 8),
+            UIBuildWidget(id: "settingsGraphicsPage", type: .button, parent: "settingsPages", text: "Graphics…", event: "settings.graphics"),
+            UIBuildWidget(id: "settingsAudioPage", type: .button, parent: "settingsPages", text: "Audio…", event: "settings.audio"),
+            UIBuildWidget(id: "settingsAccessibilityPage", type: .button, parent: "settingsPages", text: "Accessibility…",
+                          event: "settings.accessibility"),
             UIBuildWidget(id: "settingsFooter", type: .hstack, parent: window, anchor: .bottomRight, spacing: 8),
             UIBuildWidget(id: "settingsReset", type: .button, parent: "settingsFooter", text: "Reset to Defaults", event: "settings.reset"),
             UIBuildWidget(id: "settingsDone", type: .button, parent: "settingsFooter", text: "Done", primary: true, event: "settings.close"),

@@ -52,6 +52,20 @@ public final class ScenePlayback {
     public var uiImages: ((String) -> GPUTexture?)?
     /// The game UI layer (`world.gameUI`), while systems run.
     public private(set) var gameUI: GameUILayer?
+    /// How the main and pause menus behave (Roadmap 5C), kept across scenes: game code sets
+    /// `world.gameUI?.menus`, which is carried to the next scene's layer.
+    public var menus = GameMenuSettings()
+    /// Quits the game from the menus' Quit (nil: Quit hidden, as in a browser).
+    public var quit: (@MainActor () -> Void)?
+    /// Applies the player's graphics settings (quality, render scale, vsync) to the host's
+    /// engine: `GameSettings.apply(to:)`.
+    public var applyGraphics: (@MainActor (GameSettings) -> Void)?
+    /// The menus' save slots (`SaveGames(app: module.name)`; nil without a module name).
+    public lazy var saveGames: SaveGames? = module.name.isEmpty ? nil : SaveGames(app: module.name)
+    /// Seconds played, carried across scenes for saves.
+    public private(set) var playtime: Double = 0
+    /// A save the menus loaded, applied once its scene has loaded.
+    private var pendingSave: SaveGame?
     /// A scene file's bytes for a path given to `loadScene`.
     public let sceneData: @MainActor (String) throws -> Data
     /// Writes a line to the host's log.
@@ -175,6 +189,19 @@ public final class ScenePlayback {
         gameUI = world.addGameUI(assets: assets, in: uiRoot)
         gameUI?.images = uiImages
         gameUI?.input = context.input
+        if let gameUI {
+            // The menus (Roadmap 5C): the project's UI style, scenes, saves and quitting.
+            gameUI.style = runtime.ui
+            gameUI.menus = menus
+            gameUI.sceneName = context.scene ?? ""
+            gameUI.playtime = playtime
+            gameUI.saveGames = saveGames
+            gameUI.loadScene = { [weak context] in context?.loadScene($0) }
+            gameUI.loadSave = { [weak self] in self?.loadSave($0) }
+            gameUI.quit = quit
+            gameUI.audio = audio
+            gameUI.applyGraphics = applyGraphics
+        }
         if let gameUI, !module.name.isEmpty {
             // The player's keybinds and settings live in this device's user data folder.
             gameUI.persistKeybinds(app: module.name)
@@ -200,6 +227,33 @@ public final class ScenePlayback {
         visualScripts = world.addVisualScripts(context: context, assets: assets, physics: { [weak self] in self?.physics },
                                                physics2D: { [weak self] in self?.physics2D })
         systemsAdded = true
+        applyPendingSave()
+    }
+
+    /// Loads a save from the menus: its scene (between world updates, as `loadScene`), then its
+    /// entities. A save of the scene playing applies at once.
+    public func loadSave(_ game: SaveGame) {
+        pendingSave = game
+        playtime = game.info.playtime
+        gameUI?.playtime = game.info.playtime
+        if game.info.sceneName.isEmpty || game.info.sceneName == context.scene {
+            applyPendingSave()
+        } else {
+            context.loadScene(game.info.sceneName)
+        }
+    }
+
+    private func applyPendingSave() {
+        guard let game = pendingSave else { return }
+        pendingSave = nil
+        do {
+            try game.apply(to: world)
+            gameUI?.loadedSave = game
+            gameUI?.playtime = game.info.playtime
+            log("Loaded save '\(game.info.slot)'")
+        } catch {
+            log("Save '\(game.info.slot)' failed to load: \(error)")
+        }
     }
 
     private func removeSystems() {
@@ -220,6 +274,10 @@ public final class ScenePlayback {
         spatialAudio = nil
         world.removeDialogueSystem()
         world.removeLocalizationSystem()
+        if let gameUI {
+            menus = gameUI.menus
+            playtime = gameUI.playtime
+        }
         world.removeGameUI()
         gameUI = nil
         timelines?.remove()

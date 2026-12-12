@@ -108,6 +108,19 @@ public final class Keybinds {
     private var strengths: [String: Float] = [:]
     private var sourcesDown = Set<InputSource>()
     private var padNameSeen = ""
+    /// Actions whose input is down (before toggling), and toggle-mode actions switched on.
+    private var rawDown = Set<String>()
+    private var toggledOn = Set<String>()
+    private var toggleActions = Set<String>()
+    /// Seconds since `init` (advanced by `update`'s dt), for the timing queries.
+    public private(set) var clock: Double = 0
+    private var downSince: [String: Double] = [:]
+    private var lastPress: [String: Double] = [:]
+    private var nextRepeat: [String: Double] = [:]
+    private var held = Set<String>()
+    private var heldFired = Set<String>()
+    private var doubleTapped = Set<String>()
+    private var repeated = Set<String>()
 
     public init(defaults: KeybindMap, overrides: KeybindOverrides? = nil) {
         self.defaults = defaults
@@ -154,6 +167,7 @@ public final class Keybinds {
     public func pop(_ context: String) {
         activeContexts.removeAll { $0 == context }
         latched.removeAll { !isActive(map.actions[$0.action].context) }
+        toggledOn = toggledOn.filter { id in map.action(id).map { isActive($0.context) } ?? false }
     }
 
     /// Replaces the active contexts (lowest first).
@@ -177,6 +191,7 @@ public final class Keybinds {
 
     // MARK: Queries
 
+    /// Down now: its input is held, or (toggle mode) it was switched on.
     public func isDown(_ action: String) -> Bool { down.contains(action) }
     /// It went down this frame (every frame the wheel turns, for a wheel binding).
     public func wasPressed(_ action: String) -> Bool { pressed.contains(action) }
@@ -188,6 +203,59 @@ public final class Keybinds {
     public var actionsDown: Set<String> { down }
     /// Every action pressed this frame.
     public var actionsPressed: Set<String> { pressed }
+
+    // MARK: Hold, toggle and timing (KeybindAccessibility.swift)
+
+    /// Whether `action` is in toggle mode for this player.
+    public func isToggle(_ action: String) -> Bool { toggleActions.contains(action) }
+
+    /// Sets `action`'s mode (only actions with a `pressMode` offer the choice). Returns false otherwise.
+    @discardableResult
+    public func setPressMode(_ mode: KeybindPressMode, for action: String) -> Bool {
+        guard let i = map.index(of: action), map.actions[i].pressMode != nil else { return false }
+        guard map.actions[i].pressMode != mode else { return true }
+        var next = map
+        next.actions[i].pressMode = mode
+        map = next
+        return true
+    }
+
+    /// The player's timing.
+    public var timing: KeybindTiming {
+        get { map.timing }
+        set {
+            guard newValue.clamped != map.timing else { return }
+            var next = map
+            next.timing = newValue.clamped
+            map = next
+        }
+    }
+
+    /// Moves every binding for one hand (or back to the project's with `.standard`), starting from
+    /// the defaults so switching layouts doesn't pile up; the player's other choices (hold or
+    /// toggle, timing, click-to-move) stay.
+    public func applyLayout(_ layout: KeybindLayout) {
+        var next = defaults.arranged(for: layout)
+        next.clickToMove = map.clickToMove
+        next.timing = map.timing
+        for (i, action) in next.actions.enumerated() where action.pressMode != nil {
+            if let mode = map.action(action.id)?.pressMode { next.actions[i].pressMode = mode }
+        }
+        map = next
+    }
+
+    /// Seconds `action` has been down (0 when it isn't).
+    public func heldTime(_ action: String) -> Double { downSince[action].map { clock - $0 } ?? 0 }
+
+    /// It has been held for `timing.holdTime` this frame (once per press): a long press.
+    public func wasHeld(_ action: String) -> Bool { held.contains(action) }
+
+    /// It was pressed twice within `timing.doubleTapTime` (this frame is the second press).
+    public func wasDoubleTapped(_ action: String) -> Bool { doubleTapped.contains(action) }
+
+    /// It was pressed this frame or, held, repeats after `timing.repeatDelay` every
+    /// `timing.repeatInterval` (menus, counters).
+    public func wasRepeated(_ action: String) -> Bool { repeated.contains(action) }
 
     // MARK: Labels
 
@@ -214,6 +282,10 @@ public final class Keybinds {
     public func update(_ input: Input, dt: Double = 1.0 / 60) {
         pressed.removeAll(keepingCapacity: true)
         released.removeAll(keepingCapacity: true)
+        held.removeAll(keepingCapacity: true)
+        doubleTapped.removeAll(keepingCapacity: true)
+        repeated.removeAll(keepingCapacity: true)
+        clock += max(dt, 0)
         if let pad = input.gamepads.last { padNameSeen = pad.name }
         trackDevice(input)
         // Inputs down now; presses are the ones that weren't. Tracked while listening or off too,
@@ -267,8 +339,20 @@ public final class Keybinds {
                 }
             }
         }
+        // Toggle mode: a press of the input flips the action; releasing the input does nothing.
+        let rawPressed = nowActions.subtracting(rawDown)
+        rawDown = nowActions
+        if !toggleActions.isEmpty {
+            for id in rawPressed where toggleActions.contains(id) {
+                if toggledOn.contains(id) { toggledOn.remove(id) } else { toggledOn.insert(id) }
+            }
+            nowActions.subtract(toggleActions)
+            nowActions.formUnion(toggledOn)
+            for id in toggledOn { nextStrengths[id] = 1 }
+        }
         for id in nowActions.subtracting(down) { pressed.insert(id) }
         for id in down.subtracting(nowActions) where !wheelPressed.contains(id) { released.insert(id) }
+        updateTiming(nowActions)
         // A wheel press is down for its frame only.
         for id in wheelPressed {
             pressed.insert(id)
@@ -276,6 +360,38 @@ public final class Keybinds {
         }
         down = nowActions
         strengths = nextStrengths
+    }
+
+    /// Long presses, double taps and repeats from the actions down after this frame.
+    private func updateTiming(_ nowActions: Set<String>) {
+        let timing = map.timing
+        for id in pressed {
+            downSince[id] = clock
+            nextRepeat[id] = clock + timing.repeatDelay
+            repeated.insert(id)
+            if let last = lastPress[id], clock - last <= timing.doubleTapTime {
+                doubleTapped.insert(id)
+                lastPress[id] = nil
+            } else {
+                lastPress[id] = clock
+            }
+        }
+        for id in released {
+            downSince[id] = nil
+            nextRepeat[id] = nil
+            heldFired.remove(id)
+        }
+        for id in nowActions where !pressed.contains(id) {
+            guard let since = downSince[id] else { continue }
+            if !heldFired.contains(id), clock - since >= timing.holdTime {
+                heldFired.insert(id)
+                held.insert(id)
+            }
+            if let due = nextRepeat[id], clock >= due {
+                repeated.insert(id)
+                nextRepeat[id] = due + timing.repeatInterval
+            }
+        }
     }
 
     /// The bindings `part` going down completes (every other part down, modifiers held), best first.
@@ -308,6 +424,8 @@ public final class Keybinds {
 
     private func rebuildIndex() {
         byPart.removeAll()
+        toggleActions = Set(map.actions.filter { $0.pressMode == .toggle }.map(\.id))
+        toggledOn.formIntersection(toggleActions)
         for (index, action) in map.actions.enumerated() {
             for slot in KeybindSlot.allCases {
                 guard let keybind = action[slot] else { continue }
@@ -325,6 +443,11 @@ public final class Keybinds {
     private func releaseAll() {
         for id in down { released.insert(id) }
         down.removeAll()
+        rawDown.removeAll()
+        toggledOn.removeAll()
+        downSince.removeAll()
+        nextRepeat.removeAll()
+        heldFired.removeAll()
         latched.removeAll()
         strengths.removeAll()
         // Inputs held now count as already down, so they don't fire when the map or context changes.

@@ -90,15 +90,134 @@ public final class GameUILayer {
     public lazy var keybindActions: GameKeybindActions? = GameKeybindActions(layer: self)
     /// The keybind screen while it is open (`showKeybinds`).
     public private(set) var keybindSettings: KeybindSettings?
-    /// The settings screen while it is open (`showSettings`).
+    /// The settings screen or page while it is open (`showSettings`).
     public private(set) var settingsScreen: GameSettingsScreen?
-    /// Where the settings screen saves (nil: not saved).
-    public var settingsStore: SettingsStore<GameSettings>?
-    /// Whether the subtitles of playing timelines (subtitle tracks) show at the bottom of the
-    /// screen. They also hide while the player's saved settings turn Subtitles off.
+    /// Where the player's settings are kept (nil: not saved). Setting it loads them and applies
+    /// them at once (`applySettings`), so subtitles, high contrast, the colorblind filter and the
+    /// volumes are right from the first frame.
+    public var settingsStore: SettingsStore<GameSettings>? {
+        didSet {
+            guard let settingsStore else { return }
+            var loaded = settingsStore.load()
+            loaded.clickToMove = keybinds.map.clickToMove
+            applySettings(loaded)
+        }
+    }
+    /// The player's settings as last applied.
+    public private(set) var settings = GameSettings()
+    /// The audio the volumes apply to (hosts with sound set it).
+    public var audio: AudioSystem? {
+        didSet { if let audio { Self.applyAudio(settings, to: audio) } }
+    }
+    /// Applies the graphics settings the host owns: quality, render scale, vsync (`GameSettings.apply(to:)`
+    /// for an `Engine`). Called when set and after every change.
+    public var applyGraphics: ((GameSettings) -> Void)? {
+        didSet { applyGraphics?(settings) }
+    }
+    /// Whether subtitles show at all (on top of the player's Subtitles setting).
     public var showsSubtitles = true
-    /// The label showing a timeline's subtitle, while one shows (`TimelinePlayer.subtitle`).
-    public private(set) var subtitleLabel: Label?
+    /// Subtitles (timelines, subtitle conversations) and sound captions at the bottom of the screen.
+    public let subtitles = GameSubtitles()
+
+    // MARK: Menus (Roadmap 5C)
+
+    /// How the main and pause menus behave (the host keeps it across scenes).
+    public var menus = GameMenuSettings()
+    /// Runs the main menu, pause menu and save screens (made on first use).
+    public var menuController: GameMenus {
+        if let made = madeMenus { return made }
+        let made = GameMenus(layer: self)
+        madeMenus = made
+        return made
+    }
+    private var madeMenus: GameMenus?
+    private var menuScanCount = 0
+    /// The save slots the menus list (nil: no saving; the menus hide Save and Load).
+    public var saveGames: SaveGames?
+    /// The game state a save holds besides its `Saveable` entities (default: an empty object).
+    public var saveState: (() -> JSONValue)?
+    /// Switches scenes (the host's `GameContext.loadScene`); nil: the menus can't.
+    public var loadScene: ((String) -> Void)?
+    /// Loads a save: its scene, then its entities (the host's); nil: the menus can't load.
+    public var loadSave: ((SaveGame) -> Void)?
+    /// Quits the game (nil: the menus hide Quit, as in a browser).
+    public var quit: (() -> Void)?
+    /// The scene playing, as saves record it (the host sets it).
+    public var sceneName = ""
+    /// Seconds played, counted while game time runs; saves record it and loads restore it.
+    public var playtime: Double = 0
+    /// The save the scene was loaded from, for game code to read its state (`state(_:)`).
+    public var loadedSave: SaveGame?
+    /// Where the menus draw (above HUDs, below the settings at 900 and keybinds at 1000).
+    public var menuOrder = 800
+
+    /// Shows the main menu (the `mainMenu` preset, or `menus.mainMenuLayout`) with focus.
+    @discardableResult
+    public func showMainMenu() -> UIBuildView? { menuController.showMainMenu(order: menuOrder) }
+
+    public func hideMainMenu() { menuController.hideMainMenu() }
+
+    /// Shows the pause menu (the `pauseMenu` preset, or `menus.pauseMenuLayout`) with focus;
+    /// game time stops while it is open when `menus.pausesGame`.
+    @discardableResult
+    public func showPauseMenu() -> UIBuildView? { menuController.showPauseMenu(order: menuOrder) }
+
+    /// Closes the pause menu and lets time run again.
+    public func resume() { menuController.resume() }
+
+    /// Shows the save (`saving`) or load screen.
+    @discardableResult
+    public func showSaveSlots(saving: Bool) -> UIBuildView? { menuController.showSaveSlots(saving: saving, order: menuOrder + 20) }
+
+    /// Shows a menu layout: the project file `layout` when it names one, else `preset` in the project's UI style.
+    func showMenuLayout(_ layout: String, preset: UIBuild, order: Int) -> UIBuildView {
+        if !layout.isEmpty, let view = show(layout, order: order, focus: true) { return view }
+        return show(preset.styled(style), order: order, focus: true)
+    }
+
+    /// The project's UI style (`ProjectRuntimeSettings.ui`): the built-in menus and settings screens use it.
+    public var style: UIBuildStyle?
+
+    /// The first value of `key` on the layer or any layout (sample values included), as text.
+    func firstValue(_ key: String) -> String? {
+        if let value = values[key], case .string(let text) = value, !text.isEmpty { return text }
+        for view in views {
+            if case .string(let text)? = view.value(key), !text.isEmpty { return text }
+        }
+        return nil
+    }
+
+    // MARK: Settings
+
+    /// Applies the player's settings to everything the layer reaches: the UI scale and
+    /// high-contrast theme of every layout, click-to-move, the volumes (`audio`), subtitles and
+    /// captions, the colorblind filter and brightness (`PlayerDisplaySettings.current`), subtitle
+    /// conversation timing, and the host's graphics (`applyGraphics`).
+    public func applySettings(_ newSettings: GameSettings) {
+        settings = newSettings
+        set(["uiScale": .double(Double(newSettings.uiScale)), "uiHighContrast": .bool(newSettings.highContrast)])
+        gameplayHUD?.uiScale = newSettings.uiScale
+        if keybinds.map.clickToMove != newSettings.clickToMove {
+            var map = keybinds.map
+            map.clickToMove = newSettings.clickToMove
+            keybinds.map = map
+        }
+        if let audio { Self.applyAudio(newSettings, to: audio) }
+        subtitles.showsSubtitles = newSettings.subtitles
+        subtitles.showsCaptions = newSettings.captions
+        subtitles.view.subtitleStyle = newSettings.subtitleStyle
+        world?.dialogues?.subtitleReadingScale = Double(newSettings.subtitleDuration)
+        PlayerDisplaySettings.current = newSettings.display
+        applyGraphics?(newSettings)
+    }
+
+    /// Sets the bus volumes: master, and "music", "effects" / "sfx" and "voice" when the audio system has them.
+    public static func applyAudio(_ settings: GameSettings, to audio: AudioSystem) {
+        audio.master.volume = settings.masterVolume
+        audio.bus(named: "music")?.volume = settings.musicVolume
+        (audio.bus(named: "effects") ?? audio.bus(named: "sfx"))?.volume = settings.effectsVolume
+        audio.bus(named: "voice")?.volume = settings.voiceVolume
+    }
 
     /// Loads the player's keybind overrides from this device's user data folder (`KeybindStore`)
     /// and saves their changes there from now on.
@@ -125,22 +244,46 @@ public final class GameUILayer {
     }
 
     /// Shows the settings screen (the `settings` preset, or `layout`) with focus; its Key
-    /// Bindings button opens the keybind screen above it.
+    /// Bindings button opens the keybind screen above it, and its Graphics…, Audio… and
+    /// Accessibility… buttons open those pages (`page`: "graphicsSettings", "audioSettings",
+    /// "accessibility") in its place; a page's Back returns to it. The presets use the
+    /// project's UI style.
     @discardableResult
-    public func showSettings(layout: String? = nil, order: Int = 900, audio: AudioSystem? = nil) -> GameSettingsScreen {
-        if let open = settingsScreen { return open }
-        let view: UIBuildView = layout.flatMap { show($0, order: order, focus: true) } ?? show(UIBuild.settings, order: order, focus: true)
-        let screen = GameSettingsScreen(view: view, layer: self, store: settingsStore, audio: audio)
+    public func showSettings(layout: String? = nil, order: Int = 900, audio: AudioSystem? = nil, page: String = "settings") -> GameSettingsScreen {
+        if let open = settingsScreen {
+            guard open.page != page else { return open }
+            // Another page: it replaces the open one (Back comes back to the main screen).
+            let returnToMain = open.page == "settings"
+            open.onClose = nil
+            open.close()
+            settingsScreen = nil
+            hide(open.view, animated: false)
+            let screen = showSettings(layout: layout, order: order, audio: audio, page: page)
+            if returnToMain && page != "settings" {
+                let close = screen.onClose
+                screen.onClose = { [weak self] in
+                    close?()
+                    self?.showSettings(order: order, audio: audio)
+                }
+            }
+            return screen
+        }
+        let preset = UIBuild.preset(page) ?? UIBuild.settings
+        let view: UIBuildView = layout.flatMap { show($0, order: order, focus: true) } ?? show(preset.styled(style), order: order, focus: true)
+        let screen = GameSettingsScreen(view: view, layer: self, store: settingsStore, audio: audio, page: page)
         screen.onClose = { [weak self, weak view] in
             guard let self else { return }
             settingsScreen = nil
             if let view { hide(view) }
+            madeMenus?.refocus()
         }
         settingsScreen = screen
+        // The menus it was opened from don't show through it.
+        madeMenus?.cover(true)
         return screen
     }
 
-    private weak var world: World?
+    weak var world: World?
     private var players: [Entity: Player] = [:]
     /// Layouts and widgets game code put on the layer, with their order.
     private var extras: [(widget: Widget, order: Int, source: String)] = []
@@ -266,6 +409,7 @@ public final class GameUILayer {
 
     /// Takes every layout and widget off the layer.
     public func removeAll() {
+        madeMenus?.resume()
         for player in players.values { player.view.removeFromParent() }
         players = [:]
         for extra in extras { extra.widget.removeFromParent() }
@@ -330,6 +474,8 @@ public final class GameUILayer {
             for view in views where view.value(key) != value { view.set(key, value) }
         }
         for handler in handlers[event.name] ?? [] { handler(event, entity) }
+        // A menu shown by a `UILayoutPlayer` (a title scene) works without game code.
+        if madeMenus == nil, GameMenus.handles(event.name) { _ = menuController }
         for listener in listeners.values { listener(event, entity) }
     }
 
@@ -347,13 +493,24 @@ public final class GameUILayer {
             players[entity] = nil
         }
         sortIfNeeded()
+        // Play time runs with game time (not while paused).
+        if world.timeScale > 0 { playtime += Double(world.time.delta) }
+        // A menu layout appeared (a `UILayoutPlayer`'s, or one shown by code): fill its values.
+        let shown = views.count
+        if shown != menuScanCount {
+            menuScanCount = shown
+            if madeMenus != nil || views.contains(where: { $0.build.widgets.contains { GameMenus.handles($0.event) } }) {
+                menuController.refresh()
+            }
+        }
         if let input {
-            // An open settings screen turns on the menu context (exclusive: gameplay keys stop).
-            let menuOpen = keybindSettings != nil || settingsScreen != nil
+            // An open menu or settings screen turns on the menu context (exclusive: gameplay keys stop).
+            let menuOpen = keybindSettings != nil || settingsScreen != nil || (madeMenus?.isOpen ?? false)
             if menuOpen != keybinds.activeContexts.contains(KeybindContext.ui) {
                 if menuOpen { keybinds.push(KeybindContext.ui) } else { keybinds.pop(KeybindContext.ui) }
             }
             keybinds.update(input, dt: Double(world.time.delta))
+            madeMenus?.update()
             settingsScreen?.update()
             keybindSettings?.update()
             keybindActions?.update()
@@ -362,36 +519,19 @@ public final class GameUILayer {
         updateSubtitles()
     }
 
-    /// Shows the first playing timeline's subtitle (in the player's language) at the bottom of the screen.
+    /// Shows subtitles (timelines, subtitle conversations, in the player's language) and sound
+    /// captions at the bottom of the screen.
     func updateSubtitles() {
         guard let world else { return }
-        let line = showsSubtitles && settingsStore?.values.subtitles != false ? world.timelineSubtitles().first?.line : nil
-        guard let line, !line.isEmpty else {
-            if let label = subtitleLabel {
-                remove(label)
-                subtitleLabel = nil
-            }
-            return
+        let wanted = showsSubtitles && settings.subtitles
+        if subtitles.showsSubtitles != wanted { subtitles.showsSubtitles = wanted }
+        subtitles.update(world: world, assets: assets(), dt: Double(world.time.delta))
+        // On the layer (above HUDs, below menus) only while something shows.
+        if subtitles.lines.isEmpty {
+            if subtitles.view.parent != nil { remove(subtitles.view) }
+        } else if subtitles.view.parent == nil {
+            add(subtitles.view, order: 90)
         }
-        let label: Label
-        if let shown = subtitleLabel {
-            label = shown
-        } else {
-            label = Label(line, name: "timelineSubtitle")
-            label.wraps = true
-            label.alignment = .center
-            label.isHitTestable = false
-            label.fontSize = 22
-            label.color = UIColor(1, 1, 1, 1)
-            label.background = UIColor(0, 0, 0, 0.55)
-            label.cornerRadius = 6
-            label.padding = EdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
-            label.style.maxWidth = 900
-            label.style.position = .absolute(UIAnchor.bottom.anchors(offset: Vec2(0, 48)))
-            subtitleLabel = label
-            add(label, order: 90)
-        }
-        if label.text != line { label.text = line }
     }
 
     /// Renders the live top-down view the minimap shows where no zone map is baked (ACRO_NEEDS
@@ -471,8 +611,12 @@ public final class GameUILayer {
         }
         let sorted = ordered.sorted { ($0.order, $0.rank) < ($1.order, $1.rank) }
         guard sorted.map({ ObjectIdentifier($0.widget) }) != container.children.map({ ObjectIdentifier($0) }) else { return }
-        container.removeAllChildren()
-        for entry in sorted { container.addChild(entry.widget) }
+        // Reordered in place: taking the children off and back would drop keyboard focus (a chat
+        // field being typed in, a focused menu).
+        var position: [ObjectIdentifier: Int] = [:]
+        for (i, entry) in sorted.enumerated() { position[ObjectIdentifier(entry.widget)] = i }
+        container.sortChildren { position[ObjectIdentifier($0)] ?? 0 < position[ObjectIdentifier($1)] ?? 0 }
+        container.setNeedsLayout()
     }
 
     /// Focuses the view's start widget once it is in a context (now, or when next laid out).

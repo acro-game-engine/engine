@@ -349,11 +349,15 @@ if !server && !mcp && playtests.isEmpty && !check {
         assets = ScenePlayback.projectAssets(containing: sceneURL)
         renderer.assets = assets
         if let assets { print("Assets: \(assets.project.name) (\(assets.allRecords.count) assets)") }
-        playback = ScenePlayback(module: module, context: GameContext(input: engine.input), audio: engine.audio,
+        playback = ScenePlayback(module: module, context: GameContext(input: engine.input),
+                                 runtime: ProjectRuntimeSettings(ui: assets?.project.settings.runtime?.ui), audio: engine.audio,
                                  assets: { [weak self] in self?.assets }) { path in
             try Data(contentsOf: SceneHost.resolve(path, from: start))
         }
         playback.uiRoot = ui.root
+        // The menus' graphics settings and Quit (Roadmap 5C).
+        playback.applyGraphics = { [weak engine] in if let engine { $0.apply(to: engine) } }
+        playback.quit = { [weak engine] in engine?.quit(reason: "the game's Quit was chosen") }
         if let assets { playback.uiImages = UIBuildView.imageLoader(renderer: renderer, assets: assets) }
         try playback.load(sceneURL.path)
         engine.world = playback.world

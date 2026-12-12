@@ -51,6 +51,14 @@ extension AssetDatabase {
         return try? AssetJSON.decoder().decode(SoundBuild.self, from: data)
     }
 
+    /// The `.sfx` asset `id` read from the project or a cooked pack (nil if it isn't one).
+    public func soundBuildForGame(_ id: AssetID) -> SoundBuild? {
+        guard record(id)?.importer == SoundBuildImporter().name else { return nil }
+        if pack == nil { return soundBuild(of: id) }
+        guard let data = try? fileData(of: id) else { return nil }
+        return try? AssetJSON.decoder().decode(SoundBuild.self, from: data)
+    }
+
     /// Overwrites the `.sfx` asset `id` with `build` and reimports it. Returns the import's warnings.
     @discardableResult
     public func writeSoundBuild(_ build: SoundBuild, to id: AssetID) throws -> [String] {

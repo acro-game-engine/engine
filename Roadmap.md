@@ -19,7 +19,8 @@ rendering feature edits `EngineRendering` and the shaders.
 Waves are ordered by importance and by what they need: a wave only builds on earlier waves. The
 first wave left is the most important, and later waves are progressively less. Waves 1 to 3 have
 shipped (editor camera, IK and ragdolls, agent playtesting; fur and hair, physics v2, navigation
-mesh and crowds; lighting probes, interaction and damage, camera rigs), and so has 5A (water).
+mesh and crowds; lighting probes, interaction and damage, camera rigs), and so have 5A (water)
+and 5C (game UI and accessibility kit; what it left is in Tools.md).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -100,32 +101,6 @@ Table and Visual Script.
   pass rolls, round robin and master looter, `.vendor` files with stock, buyback and repair,
   `Inventory.money`, typed net messages, `loot.*` / `vendor.*` tools. Still to do: a loot window and
   roll `.ui`, a vendor `.ui`, Visual Script nodes, several currencies, persisted buyback and stock.
-
-### 5C. Game UI and accessibility kit
-
-Lane: text and UI. Touches `EngineUI`, post-FX filters, input actions, and the UI Builder.
-
-- **Menu and settings kit:** a ready-made main menu, pause menu, graphics/audio/control
-  settings and save-slot screens as `.ui` layouts, themed by the project style.
-- **Input remapping:** a built-in remapping screen for input actions (keyboard and gamepad),
-  hold-or-toggle options, one-handed presets and adjustable timing, saved per player.
-- **Subtitles and captions:** styled subtitles from Dialogue and Timeline, captions for sound
-  effects from Sound Builder tags, with options for size, background and speaker colors.
-- **Colorblind and contrast modes:** colorblind correction filters in post-FX, a high-contrast UI
-  theme, and an editor check that simulates colorblindness in the Scene view.
-- **MMO HUD kit (ACRO_NEEDS 27): done.** Action bars, cast bars, unit frames, party and raid grids,
-  aura rows, item grids, virtualized lists and tables, floating combat text, nameplates, rich
-  tooltips, drag and drop between windows, dialogs and roll popups as `.ui` widget types bound by
-  the gameplay HUD (`GameplayHUD`, offline and through `NetGameplayClient`), a `uiScale` value, the
-  `mmoHud` default layout and its window presets. See docs/Builders.md "MMO HUD kit" and Tools.md.
-- **Input remapping and keybinds (ACRO_NEEDS 29): done.** A keymap of actions with primary /
-  secondary keyboard and mouse bindings and two gamepad bindings, modifiers, chords, the wheel and
-  side buttons, contexts (gameplay, menus, vehicle), conflicts with unbind / swap, per-player
-  overrides over the project's `.input` defaults, runtime rebinding, the `mmo` default map, action
-  bars labelled and cast from it, the `keybinds` and `settings` screens (UI scale, volumes, quality,
-  mouse, invert Y, click-to-move, subtitles) and `input.bindings.*`. Still for this wave: main /
-  pause menus and save-slot screens, hold-or-toggle and one-handed presets, subtitles and captions,
-  colorblind filters and the high-contrast theme. See docs/Gameplay.md "Keybinds" and Tools.md.
 
 ## Wave 6: cloth, combat depth and performance tools
 

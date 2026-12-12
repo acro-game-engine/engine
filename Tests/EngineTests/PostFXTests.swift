@@ -329,3 +329,75 @@ func postFXLUTTestsCube(size n: Int, _ transform: (Vec3) -> Vec3) -> String {
         #expect(PostFXLUT.strip(from: try #require(mounted.texture(AssetReference(cube))))?.height == 4)
     }
 }
+
+// Colorblind correction and simulation (Roadmap 5C): the matrices, the filter on the CPU (what
+// tonemap.frag does), the post-FX keys and the player's display settings.
+@Suite struct ColorVision5CTests {
+    static func distance(_ a: Vec3, _ b: Vec3) -> Float { length(a - b) }
+
+    @Test func ui5cFilterCodesAndStrength() {
+        #expect(ColorVisionFilter().shaderCode == 0 && !ColorVisionFilter().isActive)
+        #expect(ColorVisionFilter(.protanopia).shaderCode == 1)
+        #expect(ColorVisionFilter(.deuteranopia).shaderCode == 2)
+        #expect(ColorVisionFilter(.tritanopia).shaderCode == 3)
+        #expect(ColorVisionFilter(.tritanopia, simulate: true).shaderCode == 6)
+        #expect(ColorVisionFilter(.deuteranopia, strength: 0).shaderCode == 0, "no strength, no filter")
+        let color = Vec3(0.8, 0.3, 0.1)
+        #expect(ColorVisionFilter().apply(color) == color)
+        let full = ColorVisionFilter(.deuteranopia).apply(color)
+        let half = ColorVisionFilter(.deuteranopia, strength: 0.5).apply(color)
+        #expect(Self.distance(half, (full + color) * 0.5) < 1e-5)
+        for mode in ColorblindMode.allCases { #expect(!mode.displayName.isEmpty) }
+    }
+
+    @Test func ui5cSimulationKeepsGraysAndConfusesTheRightColors() {
+        for mode in ColorblindMode.allCases where mode != .none {
+            for filter in [ColorVisionFilter(mode), ColorVisionFilter(mode, simulate: true)] {
+                for gray in [Float(0), 0.2, 0.5, 1] {
+                    let out = filter.apply(Vec3(repeating: gray))
+                    #expect(Self.distance(out, Vec3(repeating: gray)) < 0.01, "\(mode) simulate \(filter.simulate): gray \(gray) -> \(out)")
+                }
+            }
+        }
+        // Red and green look alike to protanopes and deuteranopes; blue and green to tritanopes.
+        let red = Vec3(0.8, 0.2, 0.1), green = Vec3(0.3, 0.6, 0.1), blue = Vec3(0.1, 0.3, 0.8), teal = Vec3(0.1, 0.6, 0.5)
+        let pairs: [(ColorblindMode, Vec3, Vec3)] = [(.protanopia, red, green), (.deuteranopia, red, green), (.tritanopia, blue, teal)]
+        for (mode, a, b) in pairs {
+            let see = ColorVisionFilter(mode, simulate: true)
+            let seen = Self.distance(see.apply(a), see.apply(b))
+            #expect(seen < Self.distance(a, b), "\(mode): the pair looks closer than it is")
+            // Corrected first, the pair is easier to tell apart for that viewer.
+            let fix = ColorVisionFilter(mode)
+            let corrected = Self.distance(see.apply(fix.apply(a)), see.apply(fix.apply(b)))
+            #expect(corrected > seen, "\(mode): correction separates the pair (\(seen) -> \(corrected))")
+        }
+    }
+
+    @Test func ui5cPostFXKeysRoundTripAndBlend() throws {
+        let empty = try JSONDecoder().decode(PostProcessSettings.self, from: Data("{}".utf8))
+        #expect(empty.colorblind == .none && empty.colorblindStrength == 1 && !empty.colorblindSimulate)
+        var profile = PostProcessSettings()
+        profile.colorblind = .tritanopia
+        profile.colorblindStrength = 0.75
+        profile.colorblindSimulate = true
+        let data = try AssetJSON.encoder().encode(profile)
+        #expect(String(decoding: data, as: UTF8.self).contains("tritanopia"))
+        #expect(try AssetJSON.decoder().decode(PostProcessSettings.self, from: data) == profile)
+        #expect(profile.colorVision == ColorVisionFilter(.tritanopia, simulate: true, strength: 0.75))
+        // A bad mode falls back to none; the rest still loads.
+        let bad = try JSONDecoder().decode(PostProcessSettings.self, from: Data(#"{"colorblind":"purple","vignette":0.5}"#.utf8))
+        #expect(bad.colorblind == .none && bad.vignette == 0.5)
+        var tooStrong = PostProcessSettings()
+        tooStrong.colorblindStrength = 2
+        #expect(tooStrong.validationWarnings().contains { $0.contains("colorblindStrength") })
+        // Blending: the strength mixes within a mode; the mode switches halfway.
+        var a = PostProcessSettings(), b = PostProcessSettings()
+        a.colorblind = .deuteranopia
+        a.colorblindStrength = 0
+        b.colorblind = .deuteranopia
+        #expect(abs(a.blended(to: b, weight: 0.5).colorblindStrength - 0.5) < 1e-5)
+        b.colorblind = .protanopia
+        #expect(a.blended(to: b, weight: 0.4).colorblind == .deuteranopia)
+        #expect(a.blended(to: b, weight: 0.6).colorblind == .protanopia)
+    }
+}

@@ -2931,14 +2931,13 @@ Not done:
   their own `InputActions` maps. `clickToMove` is a stored flag (no click-to-move system exists);
   `targetNearestFriend` and `actionBarNextPage` / `PreviousPage` have no built-in handler (no bar
   paging in the HUD).
-- **No hold-or-toggle options, one-handed presets or timing settings** (Roadmap 5C), no
-  double-tap or sequence chords (Ctrl+K then S), and no axis remapping (sticks bound as directions
-  only; `InputActions` keeps the analog vectors).
+- Hold-or-toggle, one-handed layouts and timing are in (Roadmap 5C, below). Still no sequence
+  chords (Ctrl+K then S) and no axis remapping (sticks bound as directions only; `InputActions`
+  keeps the analog vectors).
 - **Account sync:** overrides are per device (`keybinds.json`); nothing uploads them.
-- **Settings screen:** quality, mouse sensitivity, invert Y and subtitles are stored and reported
-  (`onChange`) but the engine has no quality levels or subtitle system to apply them to; no
-  colorblind filter (no such post effect exists yet), no high-contrast toggle, no resolution /
-  window mode. The dims and panels are drawn with linear blending, so they look lighter than their
+- **Settings screen:** since Roadmap 5C the layer applies quality, render scale, vsync, volumes,
+  subtitles, the colorblind filter and high contrast (below); mouse sensitivity and invert Y are
+  still the game's to read, and there is no resolution / window mode. The dims and panels are drawn with linear blending, so they look lighter than their
   alpha suggests (the presets use near-opaque colors).
 - **Gamepad glyphs are text** ("A", "LB+X", "Cross"), not button images; PlayStation shapes aren't
   drawn as symbols.
@@ -3932,6 +3931,88 @@ Gaps (honest):
 - A dialogue line already on screen keeps its text when the language changes (the next line is
   translated); UI layouts and subtitles update at once.
 - No number, date or list formatting per language; `{count}` is written as the number.
+
+### Game UI and accessibility kit (menus, save slots, subtitles, color vision, Roadmap 5C)
+
+**Menus and save slots.** New UI Builder presets `mainMenu` (title, Continue, New Game, Load Game,
+Settings, Quit; the version in the corner), `pauseMenu` (Resume, Save Game, Load Game, Settings,
+Main Menu, Quit) and `saveSlots` (the slot list with scene, date and play time; Save / Load,
+Delete, a new-save name prompt and overwrite / delete confirmations), plus settings pages
+`graphicsSettings`, `audioSettings` and `accessibility` that the `settings` screen opens from its
+buttons (Back returns to it). `GameMenus` (EngineGameUI, `world.gameUI!.menuController`) answers
+their `menu.*` and `saves.*` events from any layout on the layer, so a title scene needs only a
+`UILayoutPlayer` with its main menu, and keeps their values current (`menu.canContinue`,
+`saves.rows`, …; UIBuildMenus.swift lists them). `GameUILayer.showMainMenu`, `showPauseMenu`,
+`showSaveSlots(saving:)`, `resume`; `menus` (`GameMenuSettings`: title, version, New Game and Main
+Menu scenes, whether the pause menu stops game time, whether Esc opens it, project layouts to use
+instead of the presets). Saving writes `SaveGames` slots with the scene, the play time and
+`saveState` (the game's own data) besides the Saveable entities; Continue loads the newest slot.
+`ScenePlayback` (GameRunner, exported games) wires `loadScene`, `loadSave`, `quit` (not on the
+web) and `saveGames`, and carries the menu settings and play time across scene loads; a save is
+applied after its scene loads.
+
+**Project UI style.** `ProjectRuntimeSettings.ui` (`UIBuildStyle`: `theme`, `colors`,
+`fontSize`; validated) styles every menu and settings screen at runtime and the presets the editor
+makes (`UIBuild.styled`). The high-contrast theme (`UITheme.withHighContrastColors`: black panels,
+white text and borders, yellow accent) replaces any layout's colors when the value
+`uiHighContrast` is true; the settings' High-contrast switch sets it on every layout.
+
+**Settings applied.** `GameSettings` gained render scale, vsync, brightness, captions, subtitle
+size, background, speaker colors and duration, colorblind mode and strength, and high contrast.
+The layer applies them as they change (`applySettings`): UI scale and theme, audio volumes,
+subtitles, `PlayerDisplaySettings.current` (the colorblind filter and brightness) and, through the
+host's `applyGraphics`, quality, render scale and vsync (`GameSettings.apply(to: engine)`).
+
+**Subtitles and captions.** `GameSubtitles` (`world.gameUI!.subtitles`) draws the lines at the
+bottom of the screen in the player's style (`SubtitleStyle`: size, background opacity, speaker
+colors; a caption's side arrow shows where it came from). Sources: Timeline `subtitle` tracks,
+dialogue conversations with `DialoguePlayer.subtitles` on (lines advance after a reading time,
+about 3.3 words a second times the player's duration; choices still open the box) and sound
+effects: a `.sfx` file's `caption`, `captionKey` (localized) and `tags` ("[Explosion]" from the
+first tag when there is no caption) show while an emitter plays it within `captionRange`, if the
+player turned captions on. `captionTags` limits captions to some tags; `caption(_:)` shows one from
+code.
+
+**Color vision.** `ColorblindMode` (protanopia, deuteranopia, tritanopia) and `ColorVisionFilter`
+(EngineCore): Machado 2009 simulation and daltonization correction as one 3x3 matrix applied at
+the end of the tonemap pass (no extra pass), mixed by strength. Post-process settings gained
+`colorblind`, `colorblindStrength` and `colorblindSimulate`; the player's choice
+(`PlayerDisplaySettings.current`) wins over the scene's. The CPU mirror (`apply`) is tested
+against Metal and Vulkan output. Editor: View > Simulate Colorblindness shows the Scene view as
+each deficiency sees it (also `view.scenePostFX {colorblind}`).
+
+**Input.** Hold or toggle per action, `KeybindTiming` (long press, double tap, repeat, reaction
+scale) and one-handed layouts, saved per player with the keybind overrides: see docs/Gameplay.md
+"Keybinds". The `accessibility` page sets them.
+
+**MCP and UI Builder.** New tools `gameSettings.get`, `gameSettings.set` (the player's settings,
+clamped, applied to the running game) and `gameMenu.show` (open any menu or settings page in play
+mode); `input.bindings.get/set` report and set `pressModes`, `timing` and `layout`; `uiLayout.new`
+takes the new presets and applies the project's UI style; the UI Builder's preview has a High
+Contrast switch. Play mode uses the project's UI style. Docs: docs/Gameplay.md "Keybinds", editor
+docs/Builders.md "Menus, save slots and accessibility".
+
+Demo: `Demo --scene menus5c` (samples), with `MENUS5C_SCREEN=main | pause | saves | graphics |
+audio | accessibility | none`, `MENUS5C_CONTRAST=1`, `MENUS5C_COLORBLIND=<mode>`,
+`MENUS5C_SIMULATE=1`, `MENUS5C_SUBTITLES=<size>`; screenshots (Metal) in
+docs/images/menus5c-main-menu.png, menus5c-accessibility-high-contrast.png and
+menus5c-deuteranopia-simulated.png.
+Tests: `ColorVision5CTests`, `SoundBuildCaption5CTests`, `ui5c…` cases in `KeybindTests`,
+`PostFXGPUTests`, `DialogueTests`, `GameUILayerTests` and `UIBuildTests`; editor
+`GameUI5CToolsTests` and `ui5cSceneViewSimulatesColorblindness`.
+
+Not done:
+- The editor's Game view doesn't run the post pass, so the player's colorblind filter shows only
+  in GameRunner and exported games (the Scene view's simulation works). Editor play mode wires the
+  menus but not `loadScene` / `saveGames`: there New Game only closes the menu and the save
+  screen lists no slots.
+- Save slot thumbnails, cloud saves and autosave timers; resolution and window mode settings;
+  remapping gamepad axes.
+- Captions follow emitters the layer can see (`AudioEmitter` with a `.sfx` clip); sounds played
+  straight through `AudioEngine` need `caption(_:)`.
+- GameRunner takes only `runtime.ui` from the project's runtime settings for the layer.
+- Subtitles don't wrap per speaker color (the speaker's name is colored, the rest is white) and
+  have no positional placement beyond the left / right arrow.
 
 ## Follow-ups
 

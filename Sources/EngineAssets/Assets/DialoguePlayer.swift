@@ -28,7 +28,8 @@ public struct DialoguePlayer: Component, Codable, Equatable, Sendable {
         ["dialogue": FieldHints(tooltip: "A .dialogue file: a path under Assets/ or asset:<id>"),
          "startNode": FieldHints(tooltip: "The node to start at (empty: the dialogue's start)"),
          "autoStart": FieldHints(tooltip: "Start the conversation when play begins"),
-         "uiLayout": FieldHints(tooltip: "A .ui layout that shows the conversation (empty: the dialogue's own, else the default box)")]
+         "uiLayout": FieldHints(tooltip: "A .ui layout that shows the conversation (empty: the dialogue's own, else the default box)"),
+         "subtitles": FieldHints(tooltip: "Play as subtitles: lines show at the bottom and advance by themselves (ambient talk, barks)")]
     }
 
     /// The `.dialogue` file: a path under `Assets/` or "asset:<id>".
@@ -40,22 +41,29 @@ public struct DialoguePlayer: Component, Codable, Equatable, Sendable {
     /// The `.ui` layout that shows this conversation (path under `Assets/` or "asset:<id>"; see
     /// `DialogueLayoutKeys`). "" uses the dialogue file's `uiLayout`, else the default box.
     public var uiLayout: String
+    /// Plays the conversation as subtitles (Roadmap 5C): each line shows at the bottom of the
+    /// screen (the game UI layer's subtitles, styled by the player's settings) for a reading
+    /// time, then the next follows by itself; it doesn't take the dialogue box, so ambient talk
+    /// and barks run beside the player's own conversation. Choices still open the box.
+    public var subtitles: Bool
 
-    public init(dialogue: String = "", startNode: String = "", autoStart: Bool = false, uiLayout: String = "") {
+    public init(dialogue: String = "", startNode: String = "", autoStart: Bool = false, uiLayout: String = "", subtitles: Bool = false) {
+        self.subtitles = subtitles
         self.dialogue = dialogue
         self.startNode = startNode
         self.autoStart = autoStart
         self.uiLayout = uiLayout
     }
 
-    private enum CodingKeys: String, CodingKey { case dialogue, startNode, autoStart, uiLayout }
+    private enum CodingKeys: String, CodingKey { case dialogue, startNode, autoStart, uiLayout, subtitles }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(dialogue: try c.decodeIfPresent(String.self, forKey: .dialogue) ?? "",
                   startNode: try c.decodeIfPresent(String.self, forKey: .startNode) ?? "",
                   autoStart: try c.decodeIfPresent(Bool.self, forKey: .autoStart) ?? false,
-                  uiLayout: try c.decodeIfPresent(String.self, forKey: .uiLayout) ?? "")
+                  uiLayout: try c.decodeIfPresent(String.self, forKey: .uiLayout) ?? "",
+                  subtitles: try c.decodeIfPresent(Bool.self, forKey: .subtitles) ?? false)
     }
 }
 
@@ -76,6 +84,18 @@ public protocol DialoguePresenter: AnyObject {
 
 extension DialoguePresenter {
     public func present(_ runner: DialogueRunner?, layout: String) { present(runner) }
+}
+
+/// A line of a conversation played as subtitles (`DialoguePlayer.subtitles`).
+public struct DialogueSubtitle: Equatable, Sendable {
+    public var entity: Entity
+    /// The speaker's name ("" for none).
+    public var speaker: String
+    public var text: String
+    /// The speaker's color, "#RRGGBB" ("" for none).
+    public var color: String
+    /// The line's localization key ("" for none).
+    public var key: String
 }
 
 /// The runtime side of `DialoguePlayer`s in one world: a `DialogueRunner` per entity, variables
@@ -99,6 +119,11 @@ public final class DialogueDirector {
     public private(set) var variables: [String: DialogueValue] = [:]
     /// The entity whose conversation is shown (the last one started that is still going).
     public private(set) var activeEntity: Entity?
+    /// Conversations playing as subtitles (`DialoguePlayer.subtitles`), with the seconds their
+    /// line has shown.
+    private var subtitleEntities: [Entity: Double] = [:]
+    /// Stretches how long each subtitle line stays (the player's subtitle duration; 1 = normal).
+    public var subtitleReadingScale: Double = 1
 
     private weak var world: World?
     private var players: [Entity: Player] = [:]
@@ -152,6 +177,11 @@ public final class DialogueDirector {
     public func start(_ entity: Entity, at node: String? = nil) -> DialogueRunner? {
         guard let runner = runner(for: entity) else { return nil }
         let component = world?.get(DialoguePlayer.self, for: entity)
+        if component?.subtitles == true {
+            subtitleEntities[entity] = 0
+            runner.start(at: node ?? component.flatMap { $0.startNode.isEmpty ? nil : $0.startNode })
+            return runner
+        }
         activeEntity = entity
         runner.start(at: node ?? component.flatMap { $0.startNode.isEmpty ? nil : $0.startNode })
         presenter?.present(runner.isActive ? runner : nil, layout: activeLayout)
@@ -182,10 +212,53 @@ public final class DialogueDirector {
 
     public func removeListener(_ listener: DialogueListener) { eventListeners[listener.id] = nil }
 
+    /// The lines of conversations playing as subtitles, oldest conversation first.
+    public var subtitles: [DialogueSubtitle] {
+        subtitleEntities.keys.sorted { $0.index < $1.index }.compactMap { entity in
+            guard let runner = players[entity]?.runner, case .line(let line) = runner.state else { return nil }
+            return DialogueSubtitle(entity: entity, speaker: line.speaker?.displayName ?? "",
+                                    text: line.text, color: line.speaker?.color ?? "", key: line.key)
+        }
+    }
+
+    /// Seconds a subtitle line of `text` stays: about 3.3 words a second, at least 1.5 s, times `subtitleReadingScale`.
+    public func subtitleDuration(_ text: String) -> Double {
+        let words = text.split(whereSeparator: { $0 == " " || $0 == "\n" }).count
+        return max(1.5, 0.9 + Double(words) * 0.3) * max(subtitleReadingScale, 0.25)
+    }
+
+    /// Advances conversations playing as subtitles: a line moves on after its reading time;
+    /// choices open the box (the conversation becomes the active one).
+    private func updateSubtitles(dt: Double) {
+        for (entity, elapsed) in subtitleEntities.sorted(by: { $0.key.index < $1.key.index }) {
+            guard let runner = players[entity]?.runner else {
+                subtitleEntities[entity] = nil
+                continue
+            }
+            switch runner.state {
+            case .line(let line):
+                let shown = elapsed + dt
+                if shown >= subtitleDuration(line.text) {
+                    subtitleEntities[entity] = 0
+                    runner.advance()
+                } else {
+                    subtitleEntities[entity] = shown
+                }
+            case .choices:
+                subtitleEntities[entity] = nil
+                activeEntity = entity
+                presenter?.present(runner, layout: activeLayout)
+            case .idle, .finished:
+                subtitleEntities[entity] = nil
+            }
+        }
+    }
+
     /// The system's per-frame work: loads runners for new `DialoguePlayer`s, follows file
-    /// changes, auto-starts, and drops runners of removed entities.
+    /// changes, auto-starts, advances subtitle conversations, and drops runners of removed entities.
     public func update() {
         guard let world else { return }
+        defer { updateSubtitles(dt: Double(world.time.delta)) }
         var seen = Set<Entity>()
         var autoStart: [Entity] = []
         world.query(DialoguePlayer.self) { entity, component in
@@ -196,6 +269,7 @@ public final class DialogueDirector {
         for entity in players.keys where !seen.contains(entity) {
             if activeEntity == entity { activeEntity = nil; presenter?.present(nil, layout: "") }
             players[entity] = nil
+            subtitleEntities[entity] = nil
         }
         for entity in autoStart where players[entity] != nil {
             players[entity]?.autoStarted = true

@@ -521,4 +521,177 @@ import Testing
         let stored = SettingsStore<GameSettings>(app: "Test", directory: folder).load()
         #expect(stored.uiScale == 1.25 && stored.clickToMove && stored.quality == 0)
     }
+
+    // MARK: Hold or toggle, timing and one-handed layouts (Roadmap 5C)
+
+    @Test func ui5cToggleModeLatchesAnActionUntilPressedAgain() {
+        let rig = KeyRig()
+        #expect(rig.keybinds.map.holdOrToggleActions.map(\.id).contains("moveForward"))
+        #expect(!rig.keybinds.setPressMode(.toggle, for: "jump"), "only actions with a press mode offer the choice")
+        #expect(rig.keybinds.setPressMode(.toggle, for: "moveForward"))
+        #expect(rig.keybinds.isToggle("moveForward"))
+        rig.frame([.w])
+        #expect(rig.keybinds.wasPressed("moveForward") && rig.keybinds.isDown("moveForward"))
+        rig.frame()
+        // Let go: still on.
+        #expect(rig.keybinds.isDown("moveForward") && rig.keybinds.value("moveForward") == 1)
+        rig.frame()
+        rig.frame([.w])
+        #expect(!rig.keybinds.isDown("moveForward") && rig.keybinds.wasReleased("moveForward"))
+        rig.frame()
+        #expect(!rig.keybinds.isDown("moveForward"))
+        // Back to hold.
+        rig.keybinds.setPressMode(.hold, for: "moveForward")
+        rig.frame([.w])
+        rig.frame()
+        #expect(!rig.keybinds.isDown("moveForward"))
+    }
+
+    @Test func ui5cTimingReportsLongPressesDoubleTapsAndRepeats() {
+        let rig = KeyRig()
+        rig.keybinds.timing = KeybindTiming(holdTime: 0.2, doubleTapTime: 0.25, repeatDelay: 0.3, repeatInterval: 0.1)
+        #expect(rig.keybinds.timing.holdTime == 0.2)
+        // Long press: once, after holdTime.
+        var held = 0
+        for _ in 0..<30 {
+            rig.frame([.space], dt: 0.02)
+            if rig.keybinds.wasHeld("jump") { held += 1 }
+        }
+        #expect(held == 1)
+        #expect(rig.keybinds.heldTime("jump") > 0.5)
+        rig.frame(dt: 0.02)
+        #expect(rig.keybinds.heldTime("jump") == 0)
+        // Double tap inside the window.
+        rig.frame(dt: 0.5)
+        rig.frame([.space], dt: 0.02)
+        #expect(!rig.keybinds.wasDoubleTapped("jump"))
+        rig.frame(dt: 0.05)
+        rig.frame([.space], dt: 0.05)
+        #expect(rig.keybinds.wasDoubleTapped("jump"))
+        // Too slow: not a double tap.
+        rig.frame(dt: 0.5)
+        rig.frame([.space], dt: 0.02)
+        rig.frame(dt: 0.4)
+        rig.frame([.space], dt: 0.02)
+        #expect(!rig.keybinds.wasDoubleTapped("jump"))
+        // Repeats while held: the press, then every interval after the delay.
+        rig.frame(dt: 0.5)
+        var repeats = 0
+        for _ in 0..<50 {
+            rig.frame([.space], dt: 0.02)
+            if rig.keybinds.wasRepeated("jump") { repeats += 1 }
+        }
+        #expect((7...9).contains(repeats), "1 press + ~7 repeats in 1 s, got \(repeats)")
+        // Out-of-range timing is clamped.
+        rig.keybinds.timing = KeybindTiming(holdTime: -3, doubleTapTime: 99, reactionScale: 0)
+        #expect(rig.keybinds.timing.holdTime > 0 && rig.keybinds.timing.doubleTapTime <= 2 && rig.keybinds.timing.reactionScale >= 1)
+    }
+
+    @Test func ui5cOneHandedLayoutsMoveBindingsToOneSideWithoutConflicts() throws {
+        let map = KeybindMap.mmo
+        func farKeys(_ map: KeybindMap, _ layout: KeybindLayout) -> Int {
+            map.actions.flatMap { action in [action[.primary], action[.secondary]].compactMap { $0 } }
+                .filter { $0.parts.contains(where: layout.isFar) }.count
+        }
+        let before = map.conflicts.count
+        for layout in [KeybindLayout.oneHandedLeft, .oneHandedRight] {
+            let arranged = map.arranged(for: layout)
+            #expect(arranged.layout == layout)
+            #expect(farKeys(arranged, layout) < farKeys(map, layout) / 4, "\(layout): most far-side keys move")
+            #expect(arranged.conflicts.count <= before, "\(layout) adds no conflicts: \(arranged.conflicts.filter { c in !map.conflicts.contains(c) })")
+        }
+        let left = map.arranged(for: .oneHandedLeft)
+        // A right-hand key gets its half-QWERTY twin (Alt held when the twin is taken).
+        let jumpKeys = try #require(left.action("jump")?[.primary])
+        #expect(jumpKeys == Keybind.key(.space))
+        let bags = try #require(map.action("toggleBags")?[.primary])
+        let movedBags = try #require(left.action("toggleBags")?[.primary])
+        if bags.parts.contains(where: KeybindLayout.oneHandedLeft.isFar) {
+            #expect(!movedBags.parts.contains(where: KeybindLayout.oneHandedLeft.isFar))
+        }
+        // The gamepad: the right stick and face buttons move to the left side.
+        for action in left.actions {
+            for slot in [KeybindSlot.gamepad, .gamepadSecondary] {
+                guard let bound = action[slot], let original = map.action(action.id)?[slot], bound != original else { continue }
+                #expect(!bound.parts.contains(where: KeybindLayout.oneHandedLeft.isFar), "\(action.id) \(bound.text)")
+            }
+        }
+        #expect(map.arranged(for: .standard).actions == map.actions)
+
+        // Through the runtime: the player's toggle choice and timing survive switching layouts,
+        // and back to standard restores the project's bindings.
+        let rig = KeyRig()
+        rig.keybinds.setPressMode(.toggle, for: "moveForward")
+        rig.keybinds.timing.holdTime = 0.8
+        rig.keybinds.applyLayout(.oneHandedLeft)
+        #expect(rig.keybinds.map.layout == .oneHandedLeft && rig.keybinds.isToggle("moveForward") && rig.keybinds.timing.holdTime == 0.8)
+        rig.keybinds.applyLayout(.standard)
+        #expect(rig.keybinds.map.action("toggleBags")?[.primary] == bags)
+        #expect(rig.keybinds.isToggle("moveForward"))
+    }
+
+    @Test func ui5cPressModesTimingAndLayoutAreSavedPerPlayer() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keybinds5c-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var map = KeybindMap.mmo.arranged(for: .oneHandedRight)
+        map.timing = KeybindTiming(holdTime: 1.2, doubleTapTime: 0.6, reactionScale: 2)
+        let index = try #require(map.index(of: "moveForward"))
+        map.actions[index].pressMode = .toggle
+        let overrides = map.overrides(from: .mmo)
+        #expect(overrides.pressModes["moveForward"] == .toggle)
+        #expect(overrides.layout == .oneHandedRight && overrides.timing?.holdTime == 1.2)
+        let store = KeybindStore(app: "Test5C", directory: folder)
+        try store.save(overrides)
+        let loaded = try #require(KeybindStore(app: "Test5C", directory: folder).load())
+        #expect(loaded == overrides)
+        let restored = KeybindMap.mmo.applying(loaded)
+        #expect(restored.timing == map.timing && restored.layout == .oneHandedRight)
+        #expect(restored.action("moveForward")?.pressMode == .toggle)
+        // Defaults stay out of the file.
+        #expect(KeybindMap.mmo.overrides(from: .mmo).isEmpty)
+        // A damaged timing is dropped on its own; the rest loads.
+        let file = try #require(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+            .first { $0.pathExtension == "json" } ?? FileManager.default.subpathsOfDirectory(atPath: folder.path)
+            .map { folder.appendingPathComponent($0) }.first { $0.pathExtension == "json" })
+        var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json["timing"] = "fast"
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        let partial = try #require(KeybindStore(app: "Test5C", directory: folder).load())
+        #expect(partial.timing == nil && partial.pressModes["moveForward"] == .toggle && partial.layout == .oneHandedRight)
+    }
+
+    @Test func ui5cAccessibilityPageSetsTimingLayoutAndToggles() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("settings5c-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let world = World()
+        let ui = UIContext.gameUI()
+        let layer = world.addGameUI(assets: { nil }, in: ui.root)
+        layer.settingsStore = SettingsStore<GameSettings>(app: "Test", directory: folder)
+        let main = layer.showSettings()
+        main.view.onEvent?(UIBuildEvent(name: "settings.accessibility", widget: "settingsAccessibilityPage"))
+        let page = try #require(layer.settingsScreen)
+        #expect(page.page == "accessibility")
+        page.set("settings.holdTime", .double(1.1))
+        page.set("settings.layout", .double(1))
+        page.set("settings.subtitleSize", .double(1.5))
+        page.set("settings.highContrast", .bool(true))
+        page.set("settings.colorblind", .double(2))
+        #expect(abs(layer.keybinds.timing.holdTime - 1.1) < 1e-6)
+        #expect(layer.keybinds.map.layout == .oneHandedLeft)
+        #expect(page.view.value("settings.layoutName") == .string(KeybindLayout.oneHandedLeft.displayName))
+        #expect(layer.value("uiHighContrast") == .bool(true))
+        #expect(layer.subtitles.view.subtitleStyle.size == 1.5)
+        #expect(PlayerDisplaySettings.current.colorVision.mode == .deuteranopia)
+        // The hold-or-toggle list flips a row.
+        page.view.onEvent?(UIBuildEvent(name: "settings.holdToggle", widget: "accessHoldToggle",
+                                        value: .object(["category": .string("moveForward")])))
+        #expect(layer.keybinds.isToggle("moveForward"))
+        // Back returns to the main screen.
+        page.view.onEvent?(UIBuildEvent(name: "settings.back", widget: "accessBack"))
+        #expect(layer.settingsScreen?.page == "settings")
+        layer.settingsScreen?.close()
+        let stored = SettingsStore<GameSettings>(app: "Test", directory: folder).load()
+        #expect(stored.highContrast && stored.subtitleSize == 1.5 && stored.colorblind == .deuteranopia)
+        PlayerDisplaySettings.current = PlayerDisplaySettings()
+    }
 }

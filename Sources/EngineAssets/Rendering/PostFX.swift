@@ -49,6 +49,7 @@ extension PostProcessSettings {
         if focalLength < 1 || focalLength > 2000 { out.append("focalLength \(focalLength) mm is outside 1...2000") }
         if lutIntensity < 0 || lutIntensity > 1 { out.append("lutIntensity \(lutIntensity) is outside 0...1") }
         if maxBlur < 0 || maxBlur > 10 { out.append("maxBlur \(maxBlur) is outside 0...10 (% of the height)") }
+        if colorblindStrength < 0 || colorblindStrength > 1 { out.append("colorblindStrength \(colorblindStrength) is outside 0...1") }
         return out
     }
 
@@ -89,6 +90,10 @@ extension PostProcessSettings {
         r.focalLength = depthOfField && other.depthOfField ? mix(focalLength, other.focalLength)
             : (depthOfField ? focalLength : other.focalLength)
         r.maxBlur = mix(depthOfField ? maxBlur : 0, other.depthOfField ? other.maxBlur : 0)
+        // The color vision filter switches at a half like the tonemapper; the same one fades its strength.
+        if colorblind == other.colorblind && colorblindSimulate == other.colorblindSimulate {
+            r.colorblindStrength = mix(colorblindStrength, other.colorblindStrength)
+        }
         // The same LUT fades its intensity; between two LUTs the first fades out, then the second in.
         let lutA: Float = lut.isEmpty ? 0 : lutIntensity, lutB: Float = other.lut.isEmpty ? 0 : other.lutIntensity
         if lut == other.lut {

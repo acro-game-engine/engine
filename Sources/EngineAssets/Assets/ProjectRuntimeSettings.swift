@@ -18,7 +18,8 @@ import EngineScene
 //                "renderResolution" : "1080p", "upscaler" : "fsr1", "upscalerSharpness" : 0.2, "msaa" : 4,
 //                "backend" : "metal", "minWidth" : 640, "minHeight" : 360 },
 //   "physics" : { "gravity" : [0, -9.81, 0], "fixedTimestep" : 0.016666 },
-//   "network" : { "serverURL" : "wss://play.example.com:7778" }
+//   "network" : { "serverURL" : "wss://play.example.com:7778" },
+//   "ui" : { "theme" : "game", "colors" : { "accent" : "#4FB0FF" }, "fontSize" : 18 }
 // }
 // ```
 //
@@ -142,15 +143,21 @@ public struct ProjectRuntimeSettings: Equatable, Sendable, Codable {
     public var window: Window?
     public var physics: Physics?
     public var network: Network?
+    /// The project's UI style (Roadmap 5C): the theme and colors the built-in menus and settings
+    /// screens use, and that new layouts from the menu presets start with.
+    public var ui: UIBuildStyle?
 
-    public init(window: Window? = nil, physics: Physics? = nil, network: Network? = nil) {
+    public init(window: Window? = nil, physics: Physics? = nil, network: Network? = nil, ui: UIBuildStyle? = nil) {
         self.window = window
         self.physics = physics
         self.network = network
+        self.ui = ui
     }
 
     /// Whether nothing is set (then `Project.json` leaves `runtime` out).
-    public var isEmpty: Bool { (window?.isEmpty ?? true) && (physics?.isEmpty ?? true) && (network?.isEmpty ?? true) }
+    public var isEmpty: Bool {
+        (window?.isEmpty ?? true) && (physics?.isEmpty ?? true) && (network?.isEmpty ?? true) && (ui?.isEmpty ?? true)
+    }
 
     /// The allowed window sizes and fixed timesteps.
     public static let windowSizeRange = 64...16384
@@ -194,6 +201,14 @@ public struct ProjectRuntimeSettings: Equatable, Sendable, Codable {
         }
         if let g = physics?.gravity, !(g.x.isFinite && g.y.isFinite && g.z.isFinite) { return "runtime.physics.gravity must be finite" }
         if let g = physics?.gravity2D, !(g.x.isFinite && g.y.isFinite) { return "runtime.physics.gravity2D must be finite" }
+        if let theme = ui?.theme, !UIBuild.themeNames.contains(theme) {
+            return "runtime.ui.theme '\(theme)' isn't a theme (\(UIBuild.themeNames.joined(separator: ", ")))"
+        }
+        for (name, color) in ui?.colors ?? [:] {
+            if !UIBuild.themeColorNames.contains(name) { return "runtime.ui.colors: '\(name)' isn't a theme color (\(UIBuild.themeColorNames.joined(separator: ", ")))" }
+            if UIBuild.hexColor(color) == nil { return "runtime.ui.colors.\(name): '\(color)' isn't #RRGGBB or #RRGGBBAA" }
+        }
+        if let size = ui?.fontSize, !(size.isFinite && (8...48).contains(size)) { return "runtime.ui.fontSize must be 8...48" }
         if let url = network?.serverURL, !url.isEmpty, !(url.hasPrefix("ws://") || url.hasPrefix("wss://") || url.contains(":")) {
             return "runtime.network.serverURL '\(url)' isn't a server address (ws://host:7778, wss://host:7778 or host:7777)"
         }

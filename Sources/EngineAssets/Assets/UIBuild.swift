@@ -754,18 +754,20 @@ public struct UIBuild: Codable, Equatable, Sendable {
     /// Layouts to start from by name: "hud" (`starter`), "menu", "dialogue" (DialogueLayout.swift),
     /// "empty", and the MMO HUD and its windows (UIBuildHUD.swift): "mmoHud", "mmoBags",
     /// "mmoCharacter", "mmoQuestLog", "mmoVendor", "mmoLoot", "mmoCombatLog", "mmoSpellbook", and
-    /// the settings screens (UIBuildSettings.swift): "settings" and "keybinds".
+    /// the settings screens (UIBuildSettings.swift): "settings" and "keybinds", and the menu kit
+    /// (UIBuildMenus.swift): "mainMenu", "pauseMenu", "saveSlots", "graphicsSettings",
+    /// "audioSettings" and "accessibility".
     public static func preset(_ name: String) -> UIBuild? {
         switch name {
         case "hud": starter
         case "menu": menu
         case "dialogue": dialogue
         case "empty": UIBuild()
-        default: mmoPreset(name) ?? settingsPreset(name)
+        default: mmoPreset(name) ?? settingsPreset(name) ?? menuPreset(name)
         }
     }
 
-    public static let presetNames = ["hud", "menu", "dialogue", "empty"] + mmoPresetNames + settingsPresetNames
+    public static let presetNames = ["hud", "menu", "dialogue", "empty"] + mmoPresetNames + settingsPresetNames + menuPresetNames
 
     // MARK: Lookup
 

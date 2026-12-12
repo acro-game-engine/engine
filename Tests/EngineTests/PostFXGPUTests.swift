@@ -198,6 +198,74 @@ import Testing
         if let metal = results["metal"], let vulkan = results["vulkan"] { #expect(metal == vulkan) }
     }
 
+    /// The colorblind filters (Roadmap 5C) on every backend: each correction and simulation is
+    /// what `ColorVisionFilter.apply` gives for the plain image's pixels (within rounding through
+    /// the 8-bit sRGB target), and Metal and Vulkan give the same bytes. The player's filter
+    /// (`PostProcessor.colorVision`) overrides the profile's.
+    @Test func ui5cColorblindFiltersMatchTheCPUOnEveryBackend() throws {
+        let plain = PostProcessSettings(tonemapper: .neutral)
+        var looks = [plain]
+        let filters = [ColorVisionFilter(.protanopia), ColorVisionFilter(.deuteranopia), ColorVisionFilter(.tritanopia),
+                       ColorVisionFilter(.deuteranopia, simulate: true), ColorVisionFilter(.tritanopia, strength: 0.5)]
+        for filter in filters {
+            var look = plain
+            look.colorVision = filter
+            looks.append(look)
+        }
+        let results = try Self.render(looks)
+        func linear(_ byte: UInt8) -> Float {
+            let c = Float(byte) / 255
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        func encoded(_ c: Float) -> Float {
+            let c = min(max(c, 0), 1)
+            return (c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055) * 255
+        }
+        for (backend, images) in results.sorted(by: { $0.key < $1.key }) {
+            print("PostFXGPUTests colorblind \(backend): " + images.map(Self.hash).joined(separator: " "))
+            Self.dump(images, "colorblind-\(backend)")
+            for (k, filter) in filters.enumerated() {
+                let image = images[k + 1]
+                #expect(image != images[0], "\(backend) \(filter.mode): the filter changes the image")
+                var worst: Float = 0, total: Float = 0
+                for p in stride(from: 0, to: image.count, by: 4) {
+                    let source = Vec3(linear(images[0][p]), linear(images[0][p + 1]), linear(images[0][p + 2]))
+                    let want = filter.apply(source)
+                    for c in 0..<3 {
+                        let error = abs(encoded(want[c]) - Float(image[p + c]))
+                        worst = max(worst, error)
+                        total += error
+                    }
+                }
+                let mean = total / Float(image.count / 4 * 3)
+                // The plain image is itself rounded to 8 bits, which the matrix can amplify a little.
+                #expect(mean < 1.0 && worst <= 8, "\(backend) \(filter.mode) simulate \(filter.simulate): mean \(mean), worst \(worst)")
+            }
+        }
+        if let metal = results["metal"], let vulkan = results["vulkan"] { #expect(metal == vulkan) }
+
+        // The player's filter wins over the profile's.
+        var out: [String: [UInt8]] = [:]
+        try TestDevices.forEachBackend { device, frames in
+            let (world, cameraEntity) = postFXGPUTestWorld()
+            let renderer = try SceneRenderer(device: device, quality: .high)
+            let processor = try PostProcessor(device: device)
+            processor.colorVision = ColorVisionFilter(.deuteranopia)
+            let target = try RenderTarget(device: device, width: Self.size.width, height: Self.size.height, multisampled: false)
+            let output = try device.makeRenderTarget(.color(width: Self.size.width, height: Self.size.height, format: .rgba8Srgb))
+            let view = try #require(SceneView(camera: cameraEntity, in: world, aspect: target.aspectRatio))
+            var profile = plain
+            profile.colorVision = ColorVisionFilter(.tritanopia)
+            try frames.run { frame in
+                renderer.beginViews(world: world, frame: frame, shadowFocus: view)
+                renderer.renderView(view, into: target, frame: frame)
+                processor.renderPreview(scene: target.texture, settings: profile, into: output, dt: 1.0 / 60)
+                device.readBack(output) { out[device.backend.rawValue] = $0.pixels }
+            }
+        }
+        for (backend, image) in out { #expect(image == results[backend]?[2], "\(backend): the player's deuteranopia filter is used") }
+    }
+
     /// The before/after split the Scene view and the Post-FX tab show, with depth of field and a
     /// LUT in the look: left of the line is the plain scene (no blur, no LUT), the same bytes as
     /// the split of a plain look; right of it the look. Same bytes on both backends.

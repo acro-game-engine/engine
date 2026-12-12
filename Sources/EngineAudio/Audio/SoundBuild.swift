@@ -63,12 +63,24 @@ public struct SoundBuild: Codable, Equatable, Sendable {
     public var sampleRate: Int
     /// Drives the noise oscillator (and `randomized` / `mutated`): same parameters and seed give identical samples.
     public var seed: Int
+    /// Closed caption shown while the sound plays when the player turns captions on (Roadmap
+    /// 5C): "[Door creaks]". "" uses the first of `tags` ("[Explosion]"); no caption without either.
+    public var caption: String
+    /// The caption's localization key in the project's `.strings` tables ("" for none).
+    public var captionKey: String
+    /// What the sound is ("explosion", "footsteps", "ui"): captions name it by its first tag, and
+    /// games can filter captions by tag (`GameSubtitles.captionTags`).
+    public var tags: [String]
 
     public init(waveform: SFXWaveform = .square, frequency: Float = 440, slide: Float = 0, slideAcceleration: Float = 0,
                 minFrequency: Float = 0, vibratoDepth: Float = 0, vibratoRate: Float = 8, arpeggio: Float = 0,
                 arpeggioTime: Float = 0.1, duty: Float = 0.5, dutySweep: Float = 0, attack: Float = 0.005,
                 sustain: Float = 0.15, decay: Float = 0.2, punch: Float = 0, lowPass: Float = 0, highPass: Float = 0,
-                bitCrush: Int = 0, volume: Float = 0.5, sampleRate: Int = 44100, seed: Int = 1) {
+                bitCrush: Int = 0, volume: Float = 0.5, sampleRate: Int = 44100, seed: Int = 1, caption: String = "",
+                captionKey: String = "", tags: [String] = []) {
+        self.caption = caption
+        self.captionKey = captionKey
+        self.tags = tags
         self.waveform = waveform
         self.frequency = frequency
         self.slide = slide
@@ -95,6 +107,39 @@ public struct SoundBuild: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case waveform, frequency, slide, slideAcceleration, minFrequency, vibratoDepth, vibratoRate, arpeggio, arpeggioTime,
              duty, dutySweep, attack, sustain, decay, punch, lowPass, highPass, bitCrush, volume, sampleRate, seed
+        case caption, captionKey, tags
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(waveform, forKey: .waveform)
+        for (key, value) in [(CodingKeys.frequency, frequency), (.slide, slide), (.slideAcceleration, slideAcceleration),
+                             (.minFrequency, minFrequency), (.vibratoDepth, vibratoDepth), (.vibratoRate, vibratoRate),
+                             (.arpeggio, arpeggio), (.arpeggioTime, arpeggioTime), (.duty, duty), (.dutySweep, dutySweep),
+                             (.attack, attack), (.sustain, sustain), (.decay, decay), (.punch, punch), (.lowPass, lowPass),
+                             (.highPass, highPass), (.volume, volume)] {
+            try c.encode(value, forKey: key)
+        }
+        try c.encode(bitCrush, forKey: .bitCrush)
+        try c.encode(sampleRate, forKey: .sampleRate)
+        try c.encode(seed, forKey: .seed)
+        if !caption.isEmpty { try c.encode(caption, forKey: .caption) }
+        if !captionKey.isEmpty { try c.encode(captionKey, forKey: .captionKey) }
+        if !tags.isEmpty { try c.encode(tags, forKey: .tags) }
+    }
+
+    /// The caption to show (in `localize`'s language when it knows `captionKey`): `caption`,
+    /// else "[First tag]", else nil.
+    public func captionText(localize: (String) -> String? = { _ in nil }) -> String? {
+        if !captionKey.isEmpty, let text = localize(captionKey), !text.isEmpty { return text }
+        if !caption.isEmpty { return caption }
+        guard let tag = tags.first(where: { !$0.isEmpty }) else { return nil }
+        // "footsteps" / "door_creak" / "doorCreak" -> "[Footsteps]" / "[Door creak]".
+        var words = ""
+        for (i, ch) in tag.enumerated() {
+            if ch == "_" || ch == "-" { words.append(" ") } else if ch.isUppercase, i > 0 { words += " " + ch.lowercased() } else { words.append(ch) }
+        }
+        return "[" + words.prefix(1).uppercased() + words.dropFirst() + "]"
     }
 
     /// Every key is optional.
@@ -113,7 +158,10 @@ public struct SoundBuild: Codable, Equatable, Sendable {
                   sustain: try f(.sustain, d.sustain), decay: try f(.decay, d.decay), punch: try f(.punch, d.punch),
                   lowPass: try f(.lowPass, d.lowPass), highPass: try f(.highPass, d.highPass),
                   bitCrush: try i(.bitCrush, d.bitCrush), volume: try f(.volume, d.volume),
-                  sampleRate: try i(.sampleRate, d.sampleRate), seed: try i(.seed, d.seed))
+                  sampleRate: try i(.sampleRate, d.sampleRate), seed: try i(.seed, d.seed),
+                  caption: try c.decodeIfPresent(String.self, forKey: .caption) ?? "",
+                  captionKey: try c.decodeIfPresent(String.self, forKey: .captionKey) ?? "",
+                  tags: try c.decodeIfPresent([String].self, forKey: .tags) ?? [])
     }
 
     public static var fieldHints: [String: FieldHints] {
@@ -136,7 +184,10 @@ public struct SoundBuild: Codable, Equatable, Sendable {
          "bitCrush": FieldHints(range: 0...15, step: 1, tooltip: "Quantize to this many bits (0: off)"),
          "volume": FieldHints(range: 0...1, step: 0.01),
          "sampleRate": FieldHints(range: 8000...48000, step: 1000),
-         "seed": FieldHints(step: 1, tooltip: "Drives the noise; the same seed gives the same sound")]
+         "seed": FieldHints(step: 1, tooltip: "Drives the noise; the same seed gives the same sound"),
+         "caption": FieldHints(tooltip: "Closed caption while it plays, e.g. [Door creaks] (empty: from the first tag)"),
+         "captionKey": FieldHints(tooltip: "The caption's localization key"),
+         "tags": FieldHints(tooltip: "What the sound is (explosion, footsteps): captions and filters use them")]
     }
 
     /// The file's text.
