@@ -305,7 +305,8 @@ public enum GameplayComponents {
                                                      Door.self, Lever.self, Container.self, Pickup.self, Attributes.self, VisibleStats.self,
                                                      Caster.self, Pet.self, Target.self, Threat.self, Inventory.self, EquipmentVisuals.self, Loot.self, CraftingStation.self,
                                                      LootDropper.self, Vendor.self, MobBehavior.self, Spawner.self, EncounterArea.self, Phase.self,
-                                                     MapIcon.self, MapDiscovery.self, TimeOfDay.self, InstancePortal.self, CapturePoint.self, CharacterAppearance.self]
+                                                     MapIcon.self, MapDiscovery.self, TimeOfDay.self, InstancePortal.self, CapturePoint.self, CharacterAppearance.self,
+                                                     Weapon.self]
 
     /// Registers them with `ComponentRegistry`, so scene files that use them load. Hosts call it
     /// at startup (`GamePlayer.registerEngineComponents`, the editor's component catalog).

@@ -235,6 +235,7 @@ public struct AssetImporterRegistry: Sendable {
         registry.register(DialogueImporter())
         registry.register(StringTableImporter())
         registry.register(AbilityImporter())
+        registry.register(WeaponImporter())
         registry.register(AuraImporter())
         registry.register(LootImporter())
         registry.register(VendorImporter())

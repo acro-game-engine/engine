@@ -22,7 +22,8 @@ import EngineGameplay
 // (`strength >= 20`). Problems are warnings at import, in the tab's problem list and in `table.*`
 // / `item.*` results: unknown slots, binds or qualities, stats that don't parse, items whose use
 // ability, icon or visual doesn't exist (or isn't an `.ability` / `.meshbuild`), stacking
-// equipment, bags without slots.
+// equipment, bags without slots, a `weapon` that isn't a `.weapon` file (Roadmap 6B: equipped in a
+// hand or ranged slot, the wielder fires it).
 
 extension DataTable {
     /// Whether this is an item table: it has a number column `stackSize` and a column `slot`.
@@ -61,7 +62,8 @@ extension DataTable {
                            sellPrice: Int(itemNumber(row, "sellPrice")), level: Int(itemNumber(row, "level")),
                            classes: itemText(row, "classes").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
                            requires: itemText(row, "requires"), bagSlots: Int(itemNumber(row, "bagSlots")),
-                           visual: itemText(row, "visual"), bone: itemText(row, "bone"), weight: itemNumber(row, "weight"))
+                           visual: itemText(row, "visual"), bone: itemText(row, "bone"), weight: itemNumber(row, "weight"),
+                           weapon: itemText(row, "weapon"))
             .with(look: itemLook(row).look)
         }
     }
@@ -134,9 +136,12 @@ extension DataTable {
             if !d.visual.isEmpty, !d.visual.hasPrefix(AssetReference.scheme), !d.visual.lowercased().hasSuffix(".meshbuild") {
                 issue("visual", "'\(d.visual)' isn't a .meshbuild (equipment visuals are Mesh Builder models attached to a bone)")
             }
+            if !d.weapon.isEmpty, !d.weapon.hasPrefix(AssetReference.scheme), !d.weapon.lowercased().hasSuffix(".weapon") {
+                issue("weapon", "'\(d.weapon)' isn't a .weapon file")
+            }
             for problem in itemLook(row).problems { issue(problem.column, problem.message) }
             if let assetExists {
-                for name in ["icon", "useAbility", "visual"] where column(name)?.type != .asset {
+                for name in ["icon", "useAbility", "visual", "weapon"] where column(name)?.type != .asset {
                     let value = itemText(row, name)
                     if !value.isEmpty, !assetExists(value) { issue(name, "no asset '\(value)'") }
                 }
@@ -179,6 +184,7 @@ extension DataTable {
             DataTableColumn(name: "dye", type: .text),
             DataTableColumn(name: "visuals", type: .text),
             DataTableColumn(name: "sheath", type: .text),
+            DataTableColumn(name: "weapon", type: .asset),
         ]
         func row(_ id: String, _ values: [String: Any]) -> DataTableRow {
             DataTableRow(id: id, values: values.compactMapValues { value -> JSONValue? in

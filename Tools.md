@@ -3942,6 +3942,67 @@ Gaps (honest):
   translated); UI layouts and subtitles update at once.
 - No number, date or list formatting per language; `{count}` is written as the number.
 
+### Weapons and projectiles (`.weapon`, `Weapon`, Roadmap 6B)
+
+`.weapon` files (EngineGameplay/Weapons, every key optional; `WeaponDefinition`, `WeaponImporter`):
+a fire mode (`semi`, `burst` with `burst.count` / `interval`, `auto`, `charge` with `charge.time`,
+`minimum`, `damage` and `minSpeed` multipliers), `fireRate` (rounds per minute), `pellets`,
+`delivery` (`hitscan` rays `range` long, or `projectile`: a dynamic sphere body with `speed`,
+`gravity`, `radius`, `mass`, `lifetime`, `explosionRadius` and continuous collision), `damage`
+(amount, damage type, knockback, distance falloff), a `recoil` pattern (per-shot [up, right] kicks,
+a looping tail, vertical and seeded random horizontal kick, recovery after a delay, a string reset
+time) and `spread` (a cone that blooms per shot and recovers, times `aiming` and `moving`, fixed
+pellet offsets for shotguns), `ammo` (magazine, rounds per shot, an inventory `item` as the reserve
+or the component's count, reload time, whole-magazine or one-at-a-time reloads, auto reload), and
+hooks: `effects` (muzzle, tracer and impact VFX, fire / reload / empty / charge sounds, the muzzle
+entity's name) and `aim` (an IK node on the wielder's Animator, made from `bones` when missing).
+Problems are warnings at import (impossible numbers, settings for another mode, sounds used as
+VFX, missing assets). `WeaponExamples`: pistol, assault rifle, burst rifle, pump shotgun, sniper
+rifle, longbow, rocket launcher, railgun.
+
+Runtime: `WeaponRuntime` is a value stepped by time with no world access, so a server, a predicting
+client and tests run the same code; every random part of a shot comes from a hash of the seed, the
+shot number and the pellet, so the same seed and presses give the same shots. In a world:
+the `Weapon` component (a `.weapon` path, else the weapon of the item equipped in `slot` or
+mainHand / ranged / offHand; `reserve`, `aimHeight`, `playerInput`, `useCamera`, `seed`),
+`World.setTrigger`, `aimWeapon`, `setWeaponStance`, `reloadWeapon`, `fireWeapon` (one shot now,
+with optional rewound hurtboxes), `weaponStatus`, `equippedWeapon`, `updateWeapons` and
+`world.weapons` (`WeaponState`: definitions, runtimes, projectiles in flight, the `WeaponEvent`
+log). Hits go through `World.applyDamage` with the hurtbox's region multiplier (head shots), so
+resistances, teams, hit effects, ragdolls and the combat log all apply. **Weapons are items**: an
+item table's `weapon` column (`ItemDefinition.weapon`) names a `.weapon`; equipping the item in a
+hand or ranged slot arms the wielder (its visual hangs on the bone as any equipment), each item
+instance keeps its own magazine across swaps, and reloads take the `ammo.item` from the bags.
+
+Play mode: the "weapons" system (`WeaponSystem`, `world.gameplay?.weapons`, in `addGameplay`)
+reads `fire` / `aimDownSights` / `reload` (left / right mouse and R; the triggers and east button
+on a gamepad) for `playerInput` wielders aiming through the camera's crosshair, installs a physics
+raycast for hitscan and spawns projectile bodies with `RigidBody.continuous` (a 600 m/s round stops
+at a 5 cm wall: `Weapons6BTests`), plays the muzzle, tracer, impact and sound hooks (a client's own
+shots at once), and drives the aim IK node.
+
+Networking (`NetGameplayServices.weapons`, EngineNet/Net/WeaponNet.swift): server-authoritative.
+The client mirror predicts its own shots (ammo, recoil, spread and muzzle effects at any latency)
+and sends `WeaponFireRequest` with its aim and its view time (`NetClient.renderTime`, in the clock
+of the new `NetServer.time`); `NetWeaponServer` checks the shot (cooldown within a jitter
+tolerance, ammo, an origin near the shooter) and tests hitscan against hurtboxes rewound to that
+view time (**lag compensation**: up to `maxRewind` 0.5 s, blended between recorded ticks), replies
+`WeaponFireReply` (a refusal resets the client's magazine and shot count) and sends
+`WeaponEventsMessage` to the clients the shooter is relevant to. With 100 ms latency each way a
+shot at a target strafing at 8 m/s hits with the rewind and misses without it (`Weapons6BTests`).
+
+Tools, tab and scripts: `weapon.new`, `.get`, `.set`, `.edit`, `.open`, `.preview`, `.examples`
+and the Weapon tab (the editor's docs/Builders.md); Visual Script nodes Set Trigger, Fire Weapon,
+Aim Weapon, Reload Weapon, Set Weapon, Get Weapon and the events On Weapon Fired, On Weapon Hit,
+On Weapon Reloaded. Demo: the samples' firing range (`Weapons6B`).
+
+Gaps (honest):
+- Projectiles aren't lag compensated (they fly in the server's present), and a client mirror
+  doesn't predict projectiles in flight, only the shot.
+- No per-weapon animation (fire / reload clips are left to the Animator's own triggers) and no
+  attachments, scopes or weapon wear.
+- The aim IK node is added with default settings when missing; tune it in the Animation Graph.
+
 ## Follow-ups
 
 Connections between builders: all of the 0.15.0 list is done in 0.16.0 (`.sprite` tile sets,

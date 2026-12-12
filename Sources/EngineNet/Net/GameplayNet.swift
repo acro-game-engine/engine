@@ -41,12 +41,14 @@ public struct NetGameplayServices: OptionSet, Sendable, Hashable, Codable {
     public static let timeOfDay = NetGameplayServices(rawValue: 1 << 7)
     /// Each zone's weather: the server's schedule and GM overrides sent to every client (ACRO_NEEDS 25, WeatherNet.swift).
     public static let weather = NetGameplayServices(rawValue: 1 << 8)
-    public static let all: NetGameplayServices = [.abilities, .targeting, .inventory, .loot, .vendors, .quests, .social, .timeOfDay, .weather]
+    /// Server-authoritative shots with client prediction and lag-compensated hitscan (Roadmap 6B, WeaponNet.swift).
+    public static let weapons = NetGameplayServices(rawValue: 1 << 9)
+    public static let all: NetGameplayServices = [.abilities, .targeting, .inventory, .loot, .vendors, .quests, .social, .timeOfDay, .weather, .weapons]
 
     /// The services by name ("abilities", "targeting", "inventory", "loot", "vendors", "quests", "social").
     public static let names: [(String, NetGameplayServices)] = [
         ("abilities", .abilities), ("targeting", .targeting), ("inventory", .inventory), ("loot", .loot), ("vendors", .vendors), ("quests", .quests),
-        ("social", .social), ("timeOfDay", .timeOfDay), ("weather", .weather),
+        ("social", .social), ("timeOfDay", .timeOfDay), ("weather", .weather), ("weapons", .weapons),
     ]
 
     /// The names of the services in this set.
@@ -102,6 +104,8 @@ public struct NetGameplayRateLimits: Sendable, Equatable {
     public var quests = NetRateLimit(perSecond: 10, burst: 20)
     /// Network requests per second (chat has the hub's own limit on top: `SocialSettings.chatPerSecond`).
     public var social = NetRateLimit(perSecond: 10, burst: 20)
+    /// Shots and reloads (an automatic weapon sends one request per shot).
+    public var weapons = NetRateLimit(perSecond: 40, burst: 60)
     public init() {}
 
     /// No limits (tests, editor network play).
@@ -114,6 +118,7 @@ public struct NetGameplayRateLimits: Sendable, Equatable {
         limits.vendors = .unlimited
         limits.quests = .unlimited
         limits.social = .unlimited
+        limits.weapons = .unlimited
         return limits
     }
 }
@@ -167,6 +172,8 @@ public final class NetGameplayServer {
     public let timeOfDay: NetTimeOfDayServer?
     /// Sends each zone's weather (nil without the `.weather` service).
     public let weather: NetWeatherServer?
+    /// Resolves shots with lag compensation (nil without the `.weapons` service).
+    public let weapons: NetWeaponServer?
     /// The social hub this server made (nil when it joined another's bus, or runs no social service).
     public var socialHub: SocialHub? { social == nil ? nil : world.social.hub }
     /// The services running.
@@ -217,6 +224,7 @@ public final class NetGameplayServer {
         }
         timeOfDay = services.contains(.timeOfDay) ? NetTimeOfDayServer(messages: messages, world: world) : nil
         weather = services.contains(.weather) ? NetWeatherServer(messages: messages, world: world) : nil
+        weapons = services.contains(.weapons) ? NetWeaponServer(messages: messages, world: world, rateLimit: limits.weapons) : nil
         configuration.didCreate?(self)
     }
 
@@ -234,6 +242,7 @@ public final class NetGameplayServer {
         social?.update()
         timeOfDay?.update(time: Double(monotonicNanoseconds()) * 1e-9)
         weather?.update(time: Double(monotonicNanoseconds()) * 1e-9)
+        weapons?.update()
     }
 
     /// Faction languages from the world's faction table: friendly factions understand each other
@@ -333,6 +342,8 @@ public final class NetGameplayClient {
     public let timeOfDay: NetTimeOfDayClient?
     /// Follows the server's zone weather (nil without the `.weather` service).
     public let weather: NetWeatherClient?
+    /// Predicts the local player's shots and shows everyone's (nil without the `.weapons` service).
+    public let weapons: NetWeaponClient?
 
     /// The player entity the server assigned (nil: none yet).
     public private(set) var playerID: EntityID?
@@ -357,6 +368,7 @@ public final class NetGameplayClient {
         social = services.contains(.social) ? NetSocialClient(messages: messages, world: world) : nil
         timeOfDay = services.contains(.timeOfDay) ? NetTimeOfDayClient(messages: messages, world: world) : nil
         weather = services.contains(.weather) ? NetWeatherClient(messages: messages, world: world) : nil
+        weapons = services.contains(.weapons) ? NetWeaponClient(messages: messages, world: world) : nil
         messages.on(NetPlayerAssignment.self) { [unowned self] assignment in
             playerID = assignment.entity
             resolvePlayer()
@@ -377,6 +389,7 @@ public final class NetGameplayClient {
         resolvePlayer()
         targets?.update()
         timeOfDay?.update()
+        weapons?.update()
     }
 
     private func resolvePlayer() {
@@ -386,6 +399,7 @@ public final class NetGameplayClient {
         abilities?.player = entity
         targets?.player = entity
         inventory?.player = entity
+        weapons?.player = entity
         onPlayer?(entity)
     }
 }

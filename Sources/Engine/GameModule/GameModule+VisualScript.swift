@@ -119,6 +119,7 @@ enum VisualScriptEngineNodes {
         VisualScriptIKNodes.register()
         VisualScriptCombatNodes.register()
         VisualScriptAbilityNodes.register()
+        VisualScriptWeaponNodes.register()
         VisualScriptMobNodes.register()
         VisualScriptItemNodes.register()
         VisualScriptCharacterNodes.register()
@@ -162,6 +163,7 @@ enum VisualScriptEngineNodes {
         VisualScriptBuilderLinkNodes.addEventSource(to: runtime)
         VisualScriptCombatNodes.addEventSource(to: runtime)
         VisualScriptAbilityNodes.addEventSource(to: runtime)
+        VisualScriptWeaponNodes.addEventSource(to: runtime)
         VisualScriptMobNodes.addEventSource(to: runtime)
         VisualScriptItemNodes.addEventSource(to: runtime)
         runtime.addEventSource("engine.sprites") { runtime in
