@@ -652,6 +652,7 @@ final class BehaviorTicker {
         case .healthBelow:
             return (state.blackboard[node.string("key")]?.number ?? 0) < node.number("value") ? .success : .failure
         case .checkBlackboard: return check(node)
+        case .perceive: return perceive(node)
         case .moveTo:
             let goal: Vec3
             let key = node.string("key")
@@ -679,6 +680,7 @@ final class BehaviorTicker {
                                               range: Float(node.number("safeDistance")))
             return .running
         case .attack: return attack(i, node)
+        case .search: return search(i, node, firstTick: firstTick)
         case .wait:
             if firstTick { state.memory[i].duration = node.number("seconds") + node.number("randomness") * randomUnit() }
             else { state.memory[i].time += dt }
@@ -806,6 +808,69 @@ final class BehaviorTicker {
         }
         state.blackboard["lastSeenPosition"] = .vector(target.position)
         return .success
+    }
+
+    /// The `perceive` condition (Perception.swift): the most aware stimulus that passes the
+    /// node's level, sense and `seen` filters, written to `key` and `positionKey`.
+    private func perceive(_ node: BehaviorNode) -> BehaviorStatus {
+        guard let settings = world.get(Perception.self, for: entity) else {
+            note("node '\(node.id)': the entity has no Perception component")
+            return .failure
+        }
+        guard let perceived = world.get(PerceptionState.self, for: entity) else { return .failure }
+        let threshold: Float
+        switch node.string("level") {
+        case "alert": threshold = settings.alertThreshold
+        case "any": threshold = 1e-6
+        default: threshold = settings.awareThreshold
+        }
+        let sense = PerceptionSense(rawValue: node.string("sense"))
+        let seenOnly = node.bool("seen")
+        guard let found = perceived.stimuli.first(where: { s in
+            s.awareness >= threshold && (sense == nil || s.sense == sense) && (!seenOnly || s.seen)
+        }) else { return .failure }
+        let key = node.string("key")
+        if !key.isEmpty { state.blackboard[key] = found.source.map { .entity($0) } }
+        let positionKey = node.string("positionKey")
+        if !positionKey.isEmpty { state.blackboard[positionKey] = .vector(found.position) }
+        return .success
+    }
+
+    /// The `search` action: walks to seeded random spots around the position at `key` (on the
+    /// navigation when there is one), pausing at each, until `seconds` have passed.
+    private func search(_ i: Int, _ node: BehaviorNode, firstTick: Bool) -> BehaviorStatus {
+        guard let center = target(node.string("key"))?.position else { return .failure }
+        var memory = state.memory[i]
+        defer { state.memory[i] = memory }
+        if firstTick { memory.duration = node.number("seconds") } else { memory.time += dt }
+        if memory.time >= memory.duration { return .success }
+        if memory.waiting {
+            memory.scratch["pause"] = .number((memory.scratch["pause"]?.number ?? 0) - dt)
+            guard (memory.scratch["pause"]?.number ?? 0) <= 0 else { return .running }
+            memory.waiting = false
+            memory.scratch["spot"] = nil
+        }
+        let spot: Vec3
+        if case .vector(let v)? = memory.scratch["spot"] {
+            spot = v
+        } else {
+            let radius = max(Float(node.number("radius")), 0)
+            let angle = Float(randomUnit() * 2 * .pi)
+            let r = radius * Float(randomUnit()).squareRoot()
+            var p = center + Vec3(cos(angle) * r, 0, sin(angle) * r)
+            if world.navigationSurface != nil, let path = world.findPath(from: position, to: p, partial: true), let last = path.last { p = last }
+            memory.scratch["spot"] = .vector(p)
+            spot = p
+        }
+        if flatDistance(position, spot) <= max(Float(node.number("arriveDistance")), 0.05) {
+            memory.waiting = true
+            memory.scratch["pause"] = .number(node.number("pause"))
+            state.face = Vec3(cos(Float(memory.count) * 2.1), 0, sin(Float(memory.count) * 2.1))
+            memory.count += 1
+            return .running
+        }
+        state.steering = BehaviorSteering(goal: spot, speed: speed(node), stopDistance: 0)
+        return .running
     }
 
     /// Whether `e` is `owner` or under it.
@@ -1075,14 +1140,17 @@ public enum BehaviorTreeSystem {
 
     /// Registers the behavior tree components with `ComponentRegistry`.
     @MainActor public static func registerComponents() {
-        ComponentRegistry.register(BehaviorTreeRunner.self, BehaviorTreeState.self, NavigationArea.self, NavigationLink.self)
+        ComponentRegistry.register(BehaviorTreeRunner.self, BehaviorTreeState.self, NavigationArea.self, NavigationLink.self,
+                                   BrainRunner.self, BrainState.self, Perception.self, PerceptionTarget.self, PerceptionState.self)
     }
 }
 
 extension World {
     /// Adds the system that runs every `BehaviorTreeRunner` (see the notes at the top of
-    /// BehaviorTreeRuntime.swift) in `.update`. Trees are found by name in `BehaviorTreeLibrary`,
-    /// then as `.behavior` assets in `assets()`. `physics()` (optional) lets `canSeeTarget` test
+    /// BehaviorTreeRuntime.swift) and `BrainRunner` (BrainRuntime.swift) in `.update`, after
+    /// updating NPC perception (PerceptionRuntime.swift). Trees are found by name in
+    /// `BehaviorTreeLibrary`, then as `.behavior` assets in `assets()` (brains in `BrainLibrary`,
+    /// then `.brain` assets). `physics()` (optional) lets `canSeeTarget` and perception test
     /// line of sight. Idempotent per name; remove it with `removeSystem(named:)`.
     @MainActor public func addBehaviorTrees(name: String = BehaviorTreeSystem.name, assets: @escaping () -> AssetDatabase? = { nil },
                                             physics: @escaping () -> PhysicsWorld? = { nil }) {
@@ -1131,11 +1199,20 @@ extension World {
             cache[reference] = entry
             return entry
         }
+        let brains = BrainDriver(assets: assets, trees: compiled)
         addSystem(name, stage: .update) { world in
-            guard world.count(of: BehaviorTreeRunner.self) > 0 else { return }
+            guard world.count(of: BehaviorTreeRunner.self) > 0 || world.count(of: BrainRunner.self) > 0 || world.count(of: Perception.self) > 0
+            else { return }
             Profiler.scope("behaviorTrees") {
-                var runners: [(Entity, BehaviorTreeRunner)] = []
-                world.query(BehaviorTreeRunner.self) { entity, runner in runners.append((entity, runner)) }
+                if world.count(of: Perception.self) > 0 {
+                    Profiler.scope("perception") { world.runPerception(dt: world.time.delta, physics: physics()) }
+                }
+                var runners: [(Entity, BehaviorTreeRunner, BrainRunner?)] = []
+                world.query(BehaviorTreeRunner.self) { entity, runner in runners.append((entity, runner, nil)) }
+                // Brains (BrainRuntime.swift), unless the entity runs a behavior tree.
+                world.query(BrainRunner.self) { entity, brain in
+                    if !world.has(BehaviorTreeRunner.self, for: entity) { runners.append((entity, brain.treeRunner, brain)) }
+                }
                 var names: [String: Entity]?
                 let lookup: () -> [String: Entity] = {
                     if let names { return names }
@@ -1156,7 +1233,7 @@ extension World {
                 // Counts, and the path requests this run may make (BehaviorLODSettings.pathRequestsPerFrame).
                 world.behaviorLODStats = BehaviorLODStats()
                 world.behaviorLODStats.pathRequestsLeft = lod.map { $0.pathRequestsPerFrame > 0 ? $0.pathRequestsPerFrame : .max } ?? .max
-                for (entity, runner) in runners {
+                for (entity, runner, brain) in runners {
                     guard world.isAlive(entity) else { continue }
                     var level = BehaviorLODLevel.full
                     if let lod, let nearPlayers {
@@ -1169,6 +1246,22 @@ extension World {
                         }
                         // Asleep: no tick, no movement, out of the crowd.
                         if level == .asleep { continue }
+                    }
+                    if let brain {
+                        let cap = level == .reduced ? lod.map { Double($0.reducedRate) } : nil
+                        guard let (ticker, turnSpeed) = brains.step(world: world, entity: entity, runner: brain, frameDt: frameDt, rateCap: cap,
+                                                                    physics: physics(), names: lookup) else {
+                            if !brain.isRunning { world.modify(CharacterController.self, for: entity) { $0.moveVelocity = .zero } }
+                            let c = world.worldMatrix(of: entity).c3
+                            obstacles.append(CrowdAgent(position: Vec3(c.x, c.y, c.z), radius: runner.radius, maxSpeed: 0, avoids: false))
+                            obstacleEntities.append(entity)
+                            continue
+                        }
+                        world.behaviorLODStats.ticked += 1
+                        if ticker.state.steering != nil, surface == nil { surface = navigation(world) }
+                        let preferred = ticker.preferredVelocity(frameDt: frameDt, navigation: ticker.state.steering != nil ? surface : nil)
+                        movers.append((ticker, preferred, turnSpeed))
+                        continue
                     }
                     guard runner.isRunning, let tree = compiled(runner.tree) else {
                         if !runner.isRunning { world.modify(CharacterController.self, for: entity) { $0.moveVelocity = .zero } }

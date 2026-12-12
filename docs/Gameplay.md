@@ -1016,6 +1016,7 @@ they appear).
 | `evadeSpeed`, `evadeTimeout` | 0, 10 | Run-home speed (0: 1.5 × walking speed); snapped home after this long |
 | `fleeChance`, `fleeHealth`, `fleeTime`, `fleeHelpRadius` | 0, 0.2, 5, 15 | Chance (once per fight) to flee below the health fraction, for how long, and who it calls |
 | `patrolPath`, `patrolWait` | "", 2 | A `.path` (or a route in `world.mobs.routes`) it walks while idle, pausing at control points |
+| `usePerception` | false | With a `Perception` component, pulls only units its perception is aware of (`awareThreshold`: seen in its cone, or heard), still within the aggro radius, instead of the all-around `lineOfSight` test ([NPC perception](#npc-perception-and-brains-roadmap-7b)) |
 
 - **Home** is where it first stood or was spawned; a patroller's home is where it was pulled.
 - **Aggro**: an idle, aggressive mob pulls the nearest player (or a player's pet) whose reaction
@@ -1163,6 +1164,135 @@ the aggro radius against it, distance, reaction and whether it would pull it), `
 (phase, players, adds, phases passed, wipes, lockout id, enraged, warnings). The Scene view draws spawners' radius and
 points (rare points gold), encounter areas, and selected mobs' aggro radius and leash circle. See
 [MCPTools.md](https://github.com/acro-game-engine/editor/blob/main/docs/MCPTools.md).
+
+## NPC perception and brains (Roadmap 7B)
+
+NPCs that notice things and decide what to do about them. **Perception** (EngineGameplay
+NPC/Perception.swift, run by the behavior tree system: EngineRendering AI/PerceptionRuntime.swift)
+gives an NPC a sight cone, hearing and a memory that fades; it fills the NPC's blackboard, where
+behavior trees and brains read it. **Brains** (`.brain` files, EngineAssets Assets/Brain.swift;
+EngineRendering AI/BrainRuntime.swift) are utility AI and goal-oriented planning (GOAP) on top of
+behavior trees: they pick which tree (or subtree) to run.
+
+### Perception
+
+`Perception` on the NPC:
+
+| Key | Default | What it does |
+|---|---|---|
+| `sightRange`, `fov` | 15, 110 | Meters it sees, inside a cone of `fov` degrees about its forward (-Z) |
+| `nearRange` | 1.5 | Meters within which it notices things all around, behind it too |
+| `eyeHeight`, `lineOfSight` | 1.6, true | Where it looks from; colliders between its eyes and a target hide the target |
+| `sightGain` | 2 | Awareness per second of a fully visible target up close (half that at the edge of sight) |
+| `hearing`, `occlusion` | 1, 0.5 | Multiplies how far sounds carry to it (0: deaf); behind a wall a sound carries this fraction as far |
+| `memory` | 10 | Seconds for full awareness of something it no longer senses to fade away |
+| `alertThreshold`, `awareThreshold` | 0.3, 0.8 | Awareness at which it is suspicious (investigates), and sure (fights) |
+| `team` | "" | Ignores targets on this team (empty: its `Health` team) |
+| `tickRate` | 10 | Updates per second (0: every frame), staggered by entity so hundreds don't update on the same frame |
+
+`PerceptionTarget` makes an entity something NPCs see: `visibility` (1 normal, 0.3 sneaking, 0
+invisible) scales how fast it is noticed, `height` is where eyes aim, `team` as above.
+
+- **Sight**: a target in the cone (or within `nearRange`), in range, alive and not on its team,
+  and not behind a collider, raises the NPC's awareness of it by `sightGain × visibility ×
+  closeness` per second, up to 1.
+- **Hearing**: `world.reportSound(at:loudness:source:tag:)` makes a sound that carries `loudness`
+  meters (times each NPC's `hearing`, shortened by `occlusion` behind walls). Hearing one sets
+  awareness of its source (or of the spot, for a sound with no source) to at least 0.5…1, louder
+  and nearer being higher. The behavior tree system also reports every non-looping `AudioEmitter`
+  on the "sfx" bus as it starts playing, `world.perception.audioLoudness` (20) meters at volume 1;
+  its entity is the source when it has a `PerceptionTarget`. 0 turns that off.
+- **Memory**: what it no longer senses fades by 1 / `memory` per second and is forgotten at 0; the
+  dead and despawned are forgotten at once. It keeps the 8 stimuli it is most aware of.
+- Line of sight is `targeting.lineOfSight` when the world has it (`addGameplay`; bodies of units
+  don't block), else a physics raycast from the system's physics world, else nothing blocks.
+
+`world.updatePerception(dt:lineOfSight:)` runs it (the behavior tree system calls
+`world.runPerception(dt:physics:)` every frame before trees and brains tick). The result is
+`PerceptionState` (not saved; `world.perceptionState(of:)`): `stimuli` most aware first (source,
+sense, last known position, awareness, whether in sight now, the sound's tag), `awareness`,
+`awareness(of:)`, `sees(_:)`, `strongest(_:atLeast:)`. `world.perception.stats` counts the last
+run's updates, cone tests, line-of-sight tests and sounds heard. Everything is ordered by entity
+and has no randomness, so replays perceive the same.
+
+Each NPC that updated gets these blackboard values (`PerceptionBlackboard`):
+
+| Key | Value |
+|---|---|
+| `awareness` | Its highest awareness, 0…1 |
+| `perceivedTarget` | The entity it is most aware of (removed for a sound with no source, or nothing) |
+| `lastKnownPosition` | Where that was last sensed (removed once forgotten) |
+| `heardPosition` | Where the most aware sound it remembers came from |
+| `seesTarget` | Something is in sight with awareness at or above `alertThreshold` |
+| `suspicious`, `alerted` | Awareness at or above `alertThreshold`, `awareThreshold` |
+
+Behavior trees have two nodes for it: **`perceive`** (condition: something at `level` aware,
+alert or any, through `sense` any, sight or hearing, optionally `seen` now; writes it to `key`
+and its position to `positionKey`) and **`search`** (walks to seeded random reachable spots within
+`radius` of the position at `key`, pausing `pause` s at each, for `seconds`). `MobBehavior`'s
+`usePerception` makes MMO aggro use it (Mobs above).
+
+### Brains
+
+A `.brain` file (every key optional) is either kind:
+
+- **utility**: every action's score is its `weight` times the product of its considerations
+  (compensated for their count, so many considerations don't drag every score to 0); the best
+  runs. Actions on cooldown or with unmet `preconditions` score 0; the running action's score is
+  multiplied by 1 + `momentum` so close scores don't flip back and forth; `randomness` adds
+  seeded noise to vary similar NPCs; a non-`interruptible` action runs until its tree finishes.
+- **goap**: each goal is scored (`priority` times its considerations) and the most wanted unmet
+  one with a plan is pursued. `BrainPlanner.plan` is A* from the blackboard's facts over the
+  actions' `preconditions` and `effects` (cheapest by `cost`, within `maxPlanLength` steps and
+  `maxPlanNodes` states; ties go to the earlier action). The plan's actions run in turn; a failed
+  step, a step whose preconditions no longer hold, another goal winning, or `replanInterval`
+  plans again (keeping the running action when the new plan starts with it). A goal with `loop`
+  is a standing goal (patrol): once met, its condition keys are cleared and it is planned again.
+
+A consideration is `{input, min, max, curve, slope, exponent, shift, offset, threshold, points,
+invert, target, name}`: the input (a blackboard key: numbers as they are, true 1, false and
+unset 0, anything else 1; or a built-in: `@awareness`, `@distance` to the key `target`, `@health`
+fraction, `@random`, `@running` seconds, `@idle` seconds since the action ended, `@current`) is
+mapped to 0…1 between `min` and `max` and through the curve: `linear`, `polynomial`, `logistic`,
+`logit`, `step` (1 at `threshold`) or `points` ([[x, y]…]).
+
+Each action runs a behavior tree with the NPC's `BehaviorTreeState` (one blackboard for the brain
+and its trees): `tree` (a `.behavior` file, or a tree in `BehaviorTreeLibrary`) and `node` (only
+that node's subtree), or `nodes` written inline. One with neither is instant. `set` values are
+written when it starts, `effects` when it succeeds. Facts compare blackboard values: true/false
+(unset is false), numbers (unset is 0), text, null (unset).
+
+```json
+{"kind": "goap", "tickRate": 5,
+ "actions": [
+   {"id": "chase", "nodes": [{"id": "c", "type": "chase", "target": "perceivedTarget", "stopDistance": 1.5}],
+    "preconditions": {"seesTarget": true}, "effects": {"inReach": true}},
+   {"id": "attack", "tree": "AI/Fight.behavior", "node": "melee",
+    "preconditions": {"inReach": true}, "effects": {"intruderDown": true, "inReach": false}}],
+ "goals": [{"id": "takeDown", "priority": 10, "considerations": [{"input": "seesTarget", "curve": "step"}],
+            "conditions": {"intruderDown": true}, "loop": true}]}
+```
+
+`BrainRunner` (`brain`, `target`, `speed`, `blackboard` overrides, `avoidance`, `radius`, `seed`)
+runs one in play mode and built games: the behavior tree system decides `tickRate` times a second
+(and at once when an action ends) and ticks the current action's tree, with the trees' movement,
+navigation, crowd avoidance and LOD (reduced LOD caps the decision rate). An entity with a
+`BehaviorTreeRunner` too runs only the tree. Brains are found in `BrainLibrary` by name, then as
+`.brain` assets, re-read when reimported. Decisions are seeded (`seed`, else the entity), so a
+run repeats. `BrainState` (`world.brainState(of:)`, not saved) has the last decision's `scores`
+(each consideration's input and score), the `action`, the `goal`, `plan` and `planStep`, and
+recent switches (`history`). `Brain.evaluate(facts:builtins:)` scores a brain without a world;
+`Brain.validate(tree:customLeaves:)` reports problems (unknown inputs and curves, missing trees
+and nodes, goals nothing can meet). Presets (`Brain.preset`): `guard` (utility: patrol,
+investigate noises, search the last known position, chase and attack), `goapGuard` and `worker`.
+
+Hundreds of NPCs: perception updates 10 times a second staggered by entity, finds targets through
+a 16 m grid when there are more than 32, and brains decide 4 to 5 times a second. Measured in
+`BehaviorTreeTests/brain7BHundredsOfGuardsStayFast` (324 guards with perception and the guard
+brain, 4 moving targets, no physics), see [Tools.md](../Tools.md) for the numbers.
+
+The editor's Brain tab, `brain.*` tools and Scene view cones are in the editor's
+[Builders.md](https://github.com/acro-game-engine/editor/blob/main/docs/Builders.md) ("Brain Builder").
 
 ## Quests, objectives and per-player phasing (ACRO_NEEDS 12)
 

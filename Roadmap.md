@@ -19,7 +19,8 @@ rendering feature edits `EngineRendering` and the shaders.
 Waves are ordered by importance and by what they need: a wave only builds on earlier waves. The
 first wave left is the most important, and later waves are progressively less. Waves 1 to 3 have
 shipped (editor camera, IK and ragdolls, agent playtesting; fur and hair, physics v2, navigation
-mesh and crowds; lighting probes, interaction and damage, camera rigs), and so has 5A (water).
+mesh and crowds; lighting probes, interaction and damage, camera rigs), and so have 5A (water) and 7B
+(NPC perception and utility AI).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -177,19 +178,6 @@ from the scheduler.
   scheduler (systems declaring reads and writes so non-conflicting gameplay systems run in
   parallel: on a zone server, behavior trees and the mobs system are now the largest serial
   costs) and the state capture, which is still serial.
-
-### 7B. NPC perception and utility AI
-
-Lane: NPC AI. Touches the behavior system and a new `.brain` tab in `EditorBuildersLogic`.
-
-- **Perception:** sight cones with line-of-sight checks, hearing from sound events, and memory
-  that fades over time. Exposed to Behavior Trees as conditions and blackboard values, with debug
-  cones in the Scene view. (MMO aggro from ACRO_NEEDS 13 is done separately: `MobBehavior`'s
-  level-scaled radius with a line-of-sight check, social packs, leash and evade, docs/Gameplay.md;
-  perception could later feed it.)
-- **Utility AI and GOAP:** scored-action and goal-planning brains as alternatives to behavior
-  trees, which can call behavior tree subtrees. Uses a `.brain` file, a builder tab and a live
-  debugger showing scores and plans.
 
 ### 7C. Steam and achievements
 

@@ -1204,6 +1204,43 @@ lines (the navmesh keeps transform-moved agents off walls); no standalone `Navig
 component; the Behavior Tree tab has no bake button (use the tools); exports ship only navmeshes
 baked in the editor (others bake at load); no playtest (demo scenes aren't project scenes):
 reachability and avoidance are asserted in `NavMeshTests`.
+Roadmap 7B added two nodes for NPC perception: `perceive` (a condition on what the entity's
+`Perception` is aware of) and `search` (walk around a last known position); see the Brain Builder
+below.
+
+### Brain Builder and NPC perception (`.brain`, `Perception`, Roadmap 7B)
+
+NPC perception: `Perception` gives an NPC a sight cone (range, field of view, an all-around near
+range) tested for line of sight, hearing of sounds from `world.reportSound` and of one-shot
+`AudioEmitter`s on the "sfx" bus, and a memory whose awareness fades over `memory` seconds;
+`PerceptionTarget` marks what can be seen (visibility for stealth). The behavior tree system runs
+it each frame and writes `awareness`, `perceivedTarget`, `lastKnownPosition`, `heardPosition`,
+`seesTarget`, `suspicious` and `alerted` to the blackboard; the `perceive` and `search` nodes use
+it, and `MobBehavior.usePerception` (off by default) lets MMO aggro use it. Brains: `.brain` files
+are utility AI (scored actions, considerations with response curves, momentum, seeded noise) or
+GOAP (goals planned with A* over actions' preconditions and effects, standing `loop` goals), whose
+actions run behavior trees, subtrees of `.behavior` files or inline nodes; a `BrainRunner` runs one
+with the behavior tree system's movement, navigation, crowd avoidance and LOD. Presets: guard,
+goapGuard, worker. The editor's Brain tab edits it as a form with curves drawn, previews what it
+would pick, and while playing debugs the selected NPC live (scores, action, goal and plan,
+switches, what it perceives); the Scene view draws sight cones and hearing radii. Tools:
+`brain.new`, `.get`, `.set`, `.edit`, `.open`, `.examples`, `.preview`, `.assign`, `.state`.
+Deterministic for a seed (`BrainRunner.seed`; perception has no randomness). Demo scene `brain7b`
+(samples): guards patrol, hear a thrown bottle and investigate, chase the thief they see and search
+where they lost it. Formats in docs/Gameplay.md ("NPC perception and brains").
+
+Performance (`BehaviorTreeTests/brain7BHundredsOfGuardsStayFast`, a debug build on an Apple M5
+laptop, no physics): 324 guards with `Perception` (tickRate 10, 15 m sight) and the utility guard
+brain (tickRate 5) and 4 moving targets cost 6.1 ms a frame in all (perception, decisions, action
+trees and movement, avoidance off), of which perception is 0.26 ms; 12.3 ms (perception 0.5 ms)
+while another Swift build ran on the same machine. Release builds are several
+times faster. With physics, each visible target in a cone costs one raycast per update.
+Gaps: perception sees `PerceptionTarget`s only (not every unit), from one eye point to one aim
+point (no partial cover or lighting); sounds have no propagation around corners (a wall only
+shortens them); memory is per NPC (no shared squad knowledge, 12B); the GOAP planner searches
+forward over blackboard facts only (no numeric effects such as "ammo − 1", no per-action
+procedural preconditions); the Brain tab's form doesn't edit facts, curve points or inline trees
+(use `brain.edit`); no visual graph of plans.
 
 ### UI / HUD Builder (`.ui`)
 
