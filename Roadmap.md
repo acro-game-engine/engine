@@ -62,27 +62,6 @@ Notes, measurements and gaps in Tools.md ("Sky Builder, time of day and volumetr
 aerial perspective in editor views, clouds intersecting tall geometry, a better cloud upsample, weather
 (9A).
 
-### 4B. Replication and network debugger
-
-Lane: multiplayer. Touches `EngineNet`, `EditorNetCommands.swift`/`EditorNetPlay.swift` and the
-inspector. All built on the existing networking (docs/Networking.md).
-
-- **Replication components:** mark components and fields as replicated in the inspector or with
-  an attribute. Includes snapshot interpolation, client prediction with reconciliation, and
-  relevancy by distance.
-- **Network debugger:** an editor panel showing bandwidth per entity and component, simulated
-  lag, jitter and packet loss, and a desync replay that compares world hashes frame by frame.
-  Includes `net.*` MCP tools to read it.
-
-Partly done. Snapshot interpolation, prediction with reconciliation and `net.setConditions`
-(lag, jitter, loss) shipped with cards 662 / 671. ACRO_NEEDS item 2 added relevancy (a spatial
-grid, radius per client and per entity, 20 / 10 / 5 Hz by distance, owner-only components, typed
-events by relevance; docs/Networking.md "Interest management") and the debugger's numbers:
-bytes per second by component, relevant entities and budget drops per client in `net.stats`,
-the overlays and `net.relevance {client}`. Still to do: the inspector affordance for marking
-replicated components and fields (scene files and code only today), an editor panel (the
-numbers are MCP and overlay text), bandwidth per entity, and the desync replay.
-
 ### 4C. Localization
 
 Lane: text and UI. Touches `EngineText`, `EngineUI`, and the Dialogue, UI and Timeline builders.

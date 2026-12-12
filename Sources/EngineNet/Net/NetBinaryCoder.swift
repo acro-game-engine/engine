@@ -92,6 +92,75 @@ indirect enum NetValue {
         }
     }
 
+    /// Writes the value as `NetBinaryEncoder` does (map keys sorted).
+    func write(to w: inout ByteWriter) {
+        switch self {
+        case .null: w.u8(NetValueTag.null.rawValue)
+        case .bool(let b): w.u8(b ? NetValueTag.true.rawValue : NetValueTag.false.rawValue)
+        case .int(let v):
+            w.u8(NetValueTag.int.rawValue)
+            w.varint64(zigzagEncode(v))
+        case .uint(let v):
+            w.u8(NetValueTag.uint.rawValue)
+            w.varint64(v)
+        case .f32(let v):
+            w.u8(NetValueTag.f32.rawValue)
+            w.f32(v)
+        case .f64(let v):
+            w.u8(NetValueTag.f64.rawValue)
+            w.f64(v)
+        case .string(let s):
+            w.u8(NetValueTag.string.rawValue)
+            w.string(s)
+        case .array(let items):
+            w.u8(NetValueTag.array.rawValue)
+            w.varint(items.count)
+            for item in items { item.write(to: &w) }
+        case .map(let items):
+            w.u8(NetValueTag.map.rawValue)
+            w.varint(items.count)
+            for key in items.keys.sorted() {
+                w.string(key)
+                items[key]!.write(to: &w)
+            }
+        }
+    }
+
+    /// The whole of `bytes` as one value.
+    static func parse(_ bytes: ArraySlice<UInt8>) throws -> NetValue {
+        var r = ByteReader(Array(bytes))
+        let value = try read(&r, depth: 0)
+        guard r.isAtEnd else { throw NetError.malformed("trailing bytes") }
+        return value
+    }
+
+    var bytes: [UInt8] {
+        var w = ByteWriter()
+        write(to: &w)
+        return w.data
+    }
+
+    /// As JSON-like text for tools and reports (maps with sorted keys).
+    var text: String {
+        switch self {
+        case .null: return "null"
+        case .bool(let b): return b ? "true" : "false"
+        case .int(let v): return "\(v)"
+        case .uint(let v): return "\(v)"
+        case .f32(let v): return "\(v)"
+        case .f64(let v): return "\(v)"
+        case .string(let s):
+            var escaped = ""
+            for c in s {
+                if c == "\"" || c == "\\" { escaped.append("\\") }
+                escaped.append(c)
+            }
+            return "\"" + escaped + "\""
+        case .array(let items): return "[" + items.map(\.text).joined(separator: ", ") + "]"
+        case .map(let items): return "{" + items.keys.sorted().map { "\($0): \(items[$0]!.text)" }.joined(separator: ", ") + "}"
+        }
+    }
+
     var kind: String {
         switch self {
         case .null: "nil"

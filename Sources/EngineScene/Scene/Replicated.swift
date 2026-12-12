@@ -24,17 +24,54 @@ public struct Replicated: Component, Equatable, Sendable {
     public var relevanceRadius: Float?
     /// Sent to every client wherever it is (zone-wide objects, world bosses, weather).
     public var alwaysRelevant: Bool
+    /// Per component in `components`, the fields sent (its top-level Codable keys, e.g.
+    /// `["current"]` for a health component whose maximum never changes); a component not
+    /// listed here goes whole. A client keeps its own value of the other fields (the scene's,
+    /// or the type's defaults when replication spawned the entity). Transform and components
+    /// with their own network encoding (`NetCustomEncoding`) always go whole.
+    public var fields: [String: [String]]
 
     public init(components: [String] = [Transform.componentName], priority: Float = 1, transform: NetTransformEncoding = .quantized,
-                relevanceRadius: Float? = nil, alwaysRelevant: Bool = false) {
+                relevanceRadius: Float? = nil, alwaysRelevant: Bool = false, fields: [String: [String]] = [:]) {
         self.components = components
         self.priority = priority
         self.transform = transform
         self.relevanceRadius = relevanceRadius
         self.alwaysRelevant = alwaysRelevant
+        self.fields = fields
     }
 
-    private enum CodingKeys: String, CodingKey { case components, priority, transform, relevanceRadius, alwaysRelevant }
+    /// Whether `component` is sent (whole or some of its fields).
+    public func replicates(_ component: String) -> Bool { components.contains(component) }
+
+    /// The fields of `component` that are sent (nil: the whole component, or it isn't sent):
+    /// this entity's `fields`, else its type's `ReplicatedFields.replicatedFields`.
+    @MainActor
+    public func fields(of component: String) -> [String]? {
+        guard components.contains(component) else { return nil }
+        if let list = fields[component], !list.isEmpty { return list }
+        return Self.defaultFields(ofComponent: component)
+    }
+
+    /// The fields a component type sends by default (`ReplicatedFields`; nil: all of them).
+    @MainActor
+    public static func defaultFields(ofComponent name: String) -> [String]? {
+        guard let list = (ComponentRegistry.type(named: name) as? any ReplicatedFields.Type)?.replicatedFields, !list.isEmpty else { return nil }
+        return list
+    }
+
+    /// Sends `component` (whole, or only `fields`) or stops sending it (`replicated` false).
+    public mutating func set(_ component: String, replicated: Bool, fields: [String]? = nil) {
+        if replicated {
+            if !components.contains(component) { components.append(component) }
+            self.fields[component] = fields.flatMap { $0.isEmpty ? nil : $0 }
+        } else {
+            components.removeAll { $0 == component }
+            self.fields[component] = nil
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case components, priority, transform, relevanceRadius, alwaysRelevant, fields }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -43,6 +80,7 @@ public struct Replicated: Component, Equatable, Sendable {
         transform = try c.decodeIfPresent(NetTransformEncoding.self, forKey: .transform) ?? .quantized
         relevanceRadius = try c.decodeIfPresent(Float.self, forKey: .relevanceRadius)
         alwaysRelevant = try c.decodeIfPresent(Bool.self, forKey: .alwaysRelevant) ?? false
+        fields = try c.decodeIfPresent([String: [String]].self, forKey: .fields) ?? [:]
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -53,6 +91,7 @@ public struct Replicated: Component, Equatable, Sendable {
         // Only when set, so scene files without interest management stay as they were.
         try c.encodeIfPresent(relevanceRadius, forKey: .relevanceRadius)
         if alwaysRelevant { try c.encode(alwaysRelevant, forKey: .alwaysRelevant) }
+        if !fields.isEmpty { try c.encode(fields, forKey: .fields) }
     }
 }
 
@@ -75,6 +114,20 @@ public enum ReplicationAudience: String, Codable, Sendable {
     case everyone
     /// Only the owning client should receive it (a player's full stat sheet and modifiers).
     case owner
+}
+
+/// A component type that marks in code which of its fields replicate (the code-side counterpart
+/// of the inspector's field boxes): an entity's `Replicated` sends only these top-level fields
+/// unless its own `fields` names others. Clients keep their own value of the rest.
+///
+/// ```swift
+/// struct Door: Component, ReplicatedFields {
+///     static let replicatedFields = ["open"]   // not `openSpeed` or `sound`
+///     var open = false, openSpeed: Float = 1, sound = ""
+/// }
+/// ```
+public protocol ReplicatedFields: Component {
+    static var replicatedFields: [String] { get }
 }
 
 /// A component type that says who it is for when replicated (see `ReplicationAudience`).

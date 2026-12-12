@@ -343,13 +343,39 @@ public enum NetComponentCoder {
         try encode(component, transform: encoding, entities: nil)
     }
 
-    /// With `entities`, `Entity` handles are written as their targets' ids.
-    static func encode(_ component: any Component, transform encoding: NetTransformEncoding, entities: NetEntityMapping?) throws -> [UInt8] {
+    /// With `entities`, `Entity` handles are written as their targets' ids. With `fields`
+    /// (`Replicated.fields`), a Codable component is sent as only those top-level fields: the
+    /// `partialMarker`, then a map of them.
+    static func encode(_ component: any Component, transform encoding: NetTransformEncoding, entities: NetEntityMapping?,
+                       fields: [String]? = nil) throws -> [UInt8] {
         if let transform = component as? Transform { return encodeTransform(transform, encoding) }
         if let custom = component as? any NetCustomEncoding { return custom.netEncoded() }
         var encoder = NetBinaryEncoder()
         if let entities { encoder.userInfo[.netEntities] = entities }
-        return try encoder.encode(component)
+        let bytes = try encoder.encode(component)
+        guard let fields, !fields.isEmpty else { return bytes }
+        return try partial(bytes, keeping: fields)
+    }
+
+    /// Starts a component sent with only some of its fields (`Replicated.fields`). Binary
+    /// Codable values start with a tag below 16, so this can't be mistaken for a whole one.
+    static let partialMarker: UInt8 = 0xF0
+
+    /// The `partialMarker` and the map of `bytes` (a whole Codable component) with only `fields`.
+    /// A value that isn't a map (a single-value Codable) stays whole.
+    static func partial(_ bytes: [UInt8], keeping fields: [String]) throws -> [UInt8] {
+        guard case .map(let all) = try NetValue.parse(bytes[...]) else { return bytes }
+        let keep = Set(fields)
+        return [partialMarker] + NetValue.map(all.filter { keep.contains($0.key) }).bytes
+    }
+
+    /// Whether `bytes` are a component sent with only some of its fields.
+    static func isPartial(_ bytes: [UInt8]) -> Bool { bytes.first == partialMarker }
+
+    /// The field names of partial component `bytes` (nil: a whole component).
+    static func partialFields(_ bytes: [UInt8]) -> [String]? {
+        guard isPartial(bytes), case .map(let map)? = try? NetValue.parse(bytes.dropFirst()) else { return nil }
+        return map.keys.sorted()
     }
 
     @MainActor
@@ -357,15 +383,28 @@ public enum NetComponentCoder {
         try decode(bytes, as: name, entities: nil)
     }
 
-    /// With `entities`, ids written for `Entity` handles become that world's handles.
+    /// With `entities`, ids written for `Entity` handles become that world's handles. A partial
+    /// component (`Replicated.fields`) is merged into `existing` (the client's own value of it:
+    /// the other fields stay); without one it decodes from the sent fields alone (the type's
+    /// defaults for the rest, when its `init(from:)` has them).
     @MainActor
-    static func decode(_ bytes: [UInt8], as name: String, entities: NetEntityMapping?) throws -> any Component {
+    static func decode(_ bytes: [UInt8], as name: String, entities: NetEntityMapping?, merging existing: (any Component)? = nil) throws -> any Component {
         if name == Transform.componentName { return try decodeTransform(bytes) }
         guard let type = ComponentRegistry.type(named: name) else { throw NetError.unknownComponent(name) }
         if let custom = type as? any NetCustomEncoding.Type, let component = try custom.netDecoded(bytes) as? any Component {
             return component
         }
-        return try decode(type, bytes, entities: entities)
+        guard isPartial(bytes) else { return try decode(type, bytes, entities: entities) }
+        guard case .map(let sent) = try NetValue.parse(bytes.dropFirst()) else { throw NetError.malformed("partial component") }
+        var merged = sent
+        if let existing, Swift.type(of: existing) == type {
+            var encoder = NetBinaryEncoder()
+            if let entities { encoder.userInfo[.netEntities] = entities }
+            if case .map(let own) = try NetValue.parse(try encoder.encode(existing)[...]) {
+                merged = own.merging(sent) { _, new in new }
+            }
+        }
+        return try decode(type, NetValue.map(merged).bytes, entities: entities)
     }
 
     public static func encodeTransform(_ t: Transform, _ encoding: NetTransformEncoding = .quantized) -> [UInt8] {
