@@ -293,6 +293,9 @@ public final class SceneRenderer {
     var lineMeshes: [Entity: LineRenderer.Spec] = [:]
     /// Runtime meshes uploaded: the registry, the revision seen and the mesh keys (`syncRuntimeMeshes`).
     var runtimeSync: (registry: ObjectIdentifier?, revision: Int, keys: Set<String>) = (nil, 0, [])
+    /// The runtime meshes' vertex revision seen, and the vertices to copy into mesh buffers this frame (by mesh id).
+    var runtimeVertexSync = 0
+    var pendingVertexUploads: [Int: [MeshVertex]] = [:]
     /// Asset keys registered from `assets`, with the asset revision they were uploaded at.
     var assetKeys: [String: Int] = [:]
     /// Uploaded asset textures by reference text, with their revision.
@@ -934,6 +937,7 @@ public final class SceneRenderer {
         guard uniforms != nil else { return }
         uploaded = list.instances.isEmpty ? nil : frame.upload(list.instances)
         uploadHair(frame: frame)
+        uploadRuntimeVertices(frame: frame)
         atmosphere.render()
         environmentLighting.render()
         if renderProbeBake(frame: frame) { uniforms?.probes = probes.uniform }
@@ -1019,6 +1023,7 @@ public final class SceneRenderer {
         }
         gather(world, viewpoint: shadowFocus?.eye)
         uploadHair(frame: frame)
+        uploadRuntimeVertices(frame: frame)
         let focus: ShadowSetup.Focus
         if let shadowFocus {
             focus = ShadowSetup.Focus(view: shadowFocus.view, projection: shadowFocus.projection,

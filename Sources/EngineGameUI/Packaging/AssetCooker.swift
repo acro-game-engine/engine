@@ -175,8 +175,8 @@ public enum AssetCooker {
     public static let followsReferences: Set<String> = ["timeline", "vscript", "ui", "dialogue", "music", "ability", "aura", "spawner", "race", "water"]
     /// Imported assets that also ship their source, which games read at run time: sprite frames
     /// and tags, tilemaps (`assets.tilemap(path:)`), path curves (`PathFollower`) and the terrain
-    /// heights paths follow.
-    public static let keepsSource: Set<String> = ["sprite", "tilemap", "path", "terrain"]
+    /// heights paths follow, cloth profiles (`Cloth`).
+    public static let keepsSource: Set<String> = ["sprite", "tilemap", "path", "terrain", "cloth"]
     /// In a region pack's file name, between the base pack's name and the region's
     /// ("Game.region-Vale-1_2.pack"), so players looking for "the" pack skip region packs.
     public static let regionPackMarker = ".region-"

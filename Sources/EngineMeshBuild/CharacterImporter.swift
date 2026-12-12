@@ -36,7 +36,7 @@ public struct CharacterImporter: AssetImporter {
 
     public var name: String { BuiltInImporterName.character }
     public var fileExtensions: [String] { ["character"] }
-    public var version: Int { 4 }
+    public var version: Int { 5 }
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
         let build: CharacterBuild
@@ -100,6 +100,12 @@ public struct CharacterImporter: AssetImporter {
             }
             let name = part.name == part.region.rawValue ? part.name.capitalized : part.name
             scene.add(name: "Body \(name)", transform: Transform(), parent: root, path: stem + "/" + label, components: components)
+        }
+
+        // Cloth garments (Roadmap 6A): fitted sheets skinned to a bone, simulated by a `Cloth`.
+        for name in build.cloth.keys.sorted() {
+            addCloth(name: name, value: build.cloth[name]!, rig: rig, boneIDs: boneIDs, skin: skin, root: root, stem: stem,
+                     &context, &asset, &namer, &scene)
         }
 
         // Clips and the Animator.
@@ -209,6 +215,64 @@ public struct CharacterImporter: AssetImporter {
         for part in attachment.partColors.keys.sorted() where !parts.contains(part) {
             context.warn("attachment '\(attachment.name)': partColors names no part '\(part)' in '\(attachment.asset)'")
         }
+    }
+
+    /// One `cloth` garment: its sheet fitted to the rig (`CharacterRig.clothFit`), skinned to the
+    /// fit's bone, with the `.cloth` file's material and a `Cloth` whose colliders ride the bones.
+    private func addCloth(name: String, value: String, rig: CharacterRig, boneIDs: [Int], skin: JSONValue, root: Int, stem: String,
+                          _ context: inout ImportContext, _ asset: inout ImportedAsset, _ namer: inout SubAssetNamer,
+                          _ scene: inout CharacterScene) {
+        let owner = "cloth[\(name)]"
+        let value = value.trimmingCharacters(in: .whitespaces)
+        var path = value.hasPrefix("Assets/") ? String(value.dropFirst("Assets/".count)) : value
+        if value.hasPrefix(AssetReference.scheme), let reference = AssetReference(value),
+           let found = context.assetsByPath.first(where: { $0.value == reference.asset })?.key {
+            path = found
+        }
+        let depth = context.assetPath.split(separator: "/").count - 1
+        guard let id = context.assetsByPath[path], path.lowercased().hasSuffix(".cloth"),
+              let data = try? context.readDependency(relativePath: String(repeating: "../", count: depth) + path),
+              let profile = try? ClothProfile.decode(data) else {
+            context.warn("\(owner): '\(value)' isn't a readable .cloth file")
+            return
+        }
+        guard var fit = rig.clothFit(profile) else {
+            context.warn("\(owner): shape 'mesh' simulates an existing mesh; a character needs a cape, skirt or panel")
+            return
+        }
+        if !profile.bone.isEmpty && rig.index(of: profile.bone) == nil {
+            context.warn("\(owner): the \(rig.template.rawValue) template has no bone '\(profile.bone)'; using '\(rig.bones[fit.bone].name)'")
+        }
+        var sized = profile
+        sized.size = fit.size
+        guard var sheet = ClothGarment.mesh(sized, skinJoint: UInt16(fit.bone)) else { return }
+        for v in sheet.vertices.indices {
+            let p = fit.placement * Vec4(sheet.vertices[v].position, 1)
+            sheet.vertices[v].position = Vec3(p.x, p.y, p.z)
+        }
+        let label = "cloth \(name)"
+        let meshID = namer.id(kind: "mesh", name: label, index: 0)
+        asset.add(meshID, name: label, .mesh(sheet))
+        let renderer = MeshRenderer(mesh: MeshHandle(context.reference(meshID)),
+                                    material: MaterialHandle(AssetReference(id, subAsset: ClothResolver.materialSubAsset)))
+        if !profile.collide { fit.colliders = [] }
+        var cloth = Cloth(cloth: AssetReference(id).description, collidesWithCharacters: true)
+        cloth.colliders = fit.colliders.map { ClothBodyCollider(center: $0.center, radius: $0.radius, end: $0.end) }
+        var clothJSON = (try? AssetJSON.value(cloth)) ?? .null
+        // Each collider rides its bone's entity.
+        if case .object(var object) = clothJSON, case .array(var list)? = object["colliders"] {
+            for (i, collider) in fit.colliders.enumerated() where i < list.count {
+                if case .object(var entry) = list[i] {
+                    entry["entity"] = CharacterScene.entity(boneIDs[collider.bone])
+                    list[i] = .object(entry)
+                }
+            }
+            object["colliders"] = .array(list)
+            clothJSON = .object(object)
+        }
+        let components: [String: JSONValue] = ["MeshRenderer": (try? AssetJSON.value(renderer)) ?? .null, "Skin": skin,
+                                               Cloth.componentName: clothJSON]
+        _ = scene.add(name: "Cloth \(name.capitalized)", transform: Transform(), parent: root, path: stem + "/" + label, components: components)
     }
 
     /// The `.groom` `value` names (a path under `Assets/` or "asset:<id>"), read as a dependency (for

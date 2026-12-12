@@ -151,6 +151,9 @@ public final class ScenePlayback {
         }
     }
 
+    /// Steps the scene's `Cloth` (Roadmap 6A).
+    public private(set) var clothSystem: ClothSystem?
+
     private func addSystems() {
         runtime.apply(to: world)
         // Localization: the project's `.strings` files in `Localization.current`, reloaded as they change.
@@ -177,6 +180,8 @@ public final class ScenePlayback {
         world.useWeatherAssets { [assets] in assets() }
         // Water (Roadmap 5A): `.water` files for the renderer and buoyancy.
         world.useWaterAssets { [assets] in assets() }
+        // Cloth (Roadmap 6A): `Cloth` components stepped at the fixed step after animation.
+        clothSystem = world.addClothSimulation(assets: { [assets] in assets() })
         if world.existingStore(WeatherVolume.self) != nil {
             world.addCameraWeatherSystem()
             if let audio { world.addWeatherAudio(audio) }
@@ -269,6 +274,9 @@ public final class ScenePlayback {
         world.removeSystem(named: Self.spriteSystem)
         world.removeSystem(named: Self.behaviorSystem)
         world.removeSystem(named: Self.animationSystem)
+        world.removeSystem(named: ClothSystem.systemName)
+        clothSystem?.removeAll(from: world)
+        clothSystem = nil
         world.removeWorldStreaming()
         spatialAudio?.remove()
         spatialAudio = nil

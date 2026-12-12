@@ -405,6 +405,11 @@ public struct CharacterBuild: Codable, Equatable, Sendable {
     /// `.groom` file (path under `Assets/` or "asset:<id>"). Skinned with the body, so it follows
     /// the animation. Not in `init`'s parameters: set it after.
     public var grooms: [String: String] = [:]
+    /// Simulated cloth worn by the character (Roadmap 6A): a garment name ("cape", "skirt"…) → a
+    /// `.cloth` file (path under `Assets/` or "asset:<id>"). Its `cape` / `skirt` / `panel` sheet is
+    /// fitted to the rig, skinned to its `bone` (chest for capes, hips for skirts) and kept out of
+    /// the body by capsules on the bones. Not in `init`'s parameters: set it after.
+    public var cloth: [String: String] = [:]
     /// Health, hurtboxes on the bones and attack hitboxes (CharacterCombat.swift); nil: none. Not
     /// in `init`'s parameters: set it after.
     public var combat: CharacterCombat?
@@ -426,7 +431,7 @@ public struct CharacterBuild: Codable, Equatable, Sendable {
         self.ik = ik
     }
 
-    private enum CodingKeys: String, CodingKey { case template, style, proportions, colors, attachments, clips, defaultClip, smooth, segments, ragdoll, ik, grooms, combat }
+    private enum CodingKeys: String, CodingKey { case template, style, proportions, colors, attachments, clips, defaultClip, smooth, segments, ragdoll, ik, grooms, cloth, combat }
 
     /// A `clips` entry: a stock name, or a clip from another asset.
     private enum ClipEntry: Decodable {
@@ -458,6 +463,7 @@ public struct CharacterBuild: Codable, Equatable, Sendable {
                   ragdoll: try c.decodeIfPresent(CharacterRagdoll.self, forKey: .ragdoll),
                   ik: try c.decodeIfPresent(CharacterIK.self, forKey: .ik))
         grooms = try c.decodeIfPresent([String: String].self, forKey: .grooms) ?? [:]
+        cloth = try c.decodeIfPresent([String: String].self, forKey: .cloth) ?? [:]
         combat = try c.decodeIfPresent(CharacterCombat.self, forKey: .combat)
         style = try c.decodeIfPresent(CharacterStyle.self, forKey: .style) ?? .realistic
     }
@@ -479,6 +485,7 @@ public struct CharacterBuild: Codable, Equatable, Sendable {
         try c.encodeIfPresent(ragdoll, forKey: .ragdoll)
         try c.encodeIfPresent(ik, forKey: .ik)
         if !grooms.isEmpty { try c.encode(grooms, forKey: .grooms) }
+        if !cloth.isEmpty { try c.encode(cloth, forKey: .cloth) }
         try c.encodeIfPresent(combat, forKey: .combat)
     }
 
@@ -546,6 +553,9 @@ public struct CharacterBuild: Codable, Equatable, Sendable {
         }
         for region in grooms.keys.sorted() where CharacterRegion(rawValue: region) == nil {
             problems.append("grooms: '\(region)' isn't a body region (\(CharacterRegion.allCases.map(\.rawValue).joined(separator: ", ")))")
+        }
+        for (name, file) in cloth.sorted(by: { $0.key < $1.key }) where name.isEmpty || file.trimmingCharacters(in: .whitespaces).isEmpty {
+            problems.append("cloth: '\(name)' needs a garment name and a .cloth file")
         }
         if !clipNames.isEmpty && !clipNames.contains(defaultClip) {
             problems.append("defaultClip '\(defaultClip)' isn't one of the clips; the Animator starts in '\(clipNames[0])'")
