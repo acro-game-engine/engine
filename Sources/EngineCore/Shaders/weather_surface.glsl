@@ -23,6 +23,19 @@
 //   top-down snow map): upward-facing open surfaces, the threshold lowered by the cover amount
 //   and broken up by noise, turn white, rough and non-metallic, their normals bent upward. Falling
 //   ash settles the same way, dark grey.
+// - Puddles form only on flat ground: where the geometric normal turns by less than 0.15 per meter
+//   (its screen derivatives over the position's), so props, spheres and characters don't get
+//   mirror caps on their tops.
+// - Puddle reflections (Roadmap 9A): the puddle is a near-mirror, so the lit shader's reflection
+//   chain applies to it as to any glossy surface: the screen-space reflection (8A, when the frame
+//   has it) over the reflection probes over the sky. weatherRippleReflection reads the
+//   screen-space record a few texels off the pixel, along the ripples' tilt, so the mirrored scene
+//   wobbles with the rings.
+// - Skin (SKIN_SHADING: mesh_skin_weather.frag) gets wet like any surface (Lagarde's model leaves
+//   smooth skin as dark but glossier, plus a slight darkening of its own) and snowy where it faces
+//   up; eyes stay as they are. Fur (FUR_WEATHER: mesh_fur_weather.frag, weatherFur) darkens,
+//   clumps into a glossier coat and gathers snow on its tips where it faces up. Skinned meshes are
+//   left out of the occlusion map, so a character is sheltered by roofs, never by itself.
 
 #ifndef WEATHER_NO_MAP
 layout(set = 2, binding = 27, std430) readonly buffer WeatherOcclusion {
@@ -33,6 +46,7 @@ layout(set = 2, binding = 27, std430) readonly buffer WeatherOcclusion {
 float wWet = 0.0;
 float wPuddle = 0.0;
 float wSnow = 0.0;
+vec2 wRipple = vec2(0.0);
 
 float weatherHash(vec2 p) {
     uvec2 q = uvec2(ivec2(floor(p)) + ivec2(32768));
@@ -97,6 +111,8 @@ void weatherSurface(inout vec3 n, inout vec3 albedo) {
     float wetness = frame.weather.x, puddles = frame.weather.y, snowCover = frame.weather.z;
     if (wetness + puddles + snowCover <= 0.0) return;
     vec3 ng = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+    // How fast the normal turns per meter (taken before any branch: derivatives).
+    float curvature = length(fwidth(ng)) / max(length(fwidth(vWorldPos)), 1e-6);
     float exposure = weatherExposure(vWorldPos, ng);
     if (exposure <= 0.0) return;
     float up = ng.y;
@@ -108,11 +124,16 @@ void weatherSurface(inout vec3 n, inout vec3 albedo) {
     // Wet everywhere in the open (less on walls), puddles in flat spots.
     wWet = wetness * exposure * mix(0.55, 1.0, clamp(up, 0.0, 1.0)) * (1.0 - wSnow);
     float level = weatherNoise(xz * 0.35) * 0.7 + weatherNoise(xz * 1.4) * 0.3;
-    wPuddle = clamp((puddles * 0.85 - level) / 0.12, 0.0, 1.0) * smoothstep(0.94, 0.99, up) * exposure * (1.0 - wSnow);
+    wPuddle = clamp((puddles * 0.85 - level) / 0.12, 0.0, 1.0) * smoothstep(0.94, 0.99, up) * exposure * (1.0 - wSnow)
+        * (1.0 - smoothstep(0.08, 0.15, curvature));
+#ifdef SKIN_SHADING
+    wPuddle = 0.0;
+#endif
     wWet = max(wWet, wPuddle);
     if (wPuddle > 0.0) {
         vec2 ripple = frame.weatherInfo.y > 0.0 ? weatherRipples(xz, frame.weather.w, frame.weatherInfo.y) * frame.weatherInfo.y : vec2(0.0);
         n = normalize(mix(n, normalize(ng + vec3(ripple.x, 0.0, ripple.y)), wPuddle));
+        wRipple = ripple * wPuddle;
     }
     if (wSnow > 0.0) {
         vec3 bumpy = normalize(vec3(0.0, 1.0, 0.0) + vec3(grain - 0.5, 0.0, weatherNoise(xz * 6.1 + 7.0) - 0.5) * 0.25);
@@ -138,7 +159,54 @@ void weatherPBR(inout vec3 albedo, inout float metallic, inout float roughness) 
     roughness = mix(roughness, 0.75, wSnow);
     metallic = mix(metallic, 0.0, wSnow);
     roughness = clamp(roughness, 0.045, 1.0);
+#ifdef SKIN_SHADING
+    // Smooth skin isn't porous, but a film of water still deepens its color a little.
+    albedo *= mix(1.0, 0.85, wWet);
+#endif
 }
+
+#if !defined(NO_SCREEN_SPACE) && !defined(FUR_WEATHER)
+// Puddles: the screen-space reflection (sharp level) read from the texel the ripples' tilt points
+// at, a few texels off this pixel, when that texel holds the same surface (else as it was).
+void weatherRippleReflection(inout ScreenSpaceLight s, vec3 p) {
+    if (wPuddle <= 0.0 || dot(wRipple, wRipple) < 1e-6 || (screenSpaceEffects() & 4) == 0) return;
+    int width = int(frame.screenSpace.x), height = int(frame.screenSpace.y);
+    int count = width * height;
+    vec2 at = vec2(ivec2(gl_FragCoord.xy)) / float(1 << int(frame.screenSpace.z)) + vec2(wRipple.x, -wRipple.y) * 10.0;
+    ivec2 q = clamp(ivec2(floor(at + 0.5)), ivec2(0), ivec2(width - 1, height - 1));
+    int qi = q.y * width + q.x;
+    float distance = length(frame.cameraPos.xyz - p);
+    float tolerance = 0.03 * distance + 0.05;
+    if (abs(uintBitsToFloat(screenSpaceRecord.words[qi] & 0xffffff00u) - distance) > tolerance) return;
+    vec2 c = unpackHalf2x16(screenSpaceRecord.words[5 * count + qi]);
+    if (c.x <= 0.01) return;
+    s.sharp = screenSpaceRGB9E5(screenSpaceRecord.words[4 * count + qi]);
+    s.confidence.x = c.x;
+}
+#endif
+
+#ifdef FUR_WEATHER
+// Fur in the weather (mesh_fur_weather.frag): `along` 0 at the root ... 1 at the tip. Wet fur
+// darkens a lot (water fills the gaps between fibers; Lagarde's porous case) and its strands
+// clump into a smoother, glossier coat; snow settles on the tips where the coat faces up.
+void weatherFur(inout vec3 albedo, inout float roughness, inout float specular, float along) {
+    float wetness = frame.weather.x, snowCover = frame.weather.z;
+    if (wetness + snowCover <= 0.0) return;
+    vec3 ng = normalize(vNormal);
+    float exposure = weatherExposure(vWorldPos, ng);
+    if (exposure <= 0.0) return;
+    float grain = weatherNoise(vWorldPos.xz * 9.0) * 0.6 + weatherNoise(vWorldPos.xz * 31.0) * 0.4;
+    float snow = snowCover * exposure * smoothstep(0.0, 0.2, ng.y + (grain - 0.5) * 0.4 - mix(1.05, 0.2, snowCover))
+        * smoothstep(0.35, 0.9, along);
+    float wet = wetness * exposure * mix(0.6, 1.0, clamp(ng.y, 0.0, 1.0)) * (1.0 - snow);
+    albedo *= mix(1.0, 0.45, wet);
+    roughness *= mix(1.0, 0.65, wet);
+    specular *= 1.0 + 1.5 * wet;
+    vec3 cover = frame.weatherInfo.z > 0.0 ? vec3(frame.weatherInfo.z) * vec3(1.0, 0.95, 0.9) : vec3(0.86, 0.88, 0.92);
+    albedo = mix(albedo, cover, snow);
+    specular *= 1.0 - 0.7 * snow;
+}
+#endif
 
 // Blinn-Phong materials: darker when wet.
 void weatherBlinnPhong(inout vec3 albedo) {

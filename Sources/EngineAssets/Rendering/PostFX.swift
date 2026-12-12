@@ -65,6 +65,7 @@ extension PostProcessSettings {
         if screenSpaceReflectionsDistance <= 0 || screenSpaceReflectionsDistance > 200 {
             out.append("screenSpaceReflectionsDistance \(screenSpaceReflectionsDistance) m is outside 0...200")
         }
+        if rainOnLens < 0 || rainOnLens > 1 { out.append("rainOnLens \(rainOnLens) is outside 0...1") }
         return out
     }
 
@@ -122,6 +123,7 @@ extension PostProcessSettings {
                                                    screenSpaceReflectionsIntensity, other.screenSpaceReflectionsIntensity)
         r.screenSpaceReflectionsMaxRoughness = mix(screenSpaceReflectionsMaxRoughness, other.screenSpaceReflectionsMaxRoughness)
         r.screenSpaceReflectionsDistance = mix(screenSpaceReflectionsDistance, other.screenSpaceReflectionsDistance)
+        r.rainOnLens = mix(rainOnLens, other.rainOnLens)
         // The color vision filter switches at a half like the tonemapper; the same one fades its strength.
         if colorblind == other.colorblind && colorblindSimulate == other.colorblindSimulate {
             r.colorblindStrength = mix(colorblindStrength, other.colorblindStrength)

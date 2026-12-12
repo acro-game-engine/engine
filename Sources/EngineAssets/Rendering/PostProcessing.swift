@@ -127,6 +127,11 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
     public var screenSpaceReflectionsIntensity: Float
     public var screenSpaceReflectionsMaxRoughness: Float
     public var screenSpaceReflectionsDistance: Float
+    /// Raindrops on the lens (Roadmap 9A; SceneRenderer+Weather.swift): while the camera is under
+    /// the open sky in rain (a `WeatherVolume`'s weather), drops land on the lens, distorting the
+    /// view, and dry off a few seconds after it goes under cover. 0 (the default) turns them off;
+    /// 1 is full strength. Off on the low quality preset.
+    public var rainOnLens: Float
 
     /// The scene's color vision filter as a `ColorVisionFilter`.
     public var colorVision: ColorVisionFilter {
@@ -150,7 +155,9 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
                 ambientOcclusion: Bool = false, ambientOcclusionIntensity: Float = 1, ambientOcclusionRadius: Float = 0.6,
                 screenSpaceGI: Bool = false, screenSpaceGIIntensity: Float = 1, screenSpaceGIDistance: Float = 4,
                 screenSpaceReflections: Bool = false, screenSpaceReflectionsIntensity: Float = 1,
-                screenSpaceReflectionsMaxRoughness: Float = 0.6, screenSpaceReflectionsDistance: Float = 20) {
+                screenSpaceReflectionsMaxRoughness: Float = 0.6, screenSpaceReflectionsDistance: Float = 20,
+                rainOnLens: Float = 0) {
+        self.rainOnLens = rainOnLens
         self.ambientOcclusion = ambientOcclusion
         self.ambientOcclusionIntensity = ambientOcclusionIntensity
         self.ambientOcclusionRadius = ambientOcclusionRadius
@@ -204,6 +211,7 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
         case ambientOcclusion, ambientOcclusionIntensity, ambientOcclusionRadius
         case screenSpaceGI, screenSpaceGIIntensity, screenSpaceGIDistance
         case screenSpaceReflections, screenSpaceReflectionsIntensity, screenSpaceReflectionsMaxRoughness, screenSpaceReflectionsDistance
+        case rainOnLens
     }
 
     /// Missing keys take their defaults, so scene files stay loadable when fields are added.
@@ -253,6 +261,7 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
             ?? d.screenSpaceReflectionsMaxRoughness
         screenSpaceReflectionsDistance = try c.decodeIfPresent(Float.self, forKey: .screenSpaceReflectionsDistance)
             ?? d.screenSpaceReflectionsDistance
+        rainOnLens = try c.decodeIfPresent(Float.self, forKey: .rainOnLens) ?? d.rainOnLens
     }
 
     /// Whether any screen-space lighting effect (ambient occlusion, indirect diffuse light,
@@ -295,6 +304,8 @@ public struct PostProcessSettings: Component, Codable, Equatable, Sendable {
             "screenSpaceReflectionsMaxRoughness": FieldHints(range: 0.05...1, step: 0.05, displayName: "SSR max roughness",
                                                              tooltip: "Rougher surfaces keep the probes' reflection"),
             "screenSpaceReflectionsDistance": FieldHints(range: 1...200, step: 1, displayName: "SSR distance (m)", tooltip: "How far rays search"),
+            "rainOnLens": FieldHints(range: 0...1, step: 0.05, displayName: "Rain on lens",
+                                     tooltip: "Raindrops on the lens under the open sky in rain (0 off); off on low quality"),
         ]
     }
 

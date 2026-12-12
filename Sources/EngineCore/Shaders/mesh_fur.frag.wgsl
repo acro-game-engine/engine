@@ -1,7 +1,7 @@
 // Generated from mesh_fur.frag by Scripts/compile-shaders.sh — do not edit.
 // Edit the GLSL and rerun the script (needs glslc, spirv-cross, spirv-opt and naga-cli).
 // spirv-fnv1a64: b15a44157edd5fb8
-// glsl-fnv1a64: be42f480620b7c36
+// glsl-fnv1a64: 18c4b8dc0e77d9c7
 
 diagnostic(off, derivative_uniformity);
 

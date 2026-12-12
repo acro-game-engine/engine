@@ -49,9 +49,10 @@
 // calls skinShade / eyeShade instead, and a pixel the screen-space subsurface pass scatters
 // writes -(1 + its specular luminance) to alpha. Every other variant compiles exactly as before.
 //
-// Weather (WEATHER_SURFACE, defined by mesh*_weather.frag and mesh_terrain_weather.frag; see
-// weather_surface.glsl): wet, puddled and snowed surfaces under the open sky. Every other variant
-// compiles exactly as before.
+// Weather (WEATHER_SURFACE, defined by mesh*_weather.frag, mesh_skin_weather.frag and
+// mesh_terrain_weather.frag; see weather_surface.glsl): wet, puddled and snowed surfaces under the
+// open sky, puddles mirroring the scene through the screen-space reflections when the frame has
+// them. Every other variant compiles exactly as before.
 //
 // Material graphs (MATERIAL_GRAPH, defined by mesh_graph.frag; see MaterialGraphCompiler.swift):
 // graphSurface() computes the PBR inputs from the g* globals instead of the material's fixed
@@ -708,7 +709,12 @@ void main() {
     }
 #endif
 #ifdef WEATHER_SURFACE
+#ifdef SKIN_SHADING
+    // Eyes stay as they are.
+    if (skinPush.scatter.z < 0.5) weatherSurface(n, albedo);
+#else
     weatherSurface(n, albedo);
+#endif
 #endif
     bool pbr = material.emissive.w > 0.5;
     // params.z: a PBR material's translucency (leaves): light through it, and back faces keep their normals.
@@ -887,6 +893,9 @@ void main() {
         // Screen-space occlusion, indirect light and reflections, added as the difference they make.
         ScreenSpaceLight screenSpace;
         if (screenSpaceLight(vWorldPos, screenSpace)) {
+#if defined(WEATHER_SURFACE) && !defined(NO_SCREEN_SPACE)
+            weatherRippleReflection(screenSpace, vWorldPos);
+#endif
             vec3 ssIrradiance = screenSpaceIrradiance(screenSpace, ambientIrradiance, diffuseColor);
             vec3 ssReflected = screenSpaceReflection(screenSpace, ambientReflected, reflect(-v, sn), roughness);
             color += ((vec3(1.0) - specularAmbient) * diffuseColor * (ssIrradiance - ambientIrradiance)

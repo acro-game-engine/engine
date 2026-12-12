@@ -77,14 +77,17 @@ extension SceneRenderer {
     /// The most taps subsurface_blur.frag's kernel block holds.
     static let subsurfaceMaxTaps = 25
 
-    /// The skin shader variant (mesh_skin.frag, or mesh_skin_probes.frag while the frame has probes).
-    /// `painted`: with vertex paint (mesh_paint.vert, mesh_skin_paint(_probes).frag; never with `skinned`).
-    func skinShader(skinned: Bool, probes: Bool, painted: Bool = false) -> ShaderSource? {
-        let key = (painted ? 4 : skinned ? 2 : 0) + (probes ? 1 : 0)
+    /// The skin shader variant (mesh_skin.frag, or mesh_skin_probes.frag while the frame has probes,
+    /// mesh_skin_weather.frag (with the probes) while its weather wets or snows on surfaces).
+    /// `painted`: with vertex paint (mesh_paint.vert, mesh_skin_paint(_probes).frag; never with
+    /// `skinned` or `weather`).
+    func skinShader(skinned: Bool, probes: Bool, painted: Bool = false, weather: Bool = false) -> ShaderSource? {
+        let weather = weather && !painted
+        let key = (painted ? 4 : skinned ? 2 : 0) + (probes ? 1 : 0) + (weather ? 8 : 0)
         if let shader = subsurface.shaders[key] { return shader }
         do {
             let vertex = painted ? "mesh_paint" : skinned ? "mesh_skinned" : "mesh"
-            let fragment = (painted ? "mesh_skin_paint" : "mesh_skin") + (probes ? "_probes" : "")
+            let fragment = weather ? "mesh_skin_weather" : (painted ? "mesh_skin_paint" : "mesh_skin") + (probes ? "_probes" : "")
             let shader = try ShaderSource.load(vertex: vertex, fragment: fragment, bundle: .engineResources)
             subsurface.shaders[key] = shader
             return shader

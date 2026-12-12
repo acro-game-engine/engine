@@ -3540,12 +3540,16 @@ EngineAssets/Rendering/WeatherAsset.swift, EngineAssets/Audio/WeatherAudio.swift
 (and `NetGameplayServices.weather` in GameplayNet.swift, now a `UInt16` option set),
 EngineRendering/Rendering/SceneRenderer+Weather.swift, the shaders weather_surface.glsl (included by
 mesh_surface.glsl under `WEATHER_SURFACE`), mesh_weather / mesh_mask_weather / mesh_paint_weather /
-mesh_paint_mask_weather / mesh_terrain_weather.frag, weather_occlusion.comp, weather_precip.vert/.frag/.glsl and
+mesh_paint_mask_weather / mesh_terrain_weather / mesh_skin_weather / mesh_fur_weather.frag (fur's body is
+fur_shading.glsl, shared with mesh_fur.frag), weather_occlusion.comp, weather_precip.vert/.frag/.glsl and
 weather_screen.frag; MobBehavior.swift (`aggroRadius(of:against:)` times the `aggroRadius` modifier);
 VisualScriptWorldNodes.swift (`weather.get`, `weather.isRaining`, `weather.modifier`, `weather.force`);
 EditorCore/EditorWeatherCommands.swift and WeatherWorkspace.swift. Docs: docs/Builders.md "Weather Builder".
 Demo scene `weather` (`DEMO_WEATHER=<preset>|off`, `DEMO_FLASH=1`, `DEMO_TIME`, `DEMO_YAW`, `DEMO_PITCH`,
-`DEMO_DISTANCE`).
+`DEMO_DISTANCE`). Demo scene `weather9a` (samples Weather9AScene.swift): props standing in puddles, a shelter, a
+roofless courtyard marked by an indoor `WeatherVolume`, and a humanoid and a furred quadruped both in the open and
+under the roof. `W9A_SSR=0`, `W9A_LENS=0`, `W9A_INDOOR=0`, `W9A_CHARACTERS=0`, `W9A_VIEW=shelter|characters`,
+`DEMO_WEATHER`, `DEMO_TIME`; keys R (screen-space reflections), L (lens), W (next preset).
 
 Tests:
 - `WeatherTests` (10 tests):
@@ -3563,6 +3567,16 @@ Tests:
   - A loopback server replicates zone weather and its clock to two clients with skewed clocks, including a
     late joiner and a GM-forced storm.
   - The occlusion test, run on the CPU, shelters a floor under a roof but not the roof or the open yard.
+  - (9A) `rainOnLens` defaults to off, decodes when missing, warns outside 0...1 and blends; the 9A shader
+    files, defines and uniform layouts (`WeatherIndoorUniforms`, `WeatherScreenUniforms`).
+- `Weather9AGPUTests` (Metal and Vulkan, 96 x 64, a soaked custom profile; `W9A_DUMP=<dir>` writes the frames):
+  - a white block standing in a flat puddle shows in the puddle below it with screen-space reflections (more than
+    10 levels brighter than without), and the ground beside it barely changes;
+  - an indoor box volume with no roof mesh keeps its floor within 3 levels of dry, while the ground outside it
+    darkens by more than 15 (`weatherIndoorVolumesMapped == 1`);
+  - a skin sphere in the open changes by more than 3 levels when wet, a sphere under a roof by under 0.35x that;
+  - the lens gets wet (over 0.9) under the open sky and stays dry (under 0.05, `weatherLensExposed == false`)
+    under a roof; low quality and `rainOnLens = 0` turn it off.
 - `WeatherToolsTests`: new, edit by type, warnings, undo, assign, state, force, schedule determinism, examples.
 
 Research, done before writing any shader. Every source below was fetched and read unless noted:
@@ -3636,6 +3650,30 @@ draws:
 - rain shafts: six samples from 600 m to 8 km under the cloud base;
 - the flash in the sky.
 
+Roadmap 9A follow-up (puddle reflections, wet characters, indoor volumes in the map, rain on the lens):
+- Puddle reflections. The weather variants already include the light probes and the 8A screen-space record, so
+  wet surfaces take the screen-space reflections when the look turns them on, falling back to the reflection
+  probes and then the sky. In puddles the record is read at an offset set by the ripple normals
+  (`weatherRippleReflection`), so the reflected image wobbles with the rain. Puddles now need flat ground: the
+  normal's change per meter (`fwidth(n) / fwidth(p)`) must be under 0.08-0.15, which stops mirror caps on
+  spheres, props and characters.
+- Wet characters. Skin (`mesh_skin_weather.frag`; not the painted skin variant, and not the eyes) and fur
+  (`mesh_fur_weather.frag`, `FUR_WEATHER`) get weather variants. Skin uses the usual wet PBR terms with 15%
+  extra darkening and no puddles. Fur darkens to 0.45x, its roughness drops to 0.65x and its specular rises
+  2.5x; snow settles on strand tips whose normals face up. Skinned meshes, skin and fur are left out of the
+  occlusion map, so a character is sheltered by roofs but never by its own head. Clothing on skinned meshes
+  already used the generic weather variants.
+- Indoor volumes. weather_occlusion.comp takes up to 16 indoor volumes (boxes and spheres, not global ones) that
+  overlap the map, and raises each texel's top to the volume's top where a vertical line through the texel hits
+  it. Only the storage buffer gets this, not the depth texture, so splashes and precipitation are unaffected.
+  Indoor volumes that aren't mapped (WebGL 2, more than 16, outside the map) still keep surfaces dry the old way,
+  through `outdoors` at the camera.
+- Rain on the lens. `PostProcessSettings.rainOnLens` (0...1, default 0) draws two layers of hashed drops in the
+  weather screen pass: each drop lives 2.5-6 s, a third of them run down, and each refracts a flipped, blurred
+  (three taps) piece of the scene with a darker rim and a highlight. The amount follows rain x outdoors x
+  exposure, where exposure is the occlusion map's texel above the camera, read back without a stall; it rises
+  with a 1.5 s time constant and dries with 5 s. Off on low quality.
+
 Diagnosis while tuning (Metal, 2560 x 1440, high quality, the `weather` scene, crops at 1x and 3x):
 1. The first storm flash washed the whole frame out to white. The flash was added as absolute light (image-based
    lighting x4, plus 1.6 of sky radiance). It now multiplies the light already there, so it reads at any hour
@@ -3672,7 +3710,19 @@ each pass ran:
   rise with ultra's contact-shadow pass (0.7 → 2.8 ms), so they are probably GPU timestamps attributed wrongly
   under contention. They were not measured in isolation.
 
+9A costs, Apple M5, 1280 x 720, high, release, `ENGINE_SCREENSHOT_FRAME=300 ENGINE_VSYNC=0`, the `weather9a`
+scene, while another agent was building (allow ±0.3 ms):
+- rain on the lens: weather screen pass 0.28 ms with it, 0.21 ms without (+0.07 ms Metal; Vulkan 0.06 ms both);
+- indoor volumes in the map: weather occlusion 0.06 ms with, 0.05 ms without;
+- puddle screen-space reflections: the 8A passes (prep, ssr, denoise, blur) cost 0.55 ms, and the scene pass rises
+  from 5.65 to 6.05 ms; frame GPU 11.1 → 11.8 ms;
+- the characters view (two humanoids, two furred quadrupeds close up): scene pass 9.15 ms in rain, 5.69 ms clear.
+  That includes the precipitation and every weather variant, not only the skin and fur ones; it wasn't isolated.
+
 Backends:
+- 9A: the `weather9a` frame renders identical on Metal and Vulkan (MoltenVK). The new and changed shaders compile
+  to WGSL and GLSL ES (`mesh_skin_weather` and `mesh_fur_weather` with `-DWEATHER_NO_MAP` for WebGL 2); the plain
+  mesh and fur outputs did not change apart from fur's hash header. Not run in a browser.
 - Vulkan (MoltenVK): rain, snow and the storm with a flash render byte-identical to Metal, except 2 sky pixels
   that differ by one level in rain.
 - The `atmosphere`, `sky` and `pbr` scenes render byte-identical on Metal and Vulkan with this branch. They
@@ -3683,23 +3733,27 @@ Backends:
 
 Gaps:
 - WebGL 2's lit shaders don't read the occlusion map (it has no storage buffers), so surfaces under roofs get
-  wet and snowy there too. Its precipitation should still be culled by the map (vertex-stage read; unverified in a browser).
-- Puddles reflect only the sky and image-based lighting (no screen-space or planar reflection), so objects
-  standing in a puddle look a little like they float over a bright patch.
-- These don't get wet or snowy: skin, fur, transparent surfaces, and material-graph materials other than
-  terrains. Characters stay dry.
-- Missing effects: raindrops on glass or the camera lens, drips from roof edges, wet footprints, snow
-  deformation, and snow on vertical surfaces beyond the noise.
+  wet and snowy there too, and indoor volumes don't enter a map there. The lens has no exposure readback on
+  WebGL 2 either, so it follows the conditions at the camera only. Precipitation should still be culled by the
+  map (vertex-stage read; unverified in a browser).
+- Puddle reflections are screen-space: what is off screen or hidden falls back to the probes and the sky, and
+  they need the look's `screenSpaceReflections` (not on low). No planar reflections.
+- Material-graph materials other than terrains, the painted skin variant and transparent surfaces don't get wet
+  or snowy (a graph weather variant needs a new template and body swaps in every graph back end).
+- Characters are not in the occlusion map, so they don't shelter each other or what is under them (a character
+  standing in rain leaves no dry patch).
+- Rain splashes and precipitation ignore mapped indoor volumes (they read the depth texture, which has no
+  volumes), so rain can fall into a roofless courtyard seen from outside it.
+- Missing effects: drips from roof edges, wet footprints, snow deformation, snow on vertical surfaces beyond the
+  noise, and drops on in-world glass (the lens drops are a screen effect only).
 - The occlusion map covers 80 m around the camera; beyond it, everything counts as open sky. Moving objects lag
   up to 4 frames in it.
-- Indoor `WeatherVolume`s mask the conditions at the camera (sounds, dust, precipitation) but aren't drawn into
-  the occlusion map. The floor inside an indoor volume with no roof mesh still gets wet.
 - Rain shafts are a 2D screen-space approximation under the cloud base, not part of the volumetric cloud march,
   so they don't follow the actual clouds. There is still only one cloud layer.
 - Lightning lights the scene uniformly (no direction and no shadows from the bolt). The bolt is a single
   ribbon, not branched.
-- Dust, sky fog, rain shafts and the sky flash belong to the game camera's post-processing, so the editor's
-  Scene view, the Weather tab and `weather.preview` don't show them.
+- Dust, sky fog, rain shafts, the sky flash and the lens drops belong to the game camera's post-processing, so
+  the editor's Scene view, the Weather tab and `weather.preview` don't show them.
 - Settled ash reuses the snow cover with a grey color: there is one cover amount for both.
 - The weather clock is the wall clock (UTC) by default, so zone servers agree only as well as their clocks do
   (clients take the server's clock).
@@ -3707,7 +3761,8 @@ Gaps:
 - Neighbor zones blend only where the zone server's world has their volumes (border mirrors).
 - The sounds are synthesized placeholders (filtered noise). Indoors they only drop to a third of their volume;
   there is no occlusion or reverb change.
-- The GPU numbers were taken while other agents were building; the ultra occlusion figure needs a clean run.
+- The GPU numbers were taken while other agents were building; the ultra occlusion figure and the skin and fur
+  variant costs need a clean, isolated run.
 
 ### Water (`.water`, `WaterBody`, `Buoyancy`, `world.water`, Roadmap 5A)
 
