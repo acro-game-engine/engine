@@ -89,6 +89,8 @@ public final class PhysicsWorld {
 
     // ECS bookkeeping (PhysicsECS.swift).
     var bodyForEntity: [Entity: Int] = [:]
+    /// The last step's `Buoyancy` results (Buoyancy.swift).
+    var buoyancyStates: [Entity: BuoyancyState] = [:]
     var jointForEntity: [Entity: Int] = [:]
     /// Ragdoll bodies and joints (Ragdoll.swift).
     let ragdolls = RagdollRuntime()

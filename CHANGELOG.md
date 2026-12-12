@@ -4,6 +4,9 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+- Water (Roadmap 5A; Tools.md "Water"). `.water` profiles (`WaterProfile`, `WaterImporter`, presets ocean, lake, pond, river, tropical, storm, swamp): Gerstner waves, listed or made from the wind (Pierson-Moskowitz), body and shallow colors, absorption or clarity, roughness, refraction, reflectivity, foam, ripples, river flow, density and drag. `WaterBody` places an ocean (follows the camera), a box (a lake) or a river along points; `world.water` (`WaterNode`) answers the surface height, normal, depth and current anywhere with the same wave formula the GPU draws. `Buoyancy` floats rigid bodies on it from sample points, with drag toward the water's velocity (`PhysicsWorld.buoyancy(of:)`). The game camera composites the water after the scene (refraction, Beer-Lambert depth color, screen-space reflections falling back to probes and the sky, the sun's glint, crest and shore foam from the scene's depth, fog); editor views and hosts without post-processing draw a forward version in the scene pass. `WaterHooks.lake` (fill a terrain's basin to a height) and `WaterHooks.river` (a river along a path's samples) back the editor's `water.lake` and `water.river`. `World.useWaterAssets`; games and scene playback read `.water` files. Shaders water_common.glsl, water.vert, water_info.frag, water_shading.glsl, water_composite.frag, water_forward.frag.
+
 ## [1.0.0] - 2026-12-11
 
 The first release of the split repositories. The editor's downloads, and the releases its updater installs, are now published by [acro-game-engine/editor](https://github.com/acro-game-engine/editor/releases); this repository's releases are the engine's source.

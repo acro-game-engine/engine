@@ -222,6 +222,7 @@ public struct AssetImporterRegistry: Sendable {
         registry.register(PostFXImporter())
         registry.register(SkyImporter())
         registry.register(WeatherImporter())
+        registry.register(WaterImporter())
         registry.register(WorldImporter())
         registry.register(LUTImporter())
         registry.register(DataTableImporter())

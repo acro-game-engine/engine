@@ -3512,6 +3512,77 @@ Gaps:
   there is no occlusion or reverb change.
 - The GPU numbers were taken while other agents were building; the ultra occlusion figure needs a clean run.
 
+### Water (`.water`, `WaterBody`, `Buoyancy`, `world.water`, Roadmap 5A)
+
+`.water` profiles (`WaterProfile`; `WaterImporter`; presets ocean, lake, pond, river, tropical, storm, swamp)
+describe a surface: `waves` (up to 8 Gerstner waves: direction, wavelength, amplitude, steepness, speed,
+phase) or, when empty, waves made from `wind` / `windDirection` / `spread` / `choppiness` / `seed` (a
+Pierson-Moskowitz sea: peak wavelength 2πg/(0.877 g/U)² … `WaterProfile.windWaves`), `waveScale`; the
+look (`color` scattered by deep water, `shallowColor`, Beer-Lambert `absorption` per meter or `clarity` in
+meters, `roughness`, `refraction`, `reflectivity`, `screenSpaceReflections`), `foam` (`shoreDepth`,
+`crests`, `amount`, `color`, `scale`), `ripples` / `rippleScale`, `flowSpeed` (rivers), and for buoyancy
+`density` and `drag`. Out-of-range values come back as warnings (`validationWarnings`).
+
+`WaterBody` places a surface: `profile` (a path, `asset:<id>` or `preset:<name>`), `shape` `ocean`
+(endless, a camera-following ring), `box` (`size` in XZ: a lake; the ground cuts the shore) or `river`
+(`points` along the centerline in world space, `width`, the current along it at `flowSpeed`, -1 = the
+profile's); the entity's Y is the rest height; `priority` picks between overlapping bodies. `world.water`
+(`WaterNode`) resolves bodies (cached), and answers `sample(at:time:)` (body, surface height, normal, flow),
+`height(at:)` and `depth(at:)`. The CPU height query inverts the horizontal Gerstner displacement with four
+fixed-point steps (`WaterWaveSet.restPoint`), the same formula water_common.glsl uses, so floating bodies sit
+on the drawn surface. `WaterNode.clock` sets the wave clock (tests and screenshots); wave time wraps hourly.
+
+`Buoyancy` (EnginePhysics) floats a `RigidBody`: sample `points` (default the collider's eight bounds
+corners pulled in a quarter, and its center), `volume` (0: mass / collider density), `depthRange` (0: half the bounds height),
+`linearDrag` (default 2.5 per second, toward the water's velocity, so rivers carry things),
+`angularDrag`, `buoyancyScale`. Each submerged point lifts by ρ g V / N times how deep it is in
+`depthRange`. `PhysicsWorld.buoyancy(of:)` reports the submerged fraction and force. Runs in the physics
+system before the step.
+
+Rendering (SceneRenderer+Water.swift; shaders water_common.glsl, water.vert, water_info.frag,
+water_shading.glsl, water_composite.frag, water_forward.frag). At most four bodies a frame (nearest first,
+by priority). Grids: a box is up to 256² cells, the ocean a 2 m-snapped camera-centered ring that
+coarsens outward, a river a strip about a meter per row with the flow in its vertices.
+- Game camera (`prepare` with a post-processor): `renderShadows` draws the water's depth and an info
+  target (body index and river flow) and finds the scene's depth (a shared prepass, or its own); a scene
+  effect after aerial perspective composites the water: refraction (offset by the normal, less where the
+  water is thin; refracted samples in front of the surface are rejected), Beer-Lambert absorption over the
+  view ray's distance through the water, scattered body light, screen-space reflections (24 steps, 4
+  bisections) falling back to the reflection probes and the sky, the sun's glint, crest foam (from the waves'
+  Jacobian) and shore foam where the water over geometry is shallower than `foam.shoreDepth` (also around
+  floating things; on steep geometry the band narrows by the slope of the bed, reconstructed from the depth),
+  then the scene's fog.
+- Editor views (`renderView`) and hosts without post-processing: `water_forward.frag` draws in the scene
+  pass after transparent glass and before particles, premultiplied over what's behind: the body color for
+  a nominal 3 m of water, reflections from probes and sky, glint and crest foam. No refraction, screen-space
+  reflections or shore foam there.
+Checked on Metal and Vulkan (the GPU tests and the demo). The shaders have WebGPU and WebGL 2 variants (WebGL 2
+reads the probes from a data texture) that compile but have not been run in a browser.
+
+Builder hooks:
+- Terrain: `water.lake` floods a placed terrain from a point (default its lowest) over every grid sample
+  below `level` and puts a `WaterBody` box over what it reached (`WaterHooks.lake`).
+- Path: `water.river` puts a river `WaterBody` along a placed `.path`'s samples, at its water strip's
+  height and width (`WaterHooks.river`).
+
+Editor: EditorCore/EditorWaterCommands.swift (`water.new`, `.get`, `.set`, `.edit`, `.place`, `.lake`,
+`.river`, `.sample`, `.preview`, `.examples`) and WaterWorkspace.swift (the Water tab, `water.open`);
+`WaterBody` and `Buoyancy` in the component catalog. Docs: docs/Builders.md "Water Builder". Demo scene
+`water` (samples; `DEMO_WATER=<preset>`, `DEMO_RIVER=0`, `DEMO_TIME`, `DEMO_YAW`, `DEMO_PITCH`,
+`DEMO_DISTANCE`; W cycles presets).
+
+Tests: `WaterTests` (profiles decode with defaults and warn; wind waves follow Pierson-Moskowitz; the height
+query matches the displaced surface; normals match finite differences; bodies by shape and priority; light
+bodies float at their density and heavy ones sink; floaters ride waves and drift with a river; meshes cover
+their shapes; on Metal and Vulkan, views draw the water in the scene pass and the game camera renders the
+depth and info passes). Editor `WaterToolsTests` (new / edit / set / undo / place / sample / examples; a lake
+filling a terrain bowl and a river along a path).
+
+Not done: FFT waves (Gerstner only), the camera under the water (no underwater fog or surface from below
+beyond a flipped normal), transparent objects and particles over water are covered by the composite (it runs
+after the scene pass), water pixels skip volumetric fog, and the GPU's wave heights aren't read back to
+compare with the CPU's (they share the formula).
+
 ### Streamed worlds (`.world`, `WorldStreamer`, region packs, ACRO_NEEDS item 19, Roadmap 10B)
 
 A `.world` (`WorldAsset`: `cellSize` 256, `origin`, `regionSize` 4, `streaming`, `bounds`, `cells` of
