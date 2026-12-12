@@ -24,17 +24,44 @@ public struct Replicated: Component, Equatable, Sendable {
     public var relevanceRadius: Float?
     /// Sent to every client wherever it is (zone-wide objects, world bosses, weather).
     public var alwaysRelevant: Bool
+    /// Per component in `components`, the fields sent (its top-level Codable keys, e.g.
+    /// `["current"]` for a health component whose maximum never changes); a component not
+    /// listed here goes whole. A client keeps its own value of the other fields (the scene's,
+    /// or the type's defaults when replication spawned the entity). Transform and components
+    /// with their own network encoding (`NetCustomEncoding`) always go whole.
+    public var fields: [String: [String]]
 
     public init(components: [String] = [Transform.componentName], priority: Float = 1, transform: NetTransformEncoding = .quantized,
-                relevanceRadius: Float? = nil, alwaysRelevant: Bool = false) {
+                relevanceRadius: Float? = nil, alwaysRelevant: Bool = false, fields: [String: [String]] = [:]) {
         self.components = components
         self.priority = priority
         self.transform = transform
         self.relevanceRadius = relevanceRadius
         self.alwaysRelevant = alwaysRelevant
+        self.fields = fields
     }
 
-    private enum CodingKeys: String, CodingKey { case components, priority, transform, relevanceRadius, alwaysRelevant }
+    /// Whether `component` is sent (whole or some of its fields).
+    public func replicates(_ component: String) -> Bool { components.contains(component) }
+
+    /// The fields of `component` that are sent (nil: the whole component, or it isn't sent).
+    public func fields(of component: String) -> [String]? {
+        guard components.contains(component), let list = fields[component], !list.isEmpty else { return nil }
+        return list
+    }
+
+    /// Sends `component` (whole, or only `fields`) or stops sending it (`replicated` false).
+    public mutating func set(_ component: String, replicated: Bool, fields: [String]? = nil) {
+        if replicated {
+            if !components.contains(component) { components.append(component) }
+            self.fields[component] = fields.flatMap { $0.isEmpty ? nil : $0 }
+        } else {
+            components.removeAll { $0 == component }
+            self.fields[component] = nil
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case components, priority, transform, relevanceRadius, alwaysRelevant, fields }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -43,6 +70,7 @@ public struct Replicated: Component, Equatable, Sendable {
         transform = try c.decodeIfPresent(NetTransformEncoding.self, forKey: .transform) ?? .quantized
         relevanceRadius = try c.decodeIfPresent(Float.self, forKey: .relevanceRadius)
         alwaysRelevant = try c.decodeIfPresent(Bool.self, forKey: .alwaysRelevant) ?? false
+        fields = try c.decodeIfPresent([String: [String]].self, forKey: .fields) ?? [:]
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -53,6 +81,7 @@ public struct Replicated: Component, Equatable, Sendable {
         // Only when set, so scene files without interest management stay as they were.
         try c.encodeIfPresent(relevanceRadius, forKey: .relevanceRadius)
         if alwaysRelevant { try c.encode(alwaysRelevant, forKey: .alwaysRelevant) }
+        if !fields.isEmpty { try c.encode(fields, forKey: .fields) }
     }
 }
 

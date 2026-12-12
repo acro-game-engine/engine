@@ -93,6 +93,9 @@ public final class NetServer {
     /// accumulated `Replicated.priority` that fit (at least one), the rest wait.
     public var bandwidthLimit: Int?
     public var compression: NetSnapshotCompression = .fullSnapshots
+    /// Desync replay (the network debugger, NetDesync.swift): records the replicated state of
+    /// every snapshot by tick, to compare with a client's `NetClient.desyncRecorder`.
+    public var desyncRecorder: NetDesyncRecorder?
 
     // MARK: Interest management (NetRelevance.swift)
 
@@ -164,7 +167,22 @@ public final class NetServer {
         stats.relevantEntities = relevance == nil ? lastCapture?.state.count ?? 0 : state.relevant.count
         stats.bytesPerSecondByComponent = state.componentRates.rates.mapValues { ($0 * 10).rounded() / 10 }
         stats.bytesByComponent = state.componentRates.totals
+        stats.topEntities = Self.entityBandwidth(state, limit: 10)
         return stats
+    }
+
+    /// The snapshot bytes each entity takes to `client`, most first (`limit`: the first that
+    /// many); nil when not connected. Entities count from when they last entered its view.
+    public func entityBandwidth(for client: NetClientID, limit: Int? = nil) -> [NetEntityBandwidth]? {
+        clientStates[client].map { Self.entityBandwidth($0, limit: limit) }
+    }
+
+    private static func entityBandwidth(_ state: ClientState, limit: Int?) -> [NetEntityBandwidth] {
+        let rates = state.entityRates
+        let all = rates.rates.map { id, rate in
+            NetEntityBandwidth(id: id, bytesPerSecond: (rate * 10).rounded() / 10, bytes: rates.totals[id] ?? 0)
+        }.sorted { ($0.bytesPerSecond, $1.id) > ($1.bytesPerSecond, $0.id) }
+        return limit.map { Array(all.prefix(max(0, $0))) } ?? all
     }
 
     /// The entities `client` gets as of the last snapshot, nearest first (nil: not connected).
@@ -179,7 +197,8 @@ public final class NetServer {
             } ?? []
             let interval = entry.distance.map { relevance?.interval(at: $0) ?? 0 } ?? 0
             return NetRelevantEntity(id: id, distance: entry.distance, reason: entry.reason.name, components: names,
-                                     updateInterval: interval, acknowledged: acked[id] != nil)
+                                     updateInterval: interval, acknowledged: acked[id] != nil,
+                                     bytesPerSecond: state.entityRates.rates[id].map { ($0 * 10).rounded() / 10 })
         }
         return entries.sorted { ($0.distance ?? -1, $0.id) < ($1.distance ?? -1, $1.id) }
     }
@@ -258,6 +277,7 @@ public final class NetServer {
         var heldSent: Set<EntityID> = []
         var relevanceStats = NetRelevanceStats()
         var componentRates = NetComponentRates()
+        var entityRates = NetEntityRates()
         var lastSnapshotTime: Double?
 
         init(id: NetClientID, peer: PeerID, now: Double) {
@@ -364,6 +384,7 @@ public final class NetServer {
         report.relevantEntities = relevance == nil ? lastCapture?.state.count ?? 0 : state.relevant.count
         report.droppedByBudget = state.relevanceStats.droppedByBudget
         report.bytesPerSecondByComponent = state.componentRates.rates.mapValues { ($0 * 10).rounded() / 10 }
+        report.topEntities = Self.entityBandwidth(state, limit: 5)
         return report
     }
 
@@ -732,6 +753,8 @@ public final class NetServer {
         var owner: NetClientID?
         var changeTick: UInt32 = 0
         var seen: UInt32 = 0
+        /// `Replicated.fields` the values were encoded with.
+        var fields: [String: [String]] = [:]
     }
     private var captureCache: [EntityID: CachedEntity] = [:]
 
@@ -756,6 +779,11 @@ public final class NetServer {
         for (entity, replicated) in replicatedEntities {
             guard let id = world.ensureID(of: entity) else { continue }
             var cache = captureCache[id] ?? CachedEntity()
+            if cache.fields != replicated.fields {
+                // Other fields to send: encode everything again.
+                cache.values = [:]
+                cache.fields = replicated.fields
+            }
             var components: [String: [UInt8]] = [:]
             var ownerOnly: Set<String> = []
             for name in replicated.components where name != NetHierarchy.parentKey {
@@ -765,7 +793,8 @@ public final class NetServer {
                     components[name] = bytes
                 } else {
                     do {
-                        components[name] = try NetComponentCoder.encode(component, transform: replicated.transform, entities: mapping)
+                        components[name] = try NetComponentCoder.encode(component, transform: replicated.transform, entities: mapping,
+                                                                        fields: replicated.fields(of: name))
                         cache.values[name] = component
                     } catch {
                         if encodeFailures.insert(name).inserted { EngineLog.warning("can't encode \(name): \(error)", category: "net") }
@@ -965,6 +994,7 @@ public final class NetServer {
         }
         let captured = capture()
         lastCapture = captured
+        desyncRecorder?.record(tick: tick, time: time, state: captured.state)
         var timings = NetServerTimings()
         timings.receiveMs = lastTimings.receiveMs
         timings.captureMs = lap()
@@ -1268,14 +1298,19 @@ public final class NetServer {
         return NetRelevanceChange(client: c.id, entered: entered.sorted(), left: left.sorted())
     }
 
-    /// Adds what each component of `snapshot` costs (about) to `c`'s per-component rates.
+    /// Adds what each component and each entity of `snapshot` costs (about) to `c`'s
+    /// per-component and per-entity rates.
     nonisolated private static func recordComponentBytes(_ snapshot: NetSnapshot, baseline: NetWorldState?, client c: ClientState, time: Double,
                                                          sendInterval: Double) {
         var bytes: [String: Int] = [:]
+        var byEntity: [EntityID: Int] = [:]
         var headers = 0
         for (id, diff) in snapshot.changed {
             let old = baseline?[id]
-            headers += (old != nil ? 1 : 17) + 1
+            let header = (old != nil ? 1 : 17) + 1
+            headers += header
+            var entityBytes = header
+            defer { byEntity[id] = entityBytes }
             for (name, value) in diff {
                 var size = 1
                 if let value {
@@ -1287,6 +1322,7 @@ public final class NetServer {
                     }
                 }
                 bytes[name, default: 0] += size
+                entityBytes += size
             }
         }
         if headers > 0 { bytes["(entity)"] = headers }
@@ -1294,6 +1330,9 @@ public final class NetServer {
         let dt = c.lastSnapshotTime.map { time - $0 } ?? sendInterval
         c.lastSnapshotTime = time
         c.componentRates.record(bytes, dt: max(dt, sendInterval * 0.5))
+        c.entityRates.record(byEntity, dt: max(dt, sendInterval * 0.5))
+        // An entity that left the client starts again from zero when it comes back.
+        for id in snapshot.removed { c.entityRates.forget(id) }
     }
 
     /// The baseline of the next snapshot to `c`: the newest state it acknowledged with the
@@ -1475,6 +1514,11 @@ public final class NetClient {
     /// Called after an entity was applied: the entity, its id, whether it was just created or
     /// matched, and the components the snapshot gave it.
     public var didApply: ((Entity, EntityID, _ fresh: Bool, _ components: [String: [UInt8]]) -> Void)?
+    /// Desync replay (the network debugger, NetDesync.swift): each time the world shows a new
+    /// tick, records every replicated component it was sent as its world holds it, to compare
+    /// with the server's `NetServer.desyncRecorder`.
+    public var desyncRecorder: NetDesyncRecorder?
+    private var desyncTick: UInt32?
 
     public struct Stats: Equatable, Sendable {
         /// Snapshots decoded and stored.
@@ -1960,6 +2004,42 @@ public final class NetClient {
         renderTime = max(current, next)
     }
 
+    /// What the world holds of each entity's replicated components (see `desyncRecorder`):
+    /// encoded as the server encodes them (the same fields of a partial component), the parent
+    /// link as its id, a component the world lacks as an empty value. Transforms are taken as
+    /// replicated at the tick (the world's is interpolated); predicted and ignored components
+    /// are left out.
+    private func desyncState(_ display: NetWorldState, ids: [EntityID]) -> NetWorldState {
+        let mapping = NetEntityMapping(world: world)
+        var state: NetWorldState = [:]
+        for id in ids {
+            guard let sent = display[id], let entity = world.entity(for: id) else { continue }
+            let predicted = predictedEntities.contains(id)
+            var values: [String: [UInt8]] = [:]
+            for (name, bytes) in sent where !ignoredComponents.contains(name) && !(predicted && predictedComponents.contains(name)) {
+                switch name {
+                case Transform.componentName:
+                    values[name] = bytes
+                case NetHierarchy.parentKey:
+                    values[name] = world.parent(of: entity).flatMap { world.id(of: $0) }.map(NetHierarchy.encode) ?? []
+                default:
+                    guard let component = world.component(named: name, of: entity) else {
+                        values[name] = []
+                        continue
+                    }
+                    let whole = try? NetComponentCoder.encode(component, transform: .quantized, entities: mapping)
+                    if let whole, let fields = NetComponentCoder.partialFields(bytes) {
+                        values[name] = (try? NetComponentCoder.partial(whole, keeping: fields)) ?? []
+                    } else {
+                        values[name] = whole ?? []
+                    }
+                }
+            }
+            state[id] = values
+        }
+        return state
+    }
+
     private func apply() {
         guard let time = renderTime, let firstState = states.first else { return }
         // a: the newest state at or before the render time; b: the next one.
@@ -1999,7 +2079,8 @@ public final class NetClient {
                 guard previous[name] != bytes || stale else { continue }
                 let mapping = NetEntityMapping(world: world)
                 do {
-                    let component = try NetComponentCoder.decode(bytes, as: name, entities: mapping)
+                    let existing = NetComponentCoder.isPartial(bytes) ? world.component(named: name, of: entity) : nil
+                    let component = try NetComponentCoder.decode(bytes, as: name, entities: mapping, merging: existing)
                     world.add(component, to: entity)
                     previous[name] = bytes
                     entityReferences[id, default: [:]][name] = mapping.referenced.isEmpty ? nil : mapping.referenced
@@ -2027,6 +2108,10 @@ public final class NetClient {
         if hierarchyTick != a.tick || !fresh.isEmpty || !unresolvedParents.isEmpty {
             hierarchyTick = a.tick
             applyHierarchy(a.display, ids: ids)
+        }
+        if let recorder = desyncRecorder, recorder.isRecording, desyncTick != a.tick {
+            desyncTick = a.tick
+            recorder.record(tick: a.tick, time: a.time, state: desyncState(a.display, ids: ids))
         }
         for id in applied.keys.sorted() where a.display[id] == nil {
             if let acceptsEntity, !acceptsEntity(id) {

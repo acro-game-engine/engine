@@ -23,8 +23,30 @@ import Testing
         var label: String
     }
 
+    /// Roadmap 4B (replicated fields, desync replay): every field optional when decoding, so a
+    /// partial component can make one.
+    struct NetDebug4BStats: Component, Equatable {
+        static let componentName = "NetDebug4BStats"
+        var hp: Int = 100
+        var mana: Int = 50
+        var label: String = ""
+
+        init(hp: Int = 100, mana: Int = 50, label: String = "") {
+            self.hp = hp
+            self.mana = mana
+            self.label = label
+        }
+
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            hp = try c.decodeIfPresent(Int.self, forKey: .hp) ?? 100
+            mana = try c.decodeIfPresent(Int.self, forKey: .mana) ?? 50
+            label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+        }
+    }
+
     init() {
-        ComponentRegistry.register(NetworkingTestsHealth.self, CharacterController.self)
+        ComponentRegistry.register(NetworkingTestsHealth.self, CharacterController.self, NetDebug4BStats.self)
     }
 
     /// A server world with `count` replicated entities (Transform and Health), and a client
@@ -488,5 +510,129 @@ import Testing
         #endif
         print("DETERMINISM arch=\(arch) physics=\(String(hash, radix: 16)) libm=\(String(libm, radix: 16)) sample=\(physics.pose(of: ids[17])!.position)")
         #expect(physics.pose(of: ids[0]) != nil)
+    }
+
+    // MARK: Network debugger (Roadmap 4B)
+
+    @Test func replicatedFieldsSendOnlyTheListedFields() throws {
+        // The scene representation: `fields` only when set, read back the same.
+        let marked = Replicated(components: [Transform.componentName, NetDebug4BStats.componentName],
+                                fields: [NetDebug4BStats.componentName: ["hp"]])
+        let json = try JSONValue.encoding(marked)
+        #expect(try json.decode(Replicated.self) == marked)
+        #expect(String(decoding: try JSONEncoder().encode(Replicated()), as: UTF8.self).contains("fields") == false)
+        #expect(marked.fields(of: NetDebug4BStats.componentName) == ["hp"] && marked.fields(of: Transform.componentName) == nil)
+
+        // Fewer bytes than the whole component, and marked as partial.
+        let stats = NetDebug4BStats(hp: 80, mana: 20, label: "a long label nobody else needs to see")
+        let whole = try NetComponentCoder.encode(stats)
+        let partial = try NetComponentCoder.encode(stats, transform: .quantized, entities: nil, fields: ["hp"])
+        #expect(partial.count < whole.count / 2 && NetComponentCoder.isPartial(partial) && NetComponentCoder.partialFields(partial) == ["hp"])
+
+        let network = LoopbackNetwork(conditions: LinkConditions(latency: 0.03, loss: 0.05), seed: 4)
+        let serverWorld = World()
+        let scene = serverWorld.spawn(Transform(), NetDebug4BStats(hp: 100, mana: 50, label: "server"), marked)
+        let spawned = serverWorld.spawn(Transform(position: Vec3(3, 0, 0)), NetDebug4BStats(hp: 90, mana: 7, label: "server only"), marked)
+        // The client loaded the same scene: its entity has its own label and mana.
+        let clientWorld = World()
+        let sceneID = serverWorld.ensureID(of: scene)!
+        let copy = clientWorld.spawn(Transform(), NetDebug4BStats(hp: 100, mana: 1, label: "client"), marked)
+        clientWorld.setEntityID(sceneID, for: copy)
+        let serverEnd = network.makeEndpoint(), clientEnd = network.makeEndpoint()
+        let server = NetServer(world: serverWorld, transport: serverEnd, security: .insecureDevelopment, secret: 4)
+        let client = NetClient(world: clientWorld, transport: clientEnd, server: serverEnd.id, security: .insecureDevelopment, salt: 4)
+        var time = run(server, client, network: network, seconds: 1)
+        var s = serverWorld.get(NetDebug4BStats.self, for: scene)!
+        s.hp = 42
+        s.mana = 3
+        s.label = "changed on the server"
+        serverWorld.add(s, to: scene)
+        time = run(server, client, network: network, from: time, seconds: 1)
+        #expect(clientWorld.get(NetDebug4BStats.self, for: copy) == NetDebug4BStats(hp: 42, mana: 1, label: "client"),
+                "hp replicated, the client's own mana and label kept")
+        let spawnedCopy = try #require(clientWorld.entity(for: serverWorld.id(of: spawned)!))
+        #expect(clientWorld.get(NetDebug4BStats.self, for: spawnedCopy) == NetDebug4BStats(hp: 90), "spawned: the type's defaults for the rest")
+        _ = time
+    }
+
+    /// A server and client recording desync frames over `network`.
+    func desyncSession(_ network: LoopbackNetwork, count: Int) -> (server: NetServer, client: NetClient, entities: [Entity]) {
+        let serverWorld = World()
+        var entities: [Entity] = []
+        for i in 0..<count {
+            entities.append(serverWorld.spawn(Transform(position: Vec3(Float(i), 0, 0)), NetDebug4BStats(hp: 100, label: "unit \(i)"),
+                                              Name("Unit \(i)"),
+                                              Replicated(components: [Transform.componentName, NetDebug4BStats.componentName, Name.componentName])))
+        }
+        let serverEnd = network.makeEndpoint(), clientEnd = network.makeEndpoint()
+        let server = NetServer(world: serverWorld, transport: serverEnd, security: .insecureDevelopment, secret: 8)
+        let client = NetClient(world: World(), transport: clientEnd, server: serverEnd.id, security: .insecureDevelopment, salt: 8)
+        server.desyncRecorder = NetDesyncRecorder(side: .server)
+        client.desyncRecorder = NetDesyncRecorder(side: .client)
+        return (server, client, entities)
+    }
+
+    @Test func desyncReplayFindsTheFirstDivergingFrame() throws {
+        let network = LoopbackNetwork(conditions: LinkConditions(latency: 0.05, jitter: 0.02, loss: 0.1, duplicate: 0.02), seed: 11)
+        let (server, client, entities) = desyncSession(network, count: 12)
+        let world = server.world
+        func move(_ time: Double) {
+            for (i, e) in entities.enumerated() {
+                world.add(Transform(position: Vec3(Float(i), Float(sin(time * 2 + Double(i))), 0)), to: e)
+            }
+            if Int(time * 60) % 20 == 0 {
+                var s = world.get(NetDebug4BStats.self, for: entities[3])!
+                s.hp -= 1
+                world.add(s, to: entities[3])
+            }
+        }
+        var time = run(server, client, network: network, seconds: 2, body: move)
+        var report = NetDesyncReport.compare(server: server.desyncRecorder!, client: client.desyncRecorder!)
+        #expect(report.inSync, "\(String(describing: report.divergence))")
+        #expect(report.comparedFrames > 40 && report.matchingFrames > 0, "\(report)")
+
+        // A client-side bug: something on the client changes a replicated component the server
+        // never changes again (so replication doesn't overwrite it).
+        let target = entities[7]
+        let id = world.id(of: target)!
+        let tamperedAt = server.tick
+        var local = client.world.get(NetDebug4BStats.self, for: client.world.entity(for: id)!)!
+        local.hp = 1
+        client.world.add(local, to: client.world.entity(for: id)!)
+        time = run(server, client, network: network, from: time, seconds: 1, body: move)
+        report = NetDesyncReport.compare(server: server.desyncRecorder!, client: client.desyncRecorder!) { world.entity(for: $0).flatMap { world.get(Name.self, for: $0)?.value } }
+        let divergence = try #require(report.divergence)
+        #expect(divergence.entity == id && divergence.name == "Unit 7" && divergence.component == NetDebug4BStats.componentName)
+        #expect(divergence.kind == "value" && divergence.fields == ["hp"], "\(divergence)")
+        #expect(divergence.server?.contains("hp: 100") == true && divergence.client?.contains("hp: 1,") == true, "\(divergence)")
+        #expect(divergence.tick >= tamperedAt - 10 && divergence.tick <= tamperedAt + 20, "within the interpolation delay of the change")
+        #expect(divergence.others.count == 1, "only that component: \(divergence.others)")
+        #expect(divergence.timeline.contains { $0.tick < divergence.tick && $0.client == $0.server && $0.client != nil }, "in sync before")
+        #expect(server.desyncRecorder!.hash(at: divergence.tick) != client.desyncRecorder!.hash(at: divergence.tick))
+
+        // A component the client's world lost.
+        client.world.remove(Name.self, from: client.world.entity(for: world.id(of: entities[2])!)!)
+        server.desyncRecorder!.reset()
+        client.desyncRecorder!.reset()
+        local.hp = 100
+        client.world.add(local, to: client.world.entity(for: id)!)
+        _ = run(server, client, network: network, from: time, seconds: 0.5, body: move)
+        report = NetDesyncReport.compare(server: server.desyncRecorder!, client: client.desyncRecorder!)
+        #expect(report.divergence?.component == Name.componentName && report.divergence?.kind == "missingOnClient", "\(String(describing: report.divergence))")
+    }
+
+    @Test func desyncReplayToleratesValuesHeldByTheBudget() {
+        // Under a tight budget most entities' newest values wait: the client is behind, not wrong.
+        let network = LoopbackNetwork(conditions: LinkConditions(latency: 0.04, loss: 0.05), seed: 12)
+        let (server, client, entities) = desyncSession(network, count: 60)
+        server.bandwidthLimit = 3000
+        _ = run(server, client, network: network, seconds: 4) { time in
+            for (i, e) in entities.enumerated() {
+                server.world.add(Transform(position: Vec3(Float(i), Float(time), 0)), to: e)
+            }
+        }
+        let report = NetDesyncReport.compare(server: server.desyncRecorder!, client: client.desyncRecorder!, lagFrames: 60)
+        #expect(report.inSync, "\(String(describing: report.divergence))")
+        #expect(report.laggingValues > 0 && report.comparedFrames > 60, "\(report)")
     }
 }

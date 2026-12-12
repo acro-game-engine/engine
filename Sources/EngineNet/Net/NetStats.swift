@@ -71,6 +71,9 @@ public struct NetStatsReport: Codable, Equatable, Sendable {
     public var relevantEntities: Int?
     public var droppedByBudget: Int?
     public var bytesPerSecondByComponent: [String: Double]?
+    /// Server: the entities taking the most snapshot bytes per second to this client, most
+    /// first (at most 5; `NetServer.entityBandwidth(for:)` has all of them).
+    public var topEntities: [NetEntityBandwidth]?
     /// Client: how far behind the newest snapshot the world is shown, how much of it is
     /// buffered now (newest snapshot time minus render time) and in how many snapshots, frames
     /// where the buffer ran dry, and snapshots whose baseline was gone.
@@ -96,6 +99,9 @@ public struct NetStatsReport: Codable, Equatable, Sendable {
         if let lastSnapshotBytes {
             lines.append("snapshots \(snapshots)  last \(lastSnapshotBytes) B" + ((deferredEntities ?? 0) > 0 ? "  deferred \(deferredEntities!)" : ""))
             if let relevantEntities { lines.append("relevant \(relevantEntities)  budget drops \(droppedByBudget ?? 0)") }
+            if let top = topEntities, !top.isEmpty {
+                lines.append("top " + top.prefix(3).map { "\($0.id.description.prefix(6)) \(kb($0.bytesPerSecond))" }.joined(separator: ", ") + " kbit/s")
+            }
         } else {
             lines.append("snapshots \(snapshots)" + (entities.map { "  entities \($0)" } ?? ""))
         }

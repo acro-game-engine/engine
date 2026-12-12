@@ -307,6 +307,55 @@ struct RelevanceTestEvent: NetMessage, Equatable {
         #expect(stats.droppedByBudget > 0 && (stats.bytesPerSecondByComponent[Transform.componentName] ?? 0) > 500, "\(stats)")
     }
 
+    @Test func bandwidthByEntityFindsTheBusiestEntities() throws {
+        // Roadmap 4B: the network debugger's bytes per entity. One fast mover with a big name,
+        // one slow mover, idle props; the far one leaves the view and is forgotten.
+        let zone = Zone(clients: 1, relevance: NetRelevanceSettings(cellSize: 16, radius: 60))
+        let player = zone.world.spawn(Transform(), Name("Player"), Replicated(components: Self.components))
+        let busy = zone.world.spawn(Transform(position: Vec3(5, 0, 0)), Name(String(repeating: "busy ", count: 20)), Replicated(components: Self.components))
+        let slow = zone.world.spawn(Transform(position: Vec3(0, 0, 5)), Name("Slow"), Replicated(components: Self.components))
+        var props: [Entity] = []
+        for i in 0..<5 { props.append(zone.world.spawn(Transform(position: Vec3(-5, 0, Float(i))), Name("Prop \(i)"), Replicated(components: Self.components))) }
+        zone.run(0.3)
+        zone.server.players[zone.id(0)] = player
+        var frame = 0
+        zone.onStep = {
+            frame += 1
+            zone.move(busy, to: Vec3(5 + Float(frame % 120) * 0.1, Float(frame % 7), 0))
+            var name = zone.world.get(Name.self, for: busy)!
+            name.value = String(repeating: "busy ", count: 20) + "\(frame)"
+            zone.world.add(name, to: busy)
+            if frame % 20 == 0 { zone.move(slow, to: Vec3(0, 0, 5 + Float(frame) * 0.01)) }
+        }
+        zone.run(2)
+        let all = try #require(zone.server.entityBandwidth(for: zone.id(0)))
+        let busyID = zone.world.id(of: busy)!, slowID = zone.world.id(of: slow)!
+        #expect(all.first?.id == busyID && all.first!.bytesPerSecond > 1000, "\(all)")
+        let slowRate = all.first { $0.id == slowID }?.bytesPerSecond ?? 0
+        #expect(slowRate > 0 && slowRate < all.first!.bytesPerSecond / 10, "\(all)")
+        #expect(props.allSatisfy { prop in (all.first { $0.id == zone.world.id(of: prop) }?.bytesPerSecond ?? 0) < 20 }, "idle props: only their join, fading: \(all)")
+        #expect(all.allSatisfy { $0.bytes > 0 })
+        let busyTotal = all.first!.bytes
+        #expect(zone.server.entityBandwidth(for: zone.id(0), limit: 2)?.count == 2)
+        // The stats, the report and the per-entity view carry it.
+        let stats = try #require(zone.server.relevanceStats(for: zone.id(0)))
+        #expect(stats.topEntities?.first?.id == busyID && (stats.topEntities?.count ?? 0) <= 10)
+        let report = try #require(zone.server.statsReport(for: zone.id(0)))
+        #expect(report.topEntities?.first?.id == busyID && (report.topEntities?.count ?? 0) <= 5)
+        #expect(report.overlayLines.contains { $0.hasPrefix("top \(busyID.description.prefix(6))") }, "\(report.overlayLines)")
+        let view = try #require(zone.server.relevantEntities(of: zone.id(0)))
+        #expect((view.first { $0.id == busyID }?.bytesPerSecond ?? 0) > 1000)
+        // Leaving the view forgets it; coming back starts from zero.
+        zone.onStep = {}
+        zone.move(busy, to: Vec3(500, 0, 0))
+        zone.run(1)
+        #expect(zone.server.entityBandwidth(for: zone.id(0))?.contains { $0.id == busyID } == false)
+        zone.move(busy, to: Vec3(5, 0, 0))
+        zone.run(1)
+        let back = try #require(zone.server.entityBandwidth(for: zone.id(0))?.first { $0.id == busyID })
+        #expect(back.bytes < busyTotal, "\(back.bytes) vs \(busyTotal)")
+    }
+
     @Test func typedEventsGoToTheClientsAnEntityIsRelevantTo() throws {
         let zone = Zone(clients: 2)
         let players = [zone.world.spawn(Transform(), Replicated(components: Self.components)),

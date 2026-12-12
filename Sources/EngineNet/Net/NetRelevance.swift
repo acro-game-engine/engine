@@ -105,6 +105,9 @@ public struct NetRelevanceStats: Codable, Equatable, Sendable {
     public var bytesPerSecondByComponent: [String: Double] = [:]
     /// The same since connecting.
     public var bytesByComponent: [String: Int] = [:]
+    /// The entities taking the most snapshot bytes per second, most first (at most 10; see
+    /// `NetServer.entityBandwidth(for:limit:)` for all of them).
+    public var topEntities: [NetEntityBandwidth]?
 
     public init() {}
 }
@@ -123,6 +126,8 @@ public struct NetRelevantEntity: Codable, Equatable, Sendable {
     public var updateInterval: Double
     /// The client has acknowledged a snapshot with it.
     public var acknowledged: Bool
+    /// About how many snapshot bytes per second it takes to this client (nil: none lately).
+    public var bytesPerSecond: Double?
 }
 
 /// A uniform grid on the XZ plane over entity indices.
@@ -166,19 +171,45 @@ struct NetRelevanceGrid {
     }
 }
 
-/// Smoothed bytes-per-second per name.
-struct NetComponentRates {
-    var rates: [String: Double] = [:]
-    var totals: [String: Int] = [:]
+/// Smoothed bytes-per-second per key: per component name (`NetComponentRates`) or per entity
+/// (`NetEntityRates`, the network debugger's bandwidth by entity).
+struct NetByteRates<Key: Hashable> {
+    var rates: [Key: Double] = [:]
+    var totals: [Key: Int] = [:]
 
-    mutating func record(_ bytes: [String: Int], dt: Double) {
+    mutating func record(_ bytes: [Key: Int], dt: Double) {
         let alpha = min(1, max(dt, 0) / 1.0)
-        for name in Set(rates.keys).union(bytes.keys) {
-            let sample = Double(bytes[name] ?? 0) / max(dt, 0.001)
-            let next = (rates[name] ?? 0) + (sample - (rates[name] ?? 0)) * alpha
-            rates[name] = next < 0.5 && bytes[name] == nil ? nil : next
+        for key in Set(rates.keys).union(bytes.keys) {
+            let sample = Double(bytes[key] ?? 0) / max(dt, 0.001)
+            let next = (rates[key] ?? 0) + (sample - (rates[key] ?? 0)) * alpha
+            rates[key] = next < 0.5 && bytes[key] == nil ? nil : next
         }
-        for (name, count) in bytes { totals[name, default: 0] += count }
+        for (key, count) in bytes { totals[key, default: 0] += count }
+    }
+
+    /// Forgets `key`'s rate and total (an entity that left the client).
+    mutating func forget(_ key: Key) {
+        rates[key] = nil
+        totals[key] = nil
+    }
+}
+
+typealias NetComponentRates = NetByteRates<String>
+typealias NetEntityRates = NetByteRates<EntityID>
+
+/// One entity's share of the snapshots sent to a client (`NetServer.entityBandwidth(for:)`, the
+/// network debugger's bandwidth by entity): its header, components, parent link and removal.
+public struct NetEntityBandwidth: Codable, Equatable, Sendable {
+    public var id: EntityID
+    /// About how many snapshot bytes per second it takes (smoothed over ~1 s).
+    public var bytesPerSecond: Double
+    /// Snapshot bytes since it last entered the client's view (or since connecting).
+    public var bytes: Int
+
+    public init(id: EntityID, bytesPerSecond: Double, bytes: Int) {
+        self.id = id
+        self.bytesPerSecond = bytesPerSecond
+        self.bytes = bytes
     }
 }
 
