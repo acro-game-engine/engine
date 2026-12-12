@@ -186,6 +186,9 @@ public enum GamePlayer {
         TextMeshComponents.registerComponents()
         SkeletalAnimation.registerComponents()
         GameplayComponents.register()
+        // NPC AI: behavior trees, brains, perception and navigation areas (scenes saved with them
+        // load before `addBehaviorTrees` runs).
+        BehaviorTreeSystem.registerComponents()
     }
 
     /// Calls a statically linked module's entry point (`GameModuleABI.entryPoint`) and checks

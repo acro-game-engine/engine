@@ -25,7 +25,8 @@ mesh and crowds; lighting probes, interaction and damage, camera rigs), and so h
 replication, and the staged scheduler; what it left is in Tools.md), 7B (NPC perception and utility AI),
 7C (Steam and achievements; Tools.md lists what's left), 8A (screen-space GI, AO and
 reflections; Tools.md lists what's left), 8C (facial blend shapes, expressions and lip sync; Tools.md
-"Faces" lists what's left) and 9A (weather; Tools.md "Weather" lists what's left).
+"Faces" lists what's left), 9A (weather; Tools.md "Weather" lists what's left) and 9B (the action
+and platformer project templates; Roadmap 9B lists what's left).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -111,14 +112,20 @@ punch-through with the relay fallback, the self-hostable rendezvous server and S
 
 ## Wave 9: weather, the first templates, a shared look
 
-### 9B. Templates: action and platformer
+### 9B. Templates: what's left
 
-Lane: templates. Touches `Projects/` and `ProjectScaffold.swift` only. Each template is a playable
-project that puts the roadmap features together, and agent playtesting keeps it working.
+The action and platformer templates shipped (the samples repository's `Projects/ActionTemplate`
+and `Projects/PlatformerTemplate`, the editor's New Project templates `action` and `platformer`,
+kept working by their playtests in the samples' `TemplateTests`). Left:
 
-- **3rd-person action:** character, camera rig, melee and ranged combat, IK, ragdolls, grooms and
-  cloth.
-- **2D platformer:** sprites, tilemaps, 2D physics, one-way platforms and tuned jump feel.
+- **Sprites outside the editor:** only the editor's Scene and Game views draw `Sprite`
+  components; `SceneRenderer` (GameRunner, exported games) doesn't, so the platformer plays but
+  its sprites don't show there (the tile map, a mesh, does). Draw sprites in `SceneRenderer`.
+- **Menus in headless playtests:** `PlaytestHeadlessHost` has no UI tree, so a playtest can't
+  press a menu button (the action template's title screen New Game is checked by a test instead).
+- **Behavior tree facing:** trees turn an NPC's -Z toward where it goes, while Character Builder
+  characters face +Z; the action template's grunts turn themselves (`turnSpeed: 0` and a script).
+  A per-tree or per-runner forward axis would remove the workaround.
 
 ### 9C. Asset style consistency
 

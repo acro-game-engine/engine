@@ -46,6 +46,23 @@ private func flatDistance(_ a: Vec3, _ b: Vec3) -> Float {
 @Suite struct BehaviorTreeTests {
     // MARK: Format
 
+    /// GameRunner, exported games and headless playtests register the engine's components before
+    /// loading a scene, so a scene's runners survive the load (Roadmap 9B's action template).
+    @MainActor @Test func engineComponentsIncludeBehaviorTreeRunners() throws {
+        GamePlayer.registerEngineComponents()
+        for name in ["BehaviorTreeRunner", "BrainRunner", "Perception", "PerceptionTarget", "NavigationArea"] {
+            #expect(ComponentRegistry.type(named: name) != nil, "\(name)")
+        }
+        let world = World()
+        world.assignsEntityIDs = true
+        world.spawn(Name("Guard"), Transform(), BehaviorTreeRunner(tree: "AI/Guard.behavior"))
+        let loaded = World()
+        _ = try loaded.load(world.save())
+        var trees: [String] = []
+        loaded.query(BehaviorTreeRunner.self) { _, runner in trees.append(runner.tree) }
+        #expect(trees == ["AI/Guard.behavior"])
+    }
+
     @Test func decodesFlatParametersAndRoundTrips() throws {
         let tree = try decode("""
         {"root": "r", "nodes": [

@@ -25,6 +25,10 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 ### Changed
 - `GameUILayer` reorders its children in place when orders change (`Widget.sortChildren`), so keyboard focus survives a new layout or window opening. The settings screen's graphics page button is `settingsGraphicsPage` (it duplicated the `settingsGraphics` id). The `gameMenu` action opens the pause menu where it opened the settings screen (`menus.pauseMenuOnGameMenu = false` for the old behavior).
 
+### Fixed
+- A `CharacterController` on a character with a `Ragdoll` but no `RigidBody` of its own (a Character Builder prefab with a controller added) was pushed out of its own ragdoll's hit boxes every step and slid away. The controller system now skips the entity's own ragdoll bodies whether or not it has a body (`PhysicsWorld.moveCharacter(_:from:dt:body:entity:)`, `canStand(_:at:body:entity:)`). Test: `RagdollTests.controllerWithoutABodyIgnoresItsOwnRagdoll`.
+- GameRunner, exported games and headless playtests (`GamePlayer.registerEngineComponents`) dropped a scene's `BehaviorTreeRunner`, `BrainRunner`, `Perception`, `PerceptionTarget` and navigation components on load, since they were registered only when the behavior tree system was added, after the scene loaded; they are registered with the other engine components now. Test: `BehaviorTreeTests.engineComponentsIncludeBehaviorTreeRunners`.
+
 ## [1.0.0] - 2026-12-11
 
 The first release of the split repositories. The editor's downloads, and the releases its updater installs, are now published by [acro-game-engine/editor](https://github.com/acro-game-engine/editor/releases); this repository's releases are the engine's source.

@@ -205,6 +205,19 @@ import Testing
         }
     }
 
+    /// A `CharacterController` on a ragdolled character with no body of its own (a Character
+    /// Builder prefab with a controller added: Roadmap 9B's action template) isn't pushed out of
+    /// its own hit boxes, which overlap its capsule.
+    @Test func controllerWithoutABodyIgnoresItsOwnRagdoll() {
+        let (rig, physics) = ragdollRig()
+        rig.world.add(CharacterController(radius: 0.35, height: 1.8), to: rig.root)
+        rig.step(30)
+        #expect(!physics.ragdollBodies(of: rig.root).isEmpty)
+        let p = rig.world.get(Transform.self, for: rig.root)!.position
+        #expect(abs(p.x) < 0.01 && abs(p.z) < 0.01, "\(p)")
+        #expect(rig.world.get(CharacterController.self, for: rig.root)?.isGrounded == true)
+    }
+
     @Test func characterRagdollBonesForEveryTemplate() throws {
         for template in CharacterTemplate.allCases {
             let rig = CharacterRig(template: template)
