@@ -4,6 +4,9 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+- Localization (Roadmap 4C; Tools.md "Localization and the Strings Builder"). `.strings` string tables (`StringTable`, `StringTableImporter`): a value per language for each key, plural forms, comments for translators and a fallback font per language, checked for untranslated strings, missing plural forms and dropped placeholders. `Localization.current` (EngineCore) merges the project's tables: `text(_:count:arguments:)`, runtime `setLanguage` with change listeners, CLDR plural rules in 19 families (`PluralRules`, `PluralCategory`; unlisted languages use one/other), fallback from `pt-BR` to `pt` to the base language, and the system language by default (`ACRO_LANGUAGE` overrides). `World.addLocalizationSystem` loads and hot-reloads the tables in scene playback. Dialogue line keys now show the table's text without a `localize` closure; UI Builder widgets take a `textKey`; Timeline has a `subtitle` track (`TimelinePlayer.subtitle`, shown by `GameUILayer`); their checkers warn about missing and untranslated keys. `Font.localization` searches the current language's fallback fonts first. `TextImage` draws text into an `Image` on the CPU. `KeybindNames` reads key names from the tables.
+
 ## [1.0.0] - 2026-12-11
 
 The first release of the split repositories. The editor's downloads, and the releases its updater installs, are now published by [acro-game-engine/editor](https://github.com/acro-game-engine/editor/releases); this repository's releases are the engine's source.

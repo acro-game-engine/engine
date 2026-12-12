@@ -87,14 +87,14 @@ numbers are MCP and overlay text), bandwidth per entity, and the desync replay.
 
 Lane: text and UI. Touches `EngineText`, `EngineUI`, and the Dialogue, UI and Timeline builders.
 
-- **String tables:** `.strings` (a key with a value per language), with a builder tab in table
-  form.
-- **Runtime:** `Localization.current`, language switching at runtime, plural rules, and fallback
-  to the base language.
-- **Builder hooks:** Dialogue lines, UI text and Timeline subtitles can name a key instead of
-  text. The checker reports missing keys and untranslated strings.
-- **Fonts:** a fallback font per language for scripts the main font lacks.
-- **MCP tools:** `strings.*`, and `strings.export`/`strings.import` as CSV for translators.
+Shipped: `.strings` tables and the Strings tab, `Localization.current` (runtime switching, CLDR
+plural rules, fallback to the parent and base language, the system language by default), keys on
+Dialogue lines, UI text (`textKey`) and Timeline subtitle tracks with missing and untranslated
+warnings, a fallback font per language, and `strings.*` tools with CSV export and import. Notes in
+Tools.md ("Localization and the Strings Builder"); left to do: packing language fonts into cooked
+asset packs (cooked games skip them and use the bundled fallbacks), refreshing a dialogue line already on screen
+when the language changes, number and date formatting per language, and complex shaping and bidi
+(Arabic, Hebrew, Indic scripts draw unjoined, left to right).
 
 ## Wave 5: water, items and a shippable game UI
 
