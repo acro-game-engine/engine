@@ -723,7 +723,10 @@ client. Item 6 put it on the job system (below).
 `NetServer.sendSnapshot` now runs in four phases (`NetServer.lastTimings`, `NetServerTimings`;
 the server profiler reports them, docs/Server.md "Profiling"):
 
-1. **capture** (main thread): the replicated state, once for everyone, as before.
+1. **capture**: the replicated state, once for everyone. Since Roadmap 7A the components are
+   gathered on the main thread, compared with the last capture and encoded on the job system,
+   and merged in entity order (a value pointing at an entity without an id is encoded again on
+   the main thread, which gives it one), so the result doesn't depend on the thread count.
 2. **relevance**: each client's viewpoint and `relevantTo` entities are looked up on the main
    thread, the grid and radius view of every client is found on the job system
    (`NetServer.jobs`, `JobSystem.shared` by default: `ENGINE_JOB_THREADS` sizes it), then the
@@ -774,7 +777,7 @@ owner-only leak. The full run: `ACRO_NET_BENCH_FULL=1 swift test -c release --fi
 NetRelevanceTests/fullBenchmark` or `swift run -c release NetZone relevance`.
 
 Not done: relevance is by distance only (no line of sight, no frustum, no per-team visibility);
-the grid is rebuilt every snapshot and is 2D (tall dungeons stack in one cell); the capture is still serial (a third to a half of the tick on two threads, see "On the job system"); who gets what is per component
+the grid is rebuilt every snapshot and is 2D (tall dungeons stack in one cell); the capture's gather and merge are serial (encoding is on the job system, see "On the job system"); who gets what is per component
 (`Replicated.fields` sends only some fields, but to every client that gets the component: split a component to hide some of its fields from others, as `Attributes` / `VisibleStats` do); the update
 bands are global (no per-entity rate); clients with a copy of the scene despawn the scene
 entities the server doesn't send them and get them back as plain replicated entities (only the

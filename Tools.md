@@ -2284,9 +2284,10 @@ tick on 2 threads, under 15 ms pinned to 2 CPUs in a Linux container; the 300 / 
 29 ms on 2 threads, 64 ms before).
 
 Gaps:
-- The state capture is serial (2 ms in the zone, 6 ms in the 300 / 2,000 run): on 2 threads it is
-  a third of the network's time. Gameplay systems run on the main thread one after another (the
-  staged scheduler is 7A proper); behavior trees (2.5 ms) and the mobs system (1.4 ms) lead.
+- The state capture's compare-and-encode runs on the job system since 7A (see "Staged system
+  scheduler"); its gather and merge are still serial. The gameplay systems still run one after
+  another: none of them can declare access yet (see the 7A gaps); behavior trees and the mobs
+  system lead.
 - Per-pair replication cost is lower but still dictionary-based (`[EntityID: …]` per client:
   views, baselines, versions, priorities); a dense-index rewrite of `NetVersionedState` and the
   client state would cut the encode phase further. Two threads gain 1.5×, not 2× (the main
@@ -2313,6 +2314,75 @@ Gaps:
   more than the done-when's 100 (`--map 2000` gives ~100).
 - `NetRelevanceBenchmark` ids are seeded now; with random ids, runs differed by a few tenths of
   a kbit/s (ties sorted differently), which is still true of real servers.
+
+### Staged system scheduler and parallel capture (Roadmap 7A)
+
+Engine code, no builder. EngineScene: `SystemAccess`, `SystemResource` (`.component(T.self)`,
+`.named("…")`, `.hierarchy`), `World.addSystem(_:stage:access:before:after:_:)`, `World.jobs`,
+`World.parallelSystems`, `World.systemLevels(in:)`, `World.systemAccess(named:)`
+(Jobs/SystemAccess.swift, Jobs/SystemLane.swift, Scene/World+Systems.swift). EngineNet: the
+capture in `NetServer.sendSnapshot` (Replication.swift). EnginePhysics: `PhysicsWorld2D`'s pair
+search. MCP (editor): `profiler.systems`. Docs: Engine.docc "Entities, components, and systems"
+("Run systems in parallel"). Tests: `JobSystemDeterminismTests.scheduler7A*` (levels, the same
+state for 1, 2, 4 and 7 threads and with the scheduler off, two systems actually overlapping,
+deferred structural changes), `ServerScaleTests.scheduler7ACaptureIsTheSameForAnyThreadCount`,
+`ProfilerToolsTests.scheduler7ASystemsToolShowsLevelsAndAccess`; `ParallelIslandsTests`
+covers the 2D pairs.
+
+- **Levels:** a stage's systems are put in levels: a declared system goes in the first level after
+  every earlier system it conflicts with (one writes what the other reads or writes); an
+  undeclared system is a level of its own that nothing moves across. A level of several runs as one
+  `parallelFor` on `World.jobs`, each system on one thread, so conflicting systems keep their
+  order and the result is the same for any thread count. Levels are cached per stage until a
+  system is added or removed.
+- **Lanes:** each system of a parallel level runs in a `SystemLane` (found through a thread-local
+  slot): its query depth, and its structural changes (`despawn`, `remove`, adding a new
+  component, `afterQueries`), applied after the level in registration order. Stores of declared
+  components are created before the level. `spawn`, `setParent`, a new `EntityID`
+  (`ensureID` / `setEntityID`) and building the unit grid there stop the program: systems that do
+  those stay undeclared. A level of one runs as before (changes at once). `world.isIterating` is
+  true in a lane.
+- **Declared:** `builtin.spin` (Spin → Transform), `builtin.lightFlicker` (LightFlicker, PointLight,
+  SpotLight), `timeOfDay` (TimeOfDay), and `spriteAnimation` without an `onEvent` handler.
+- **Capture:** gather on the main thread (ids given in entity order, each replicated component
+  name's store looked up once per capture instead of a string search per component), compare
+  and encode each entity on the job system (batches of 16) through a read-only id snapshot
+  (`EntityIDTable`), merge in entity order. A value pointing at an entity without an id is encoded
+  again on the main thread, which gives the id, so ids and bytes don't depend on the thread count.
+- **Broadphase:** the 3D pair search was already on the job system; `PhysicsWorld2D` now does the
+  same (tree queries in parallel, pairs sorted). Tree updates (`refreshProxy`) stay serial: they
+  mutate the tree in body order, and cost little.
+
+Measured: `GameRunner --zone-benchmark --seconds 10 --warmup 5` (150 players, 800 mobs; M-series
+MacBook Air, load ~3.5, baseline and 7A builds run one after the other):
+
+| Threads | Tick mean before → after | capture | simulation | encode |
+|---|---|---|---|---|
+| 1 | 11.62 → 11.26 ms | 2.04 → 1.82 ms | 4.28 → 4.15 ms | 3.81 → 3.82 ms |
+| 2 | 9.97 → 9.79 ms | 2.02 → 1.77 ms | 4.13 → 4.15 ms | 2.42 → 2.43 ms |
+| 4 | 9.07 → 8.47 ms | 1.98 → 1.40 ms | 4.29 → 4.27 ms | 1.45 → 1.45 ms |
+
+The simulation doesn't change: no system the zone server runs is declared (see the gaps).
+
+Gaps:
+- **The zone server's big systems stay serial.** Behavior trees (with perception and brains) and
+  the mobs system can't declare access as they are: the mobs system spawns (spawners), gives ids,
+  builds the unit grid, and writes the targeting, abilities and mob state objects, Health, Threat
+  and Transform; behavior tree leaves move entities, cast abilities, add threat and set
+  `mobs.drivenAt`, and game code registers leaves of its own. They also conflict with each other
+  (Transform, targeting), so declaring both wouldn't run them at once. Their gain needs data
+  parallelism inside them (per-mob work on the job system with ordered writes), not the scheduler.
+  The other gameplay systems (attributes, abilities, targeting, items, loot, quests, map,
+  interaction, weapons, combat) write state objects shared through static attachment tables and
+  event logs; each would need an audit and named resources.
+- Game module systems (`GameModule.system`) can't declare access: `GameSystem` is part of the
+  module ABI; adding `access` needs an ABI minor version.
+- Declarations aren't checked beyond the preconditions above: a system that reads or writes a
+  component it didn't list races silently. A debug mode that checks `get` / `modify` / queries
+  against the lane's access would catch that.
+- The capture's gather (reading `any Component` values from the stores) and merge (cache and
+  relevance arrays) are serial and now dominate it (it drops only from 2.0 to 1.4 ms on 4 threads).
+- No fixed-step deterministic mode yet (10C builds on the scheduler's thread-count independence).
 
 ### Dedicated server (`DedicatedServer`, `game.buildServer`, ACRO_NEEDS item 1)
 

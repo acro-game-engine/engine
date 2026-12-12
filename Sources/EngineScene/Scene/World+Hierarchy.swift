@@ -32,6 +32,7 @@ extension World {
     @discardableResult
     public func setParent(_ child: Entity, to parent: Entity?, at index: Int? = nil, keepWorldTransform: Bool = false) -> Bool {
         guard isAlive(child) else { return false }
+        precondition(!inParallelLane, "World.setParent can't run in a system declared with access while its level runs in parallel; leave the system undeclared")
         if let parent {
             guard isAlive(parent) else { return false }
             var ancestor: Entity? = parent

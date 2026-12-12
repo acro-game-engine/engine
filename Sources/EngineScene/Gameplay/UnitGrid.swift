@@ -54,6 +54,7 @@ public final class UnitGrid {
     /// `World.unitsNear` gives it the entities with `Health`.
     public func rebuildIfNeeded(_ world: World, units: () -> [(entity: Entity, position: Vec3, isPlayer: Bool)]) {
         if world.stageRun != 0, built == world.stageRun { return }
+        precondition(!world.inParallelLane, "The unit grid can't be built in a system declared with access while its level runs in parallel; leave the system undeclared")
         rebuild(units())
         built = world.stageRun == 0 ? nil : world.stageRun
     }

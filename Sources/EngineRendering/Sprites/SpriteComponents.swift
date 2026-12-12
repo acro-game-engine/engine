@@ -269,7 +269,10 @@ public struct SpriteAnimator: Component, Codable, Equatable, Sendable {
 
 extension World {
     /// Advances every `SpriteAnimator` each frame in the `.update` stage (by the frame's dt).
+    /// Without `onEvent` the system declares its access (Roadmap 7A), so it runs in parallel with
+    /// the declared systems it doesn't conflict with.
     public func addSpriteAnimationSystem(name: String = "spriteAnimation", onEvent: ((Entity, String) -> Void)? = nil) {
-        addSystem(name) { world in SpriteAnimator.update(world: world, dt: world.time.delta, onEvent: onEvent) }
+        let access = onEvent == nil ? SystemAccess.components(writes: [SpriteAnimator.self, Sprite.self]) : nil
+        addSystem(name, access: access) { world in SpriteAnimator.update(world: world, dt: world.time.delta, onEvent: onEvent) }
     }
 }

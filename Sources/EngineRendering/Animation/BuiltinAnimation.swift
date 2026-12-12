@@ -38,7 +38,8 @@ extension World {
     /// Idempotent. Scenes without those components pay one count check per system per frame.
     @MainActor public func addBuiltinAnimationSystems() {
         guard !systemNames(in: .update).contains("builtin.spin") else { return }
-        addSystem("builtin.spin", stage: .update) { world in
+        // Declared systems (Roadmap 7A) run in parallel with the declared systems they don't conflict with.
+        addSystem("builtin.spin", stage: .update, access: SystemAccess.components(reads: [Spin.self], writes: [Transform.self])) { world in
             let dt = world.time.delta
             world.queryMutating(Transform.self, Spin.self) { _, transform, spin in
                 guard spin.speed != 0, length(spin.axis) > 0 else { return }
@@ -46,7 +47,8 @@ extension World {
             }
         }
         addSystem("builtin.fieldAnimator", stage: .update) { world in world.runFieldAnimators() }
-        addSystem("builtin.lightFlicker", stage: .update) { world in world.runLightFlickers() }
+        addSystem("builtin.lightFlicker", stage: .update,
+                  access: SystemAccess.components(writes: [LightFlicker.self, PointLight.self, SpotLight.self])) { world in world.runLightFlickers() }
         addSystem("builtin.cameraPath", stage: .lateUpdate) { world in world.runCameraPaths() }
         addSystem("builtin.tilemapMotion", stage: .lateUpdate) { world in world.runTilemapMotion() }
         // The world's clock (`TimeOfDay`), which moves the sun and the sky.

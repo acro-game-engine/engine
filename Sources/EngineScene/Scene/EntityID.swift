@@ -108,11 +108,36 @@ public struct Name: Component, Equatable, Sendable, ExpressibleByStringLiteral {
     public init(stringLiteral value: String) { self.value = value }
 }
 
+/// The world's entity ids as of `World.entityIDTable`: a copy-on-write snapshot (taking one
+/// copies nothing until the world changes) that any thread may read, for work on the job
+/// system such as the server's state capture.
+package struct EntityIDTable: Sendable {
+    let ids: [EntityID?]
+    let generations: [UInt32]
+    let alive: [Bool]
+
+    /// `World.id(of:)` as of the snapshot.
+    package func id(of entity: Entity) -> EntityID? {
+        isAlive(entity) ? ids[Int(entity.index)] : nil
+    }
+
+    /// `World.isAlive(_:)` as of the snapshot.
+    package func isAlive(_ entity: Entity) -> Bool {
+        let slot = Int(entity.index)
+        return slot < generations.count && alive[slot] && generations[slot] == entity.generation
+    }
+}
+
 extension World {
     /// `entity`'s persistent id, or nil if it has none (`assignsEntityIDs` is off and
     /// nothing asked for one) or the handle is stale.
     public func id(of entity: Entity) -> EntityID? {
         isAlive(entity) ? entityIDs[Int(entity.index)] : nil
+    }
+
+    /// The ids of every entity now, readable from any thread (see `EntityIDTable`).
+    package var entityIDTable: EntityIDTable {
+        EntityIDTable(ids: entityIDs, generations: generations, alive: alive)
     }
 
     /// The live entity with `id`, or nil. O(1).
@@ -125,6 +150,7 @@ extension World {
     public func ensureID(of entity: Entity) -> EntityID? {
         guard isAlive(entity) else { return nil }
         if let id = entityIDs[Int(entity.index)] { return id }
+        precondition(!inParallelLane, "World.ensureID can't give an entity an id in a system declared with access while its level runs in parallel; leave the system undeclared")
         var id = entityIDGenerator()
         while idLookup[id] != nil { id = entityIDGenerator() }
         entityIDs[Int(entity.index)] = id
@@ -138,6 +164,7 @@ extension World {
     public func setEntityID(_ id: EntityID, for entity: Entity) -> Bool {
         guard isAlive(entity) else { return false }
         if let owner = idLookup[id] { return owner == entity }
+        precondition(!inParallelLane, "World.setEntityID can't run in a system declared with access while its level runs in parallel")
         if let old = entityIDs[Int(entity.index)] { idLookup[old] = nil }
         entityIDs[Int(entity.index)] = id
         idLookup[id] = entity

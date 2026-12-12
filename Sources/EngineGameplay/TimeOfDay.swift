@@ -269,7 +269,7 @@ extension World {
         guard !systemNames(in: .update).contains("timeOfDay") else { return }
         final class Started { var value = false }
         let started = Started()
-        addSystem("timeOfDay", stage: .update) { world in
+        addSystem("timeOfDay", stage: .update, access: SystemAccess.components(writes: [TimeOfDay.self])) { world in
             guard world.existingStore(TimeOfDay.self) != nil else { return }
             if !started.value {
                 started.value = true

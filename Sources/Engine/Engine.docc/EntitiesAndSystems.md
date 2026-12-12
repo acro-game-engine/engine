@@ -45,7 +45,7 @@ Structural changes made during a query, such as spawning or despawning entities,
 
 ## Add systems
 
-Register a system with ``World/addSystem(_:stage:before:after:_:)``. Each system runs in a ``SystemStage``:
+Register a system with ``World/addSystem(_:stage:access:before:after:_:)``. Each system runs in a ``SystemStage``:
 
 - ``SystemStage/fixedUpdate`` runs zero or more times per frame at a fixed timestep, for physics and frame-rate-independent gameplay.
 - ``SystemStage/update`` runs once per frame. It's the default.
@@ -62,6 +62,18 @@ world.addSystem("game.spin") { world in
     }
 }
 ```
+
+### Run systems in parallel
+
+A system can declare what it reads and writes with a ``SystemAccess``. Within a stage, declared systems that don't conflict (neither writes what the other reads or writes) run at the same time on ``World/jobs``; systems that conflict keep their registration order, and a system without a declaration runs alone, where it was registered:
+
+```swift
+world.addSystem("game.spin", access: .components(reads: [Spinner.self], writes: [Transform.self])) { world in
+    // As above.
+}
+```
+
+A declared system must only touch what it lists. While it runs beside others, its structural changes (`despawn`, `remove`, adding a new component) wait for the end of its level, and `spawn`, `setParent` and giving an entity a new id stop the program, so leave systems that do those undeclared. ``World/systemLevels(in:)`` lists the levels a stage runs in. The results don't depend on the number of threads.
 
 In a game module, register systems with ``GameModule``'s `system` method instead; the editor then runs them in play mode.
 
