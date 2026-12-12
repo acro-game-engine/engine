@@ -350,3 +350,174 @@ private struct JobSystemTestsSpin: Component, Codable, Equatable {
         for threads in [1] + Self.threadCounts { #expect(run(threads) == reference) }
     }
 }
+
+// MARK: - The staged system scheduler (Roadmap 7A)
+
+private struct Scheduler7AHealth: Component, Codable, Equatable {
+    static let componentName = "Scheduler7A.Health"
+    var value: Float
+}
+
+private struct Scheduler7AVelocity: Component, Codable, Equatable {
+    static let componentName = "Scheduler7A.Velocity"
+    var value: Vec3
+}
+
+private struct Scheduler7AScore: Component, Codable, Equatable {
+    static let componentName = "Scheduler7A.Score"
+    var points: Int
+}
+
+private struct Scheduler7AMarked: Component, Codable, Equatable {
+    static let componentName = "Scheduler7A.Marked"
+    var frame: Int
+}
+
+/// Two systems' meeting point: each says it started, then waits (up to a timeout) for the other.
+private final class Scheduler7AMeeting: @unchecked Sendable {
+    private let lock = NSLock()
+    private var arrived = 0
+    func arriveAndWait(timeout: Double) -> Bool {
+        lock.withLock { arrived += 1 }
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if lock.withLock({ arrived >= 2 }) { return true }
+            Thread.sleep(forTimeInterval: 0.0005)
+        }
+        return false
+    }
+}
+
+extension JobSystemDeterminismTests {
+    /// A small simulation with declared systems in two stages, structural changes from a parallel
+    /// level and an undeclared spawner between levels.
+    func scheduler7AWorld(jobs: JobSystem, parallel: Bool = true) -> World {
+        let world = World()
+        world.jobs = jobs
+        world.parallelSystems = parallel
+        for i in 0..<400 {
+            let f = Float(i)
+            world.spawn(Transform(position: Vec3(f, 0, 0)), Scheduler7AVelocity(value: Vec3(sinf(f), 1, cosf(f))),
+                        Scheduler7AHealth(value: 5 + Float(i % 37)), Scheduler7AScore(points: 0))
+        }
+        let vel = SystemResource.component(Scheduler7AVelocity.self), health = SystemResource.component(Scheduler7AHealth.self)
+        world.addSystem("move", access: SystemAccess(reads: [vel], writes: [.component(Transform.self)])) { world in
+            let dt = world.time.delta
+            world.queryMutating(Transform.self, Scheduler7AVelocity.self) { _, transform, velocity in transform.position += velocity.value * dt }
+        }
+        world.addSystem("decay", access: SystemAccess(writes: [health])) { world in
+            world.queryMutating(Scheduler7AHealth.self) { entity, health in health.value -= 0.05 + 0.1 * abs(sinf(Float(entity.index))) }
+        }
+        world.addSystem("score", access: SystemAccess(reads: [health], writes: [.component(Scheduler7AScore.self)])) { world in
+            world.queryMutating(Scheduler7AScore.self) { entity, score in
+                score.points += Int(world.get(Scheduler7AHealth.self, for: entity)?.value ?? 0)
+            }
+        }
+        world.addSystem("cull", access: SystemAccess(reads: [health], writes: [.component(Scheduler7AMarked.self)])) { world in
+            let frame = world.time.frame
+            world.query(Scheduler7AHealth.self) { entity, health in
+                if health.value < 0 { world.despawn(entity) }
+                else if health.value < 5, !world.has(Scheduler7AMarked.self, for: entity) { world.add(Scheduler7AMarked(frame: frame), to: entity) }
+            }
+        }
+        world.addSystem("spawner") { world in
+            guard world.time.frame % 10 == 0 else { return }
+            for i in 0..<5 {
+                world.spawn(Transform(position: Vec3(0, Float(i), 0)), Scheduler7AVelocity(value: Vec3(1, 0, Float(i))),
+                            Scheduler7AHealth(value: 30), Scheduler7AScore(points: 0))
+            }
+        }
+        world.addSystem("drag", access: SystemAccess(writes: [vel])) { world in
+            world.queryMutating(Scheduler7AVelocity.self) { _, velocity in velocity.value *= 0.99 }
+        }
+        world.addSystem("lift", stage: .fixedUpdate, access: SystemAccess(writes: [.component(Transform.self)])) { world in
+            world.queryMutating(Transform.self) { _, transform in transform.position.y += 0.01 }
+        }
+        world.addSystem("heal", stage: .fixedUpdate, access: SystemAccess(writes: [health])) { world in
+            world.queryMutating(Scheduler7AHealth.self) { entity, health in if entity.index % 5 == 0 { health.value += 0.1 } }
+        }
+        return world
+    }
+
+    /// Every live entity's state, in slot order.
+    func scheduler7AState(_ world: World) -> [String] {
+        world.entities.map { entity in
+            let p = world.get(Transform.self, for: entity)?.position ?? Vec3(0, 0, 0)
+            return "\(entity.index).\(entity.generation) \(p.x) \(p.y) \(p.z) \(world.get(Scheduler7AHealth.self, for: entity)?.value ?? -1) "
+                + "\(world.get(Scheduler7AScore.self, for: entity)?.points ?? -1) \(world.get(Scheduler7AMarked.self, for: entity)?.frame ?? -1)"
+        }
+    }
+
+    @Test func scheduler7ALevelsKeepConflictingSystemsInOrder() {
+        let jobs = JobSystem(threadCount: 1)
+        let world = scheduler7AWorld(jobs: jobs)
+        #expect(world.systemLevels(in: .update) == [["move", "decay"], ["score", "cull"], ["spawner"], ["drag"]])
+        #expect(world.systemLevels(in: .fixedUpdate) == [["lift", "heal"]])
+        #expect(world.systemAccess(named: "spawner") == nil)
+        #expect(world.systemAccess(named: "drag")?.writes == [.component(Scheduler7AVelocity.self)])
+        // A system that reads what an earlier one writes waits a level; an undeclared one is a barrier.
+        let r = SystemResource.named("r")
+        #expect(World.levels([SystemAccess(writes: [r]), SystemAccess(reads: [r]), SystemAccess(reads: [r]), nil, SystemAccess(reads: [r])])
+            == [[0], [1, 2], [3], [4]])
+        #expect(World.levels([SystemAccess(reads: [r]), SystemAccess(reads: [r]), SystemAccess(writes: [r]), SystemAccess(reads: [.hierarchy])])
+            == [[0, 1, 3], [2]])
+        // Off: every system alone, in order.
+        world.parallelSystems = false
+        #expect(world.systemLevels(in: .update).count == 6)
+        world.removeSystem(named: "spawner")
+        world.parallelSystems = true
+        #expect(world.systemLevels(in: .update) == [["move", "decay"], ["score", "cull", "drag"]])  // drag writes what move reads
+    }
+
+    @Test func scheduler7ASameStateForAnyThreadCount() {
+        func simulate(threads: Int, parallel: Bool = true) -> [String] {
+            let jobs = JobSystem(threadCount: threads)
+            defer { jobs.shutdown() }
+            let world = scheduler7AWorld(jobs: jobs, parallel: parallel)
+            for _ in 0..<90 { world.update(dt: 1.0 / 60.0) }
+            return scheduler7AState(world)
+        }
+        let reference = simulate(threads: 1)
+        #expect(reference.count > 300 && reference.count < 445)  // some despawned
+        #expect(reference.contains { !$0.hasSuffix(" -1") })  // some marked
+        for threads in Self.threadCounts { #expect(simulate(threads: threads) == reference) }
+        // These systems don't look at their own structural changes, so running them one by one gives the same state.
+        #expect(simulate(threads: 4, parallel: false) == reference)
+    }
+
+    @Test func scheduler7ADeclaredSystemsRunAtOnceAndDeferStructuralChanges() {
+        let jobs = JobSystem(threadCount: 4)
+        defer { jobs.shutdown() }
+        let world = World()
+        world.jobs = jobs
+        let a = world.spawn(Scheduler7AHealth(value: 1)), b = world.spawn(Scheduler7AScore(points: 1))
+        let meeting = Scheduler7AMeeting()
+        final class Seen { var firstMet = false; var secondMet = false; var aliveInLevel = false; var iterating = false }
+        let seen = Seen()
+        world.addSystem("first", access: SystemAccess(writes: [.component(Scheduler7AHealth.self)])) { world in
+            let met = meeting.arriveAndWait(timeout: 5)
+            world.despawn(a)
+            seen.aliveInLevel = world.isAlive(a)  // deferred to the end of the level
+            seen.iterating = world.isIterating
+            seen.firstMet = met
+        }
+        world.addSystem("second", access: SystemAccess(writes: [.component(Scheduler7AScore.self)])) { world in
+            seen.secondMet = meeting.arriveAndWait(timeout: 5)
+            world.add(Scheduler7AMarked(frame: 7), to: b)
+            world.modify(Scheduler7AScore.self, for: b) { $0.points = 2 }
+        }
+        world.addSystem("after") { world in
+            // An undeclared system after the level sees its changes.
+            #expect(!world.isAlive(a))
+            #expect(world.get(Scheduler7AMarked.self, for: b)?.frame == 7)
+        }
+        let timer = WorldSystemTimer()
+        world.systemTimer = timer
+        world.run(.update)
+        #expect(seen.firstMet && seen.secondMet)
+        #expect(seen.aliveInLevel && seen.iterating)
+        #expect(!world.isIterating)
+        #expect(world.get(Scheduler7AScore.self, for: b)?.points == 2)
+        #expect(timer.take().map(\.name) == ["first", "second", "after"])
+    }
+}

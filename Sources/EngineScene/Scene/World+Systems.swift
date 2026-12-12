@@ -1,5 +1,7 @@
 /// When a system runs within `World.update(dt:)`. Stages run in declaration order; systems
-/// within a stage run in registration order (adjustable with `before:` / `after:`).
+/// within a stage run in registration order (adjustable with `before:` / `after:`), except
+/// that systems declared with `access` that don't conflict run in parallel (Roadmap 7A; see
+/// `SystemAccess`).
 import EngineCore
 
 public enum SystemStage: Int, CaseIterable, Sendable {
@@ -41,6 +43,8 @@ public struct WorldTime: Sendable {
 
 struct SystemEntry {
     var name: String
+    /// What it reads and writes; nil: undeclared (runs alone).
+    var access: SystemAccess?
     var run: @MainActor (World) -> Void
 }
 
@@ -48,8 +52,12 @@ extension World {
     /// Registers `run` in `stage`, after the stage's existing systems or next to the system
     /// named `before` / `after` (in the same stage; at most one of the two). Names must be
     /// unique within the world.
+    ///
+    /// With `access` (what the system reads and writes), it runs in parallel with the declared
+    /// systems of its stage it doesn't conflict with; read `SystemAccess` for what a
+    /// declaration promises. Without one it runs alone, in order, as it always has.
     public func addSystem(
-        _ name: String, stage: SystemStage = .update, before: String? = nil, after: String? = nil,
+        _ name: String, stage: SystemStage = .update, access: SystemAccess? = nil, before: String? = nil, after: String? = nil,
         _ run: @escaping @MainActor (World) -> Void
     ) {
         precondition(before == nil || after == nil, "Pass before: or after:, not both")
@@ -62,8 +70,9 @@ extension World {
             }
             index = before != nil ? i : i + 1
         }
-        list.insert(SystemEntry(name: name, run: run), at: index)
+        list.insert(SystemEntry(name: name, access: access, run: run), at: index)
         systems[stage.rawValue] = list
+        levelCache[stage.rawValue] = nil
     }
 
     /// Removes the system named `name`; returns whether there was one.
@@ -71,7 +80,55 @@ extension World {
     public func removeSystem(named name: String) -> Bool {
         guard let stage = systemStage(named: name) else { return false }
         systems[stage.rawValue].removeAll { $0.name == name }
+        levelCache[stage.rawValue] = nil
         return true
+    }
+
+    /// The levels `stage`'s systems run in, in order: a level's systems run in parallel (a level
+    /// of one runs it alone, as every undeclared system is), and each level starts once the one
+    /// before it has finished.
+    public func systemLevels(in stage: SystemStage) -> [[String]] {
+        let list = systems[stage.rawValue]
+        return levels(of: stage).map { $0.map { list[$0].name } }
+    }
+
+    /// What the system named `name` declared it reads and writes (nil: undeclared, or no such system).
+    public func systemAccess(named name: String) -> SystemAccess? {
+        for list in systems { if let entry = list.first(where: { $0.name == name }) { return entry.access } }
+        return nil
+    }
+
+    /// `stage`'s levels as indices into its system list (cached until the list changes).
+    private func levels(of stage: SystemStage) -> [[Int]] {
+        if let cached = levelCache[stage.rawValue] { return cached }
+        let list = systems[stage.rawValue]
+        let computed = parallelSystems ? Self.levels(list.map(\.access)) : list.indices.map { [$0] }
+        levelCache[stage.rawValue] = computed
+        return computed
+    }
+
+    /// Puts each declared system in the first level after every earlier system it conflicts
+    /// with; an undeclared system gets a level of its own after everything before it, and
+    /// nothing after it moves before it. Conflicting systems so keep their order.
+    nonisolated static func levels(_ access: [SystemAccess?]) -> [[Int]] {
+        var levels: [[Int]] = []
+        var levelOf = [Int](repeating: 0, count: access.count)
+        var floor = 0  // the first level after the last undeclared system
+        for (i, declared) in access.enumerated() {
+            guard let declared else {
+                levelOf[i] = levels.count
+                levels.append([i])
+                floor = levels.count
+                continue
+            }
+            var level = floor
+            for j in 0..<i where levelOf[j] >= floor {
+                if let other = access[j], other.conflicts(with: declared) { level = Swift.max(level, levelOf[j] + 1) }
+            }
+            levelOf[i] = level
+            if level == levels.count { levels.append([i]) } else { levels[level].append(i) }
+        }
+        return levels
     }
 
     /// The names of `stage`'s systems, in run order.
@@ -143,7 +200,6 @@ extension World {
     /// Runs `stage`'s systems once with the current `time`. `update(dt:)` does this for
     /// every stage; call it directly for custom loops and tests.
     public func run(_ stage: SystemStage) {
-        // Iterate a snapshot: systems may add or remove systems.
         let profiling = Profiler.isEnabled
         if profiling { Profiler.begin("stage \(stage)") }
         let timer = systemTimer
@@ -151,18 +207,65 @@ extension World {
         stageRuns &+= 1
         stageRun = stageRuns
         defer { stageRun = outer }
-        for system in systems[stage.rawValue] {
-            if profiling { Profiler.begin(system.name) }
-            if let timer {
-                let started = monotonicNanoseconds()
-                system.run(self)
-                timer.record(system.name, nanoseconds: monotonicNanoseconds() &- started)
+        // Iterate a snapshot: systems may add or remove systems.
+        let list = systems[stage.rawValue]
+        for level in levels(of: stage) {
+            if level.count == 1 {
+                let system = list[level[0]]
+                if profiling { Profiler.begin(system.name) }
+                if let timer {
+                    let started = monotonicNanoseconds()
+                    system.run(self)
+                    timer.record(system.name, nanoseconds: monotonicNanoseconds() &- started)
+                } else {
+                    system.run(self)
+                }
+                if profiling { Profiler.end() }
             } else {
-                system.run(self)
+                runParallel(level.map { list[$0] }, timer: timer, profiling: profiling)
             }
-            if profiling { Profiler.end() }
         }
         if profiling { Profiler.end() }
+    }
+
+    /// Runs a level's systems (declared, not conflicting) at once on `jobs`, each in its own
+    /// lane, then applies their deferred structural changes in registration order. The same
+    /// for any thread count: one thread runs them in order through the same lanes.
+    private func runParallel(_ level: [SystemEntry], timer: WorldSystemTimer?, profiling: Bool) {
+        // Creating a store changes the world's store table, which every system reads: make the
+        // declared ones now.
+        for system in level {
+            guard let access = system.access else { continue }
+            for resource in access.reads.union(access.writes) {
+                if let type = resource.componentType { ensureStore(type) }
+            }
+        }
+        let lanes = level.map { SystemLane(name: $0.name, access: $0.access ?? SystemAccess()) }
+        var nanoseconds = [UInt64](repeating: 0, count: level.count)
+        precondition(!parallelLevel, "World.run can't run inside a parallel level")
+        parallelLevel = true
+        nanoseconds.withUnsafeMutableBufferPointer { times in
+            jobs.parallelFor(0..<level.count, batchSize: 1, name: "parallel systems") { range in
+                for i in range {
+                    lanes[i].run {
+                        if profiling { Profiler.begin(level[i].name) }
+                        let started = timer == nil ? 0 : monotonicNanoseconds()
+                        level[i].run(self)
+                        if timer != nil { times[i] = monotonicNanoseconds() &- started }
+                        if profiling { Profiler.end() }
+                    }
+                }
+            }
+        }
+        parallelLevel = false
+        for (i, lane) in lanes.enumerated() {
+            timer?.record(level[i].name, nanoseconds: nanoseconds[i])
+            for command in lane.deferred { command() }
+        }
+    }
+
+    private func ensureStore<C: Component>(_ type: C.Type) {
+        _ = store(type)
     }
 }
 

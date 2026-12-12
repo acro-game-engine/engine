@@ -780,58 +780,90 @@ public final class NetServer {
         return value
     }
 
+    /// One replicated entity's part of a capture: gathered on the main actor, encoded on a job
+    /// thread (`encodeCapture`), merged on the main actor in entity order.
+    private struct CaptureItem {
+        let entity: Entity
+        let id: EntityID
+        let replicated: Replicated
+        let parent: Entity?
+        let parentID: EntityID?
+        let owner: NetClientID?
+        /// The components to send (listed and present), with their `Replicated.fields` and
+        /// whether only their owner gets them.
+        var components: [(name: String, value: any Component, fields: [String]?, ownerOnly: Bool)] = []
+        /// The entity's cache entry before this capture (seen: 0 when it had none).
+        var cache: CachedEntity
+        /// Filled by `encodeCapture`.
+        var encoded: [String: [UInt8]] = [:]
+        var ownerOnly: Set<String> = []
+        var failures: [(name: String, error: String)] = []
+        /// An `Entity` in a component had no id yet: encode again on the main actor (which gives it one).
+        var missedID = false
+    }
+
     private func capture() -> Captured {
         var captured = Captured()
         var replicatedEntities: [(Entity, Replicated)] = []
         world.query(Replicated.self) { replicatedEntities.append(($0, $1)) }
-        let mapping = NetEntityMapping(world: world)
         var ownerByEntity = owners
         for (client, player) in players { ownerByEntity[player] = client }
         let settings = relevance
         captured.ids.reserveCapacity(replicatedEntities.count)
+
+        // Gather on the main actor: ids (given in entity order), components, parents, owners.
+        var items: [CaptureItem] = []
+        items.reserveCapacity(replicatedEntities.count)
+        // Each component name's store, looked up once (nil: no such component in the world).
+        var readers: [String: ComponentReader?] = [:]
         for (entity, replicated) in replicatedEntities {
             guard let id = world.ensureID(of: entity) else { continue }
-            var cache = captureCache[id] ?? CachedEntity()
-            if cache.fields != replicated.fields {
-                // Other fields to send: encode everything again.
-                cache.values = [:]
-                cache.fields = replicated.fields
-            }
-            var components: [String: [UInt8]] = [:]
-            var ownerOnly: Set<String> = []
-            for name in replicated.components where name != NetHierarchy.parentKey {
-                guard let component = world.component(named: name, of: entity) else { continue }
-                if name != Transform.componentName, let previous = cache.values[name], let bytes = cache.state[name],
-                   netSameValue(previous, component) {
-                    components[name] = bytes
-                } else {
-                    do {
-                        components[name] = try NetComponentCoder.encode(component, transform: replicated.transform, entities: mapping,
-                                                                        fields: replicatedFields(of: name, in: replicated))
-                        cache.values[name] = component
-                    } catch {
-                        if encodeFailures.insert(name).inserted { EngineLog.warning("can't encode \(name): \(error)", category: "net") }
-                        continue
-                    }
-                }
-                if audience(of: name) == .owner { ownerOnly.insert(name) }
-            }
             let parent = world.parent(of: entity)
-            if let parent, let parentID = world.ensureID(of: parent) {
-                components[NetHierarchy.parentKey] = NetHierarchy.encode(parentID)
+            var item = CaptureItem(entity: entity, id: id, replicated: replicated, parent: parent, parentID: parent.flatMap { world.ensureID(of: $0) },
+                                   owner: Self.owner(of: entity, in: ownerByEntity, world: world), cache: captureCache[id] ?? CachedEntity())
+            for name in replicated.components where name != NetHierarchy.parentKey {
+                let reader: ComponentReader?
+                if let known = readers[name] {
+                    reader = known
+                } else {
+                    reader = world.componentReader(named: name)
+                    readers[name] = .some(reader)
+                }
+                guard let component = reader?.component(of: entity) else { continue }
+                item.components.append((name, component, replicatedFields(of: name, in: replicated), audience(of: name) == .owner))
             }
-            let owner = Self.owner(of: entity, in: ownerByEntity, world: world)
-            if cache.seen == 0 || components != cache.state || owner != cache.owner { cache.changeTick = tick }
-            cache.state = components
-            cache.owner = owner
-            cache.seen = tick
-            if cache.values.count > components.count { cache.values = cache.values.filter { components[$0.key] != nil } }
-            captureCache[id] = cache
-            captured.changeTick[id] = cache.changeTick
-            captured.state[id] = components
+            items.append(item)
+        }
+
+        // Compare and encode on the job system: each item reads only itself and the id snapshot,
+        // so the bytes don't depend on the thread count.
+        let world = self.world, ids = world.entityIDTable, tick = self.tick
+        items.withUnsafeMutableBufferPointer { buffer in
+            jobs.parallelFor(0..<buffer.count, batchSize: 16, name: "net capture") { range in
+                let mapping = NetEntityMapping(world: world, ids: ids)
+                for i in range { Self.encodeCapture(&buffer[i], mapping: mapping, tick: tick) }
+            }
+        }
+
+        // Merge in entity order.
+        for var item in items {
+            if item.missedID {
+                // Give the referenced entities ids, then encode again.
+                item.encoded = [:]
+                item.ownerOnly = []
+                item.failures = []
+                Self.encodeCapture(&item, mapping: NetEntityMapping(world: world), tick: tick)
+            }
+            for failure in item.failures where encodeFailures.insert(failure.name).inserted {
+                EngineLog.warning("can't encode \(failure.name): \(failure.error)", category: "net")
+            }
+            let id = item.id, entity = item.entity, replicated = item.replicated, parent = item.parent
+            captureCache[id] = item.cache
+            captured.changeTick[id] = item.cache.changeTick
+            captured.state[id] = item.encoded
             captured.priorities[id] = replicated.priority
-            if !ownerOnly.isEmpty { captured.ownerOnly[id] = ownerOnly }
-            if let owner {
+            if !item.ownerOnly.isEmpty { captured.ownerOnly[id] = item.ownerOnly }
+            if let owner = item.owner {
                 captured.ownerOf[id] = owner
                 captured.owned[owner, default: []].append(id)
             }
@@ -897,6 +929,48 @@ public final class NetServer {
             }
         }
         return captured
+    }
+
+    /// One entity's components as bytes, reusing the cached bytes of values that didn't change,
+    /// and its cache entry for this tick (runs on a job thread: touches only `item`).
+    nonisolated private static func encodeCapture(_ item: inout CaptureItem, mapping: NetEntityMapping, tick: UInt32) {
+        var cache = item.cache
+        let replicated = item.replicated
+        if cache.fields != replicated.fields {
+            // Other fields to send: encode everything again.
+            cache.values = [:]
+            cache.fields = replicated.fields
+        }
+        var components: [String: [UInt8]] = [:]
+        mapping.missed = false
+        for (name, component, fields, ownerOnly) in item.components {
+            if name != Transform.componentName, let previous = cache.values[name], let bytes = cache.state[name],
+               netSameValue(previous, component) {
+                components[name] = bytes
+            } else {
+                do {
+                    components[name] = try NetComponentCoder.encode(component, transform: replicated.transform, entities: mapping, fields: fields)
+                    cache.values[name] = component
+                } catch {
+                    item.failures.append((name, "\(error)"))
+                    continue
+                }
+            }
+            if ownerOnly { item.ownerOnly.insert(name) }
+        }
+        if mapping.missed {
+            item.missedID = true
+            return
+        }
+        if let parentID = item.parentID { components[NetHierarchy.parentKey] = NetHierarchy.encode(parentID) }
+        if cache.seen == 0 || components != cache.state || item.owner != cache.owner { cache.changeTick = tick }
+        cache.state = components
+        cache.owner = item.owner
+        cache.seen = tick
+        if cache.values.count > components.count { cache.values = cache.values.filter { components[$0.key] != nil } }
+        item.cache = cache
+        item.encoded = components
+        item.missedID = false
     }
 
     /// One client's part of a snapshot: what the serial passes found for it (viewpoint, the

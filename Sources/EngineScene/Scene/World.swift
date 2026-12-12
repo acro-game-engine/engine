@@ -81,6 +81,9 @@ public final class World {
     // Queries running (nesting depth) and the structural changes deferred until they end.
     @usableFromInline var iterationDepth = 0
     private var deferred: [() -> Void] = []
+    /// Set while a level of several systems runs in parallel (World+Systems.swift): the query
+    /// depth and deferred structural changes of each are its `SystemLane`'s.
+    var parallelLevel = false
 
     // Hierarchy, indexed by slot (see World+Hierarchy.swift). `rootList` holds the entities
     // without a parent in order, with holes where roots were removed (`rootPos` is each
@@ -108,6 +111,18 @@ public final class World {
 
     // Systems and timing (see World+Systems.swift).
     var systems: [[SystemEntry]] = Array(repeating: [], count: SystemStage.allCases.count)
+    /// Each stage's levels (indices into `systems`), computed on the stage's next run after a
+    /// change (nil: stale).
+    var levelCache: [[[Int]]?] = Array(repeating: nil, count: SystemStage.allCases.count)
+    /// Runs the systems of a level in parallel (`addSystem(_:stage:access:before:after:_:)`).
+    /// Results don't depend on its thread count. Default: `JobSystem.shared`.
+    public var jobs: JobSystem = .shared
+    /// Whether systems declared with `access` that don't conflict run in parallel (default
+    /// true). Off, every system runs one after another in registration order, as before
+    /// Roadmap 7A; declared systems then see their structural changes at once.
+    public var parallelSystems = true {
+        didSet { levelCache = Array(repeating: nil, count: SystemStage.allCases.count) }
+    }
     /// Times every system run (`run(_:)`) when set: the server profiler's per-system numbers
     /// (ServerProfiler, MCP `server.profile`). nil (the default) costs nothing.
     public var systemTimer: WorldSystemTimer?
@@ -165,6 +180,7 @@ public final class World {
 
     /// Takes a slot and makes the entity a root, without giving it an id.
     func spawnEntity() -> Entity {
+        precondition(!inParallelLane, "World.spawn can't run in a system declared with access while its level runs in parallel; leave the system undeclared")
         let entity: Entity
         if let slot = freeSlots.popLast() {
             alive[Int(slot)] = true
@@ -202,8 +218,8 @@ public final class World {
     /// keep them). Deferred while a query is running. Ignored for stale handles.
     public func despawn(_ entity: Entity) {
         guard isAlive(entity) else { return }
-        if iterationDepth > 0 {
-            deferred.append { self.despawn(entity) }
+        if defersStructuralChanges {
+            deferChange { self.despawn(entity) }
             return
         }
         // Detach the subtree's root, then free every entity in it.
@@ -242,6 +258,16 @@ public final class World {
     /// Accepts an `any Component` too (the existential is opened), e.g. when deserializing.
     public func add<C: Component>(_ component: C, to entity: Entity) {
         guard isAlive(entity) else { return }
+        if parallelLevel, SystemLane.current != nil {
+            // A system of a parallel level: replace in place, else (a new component, maybe of a
+            // type without a store yet) at the end of the level.
+            if let store = existingStore(C.self), let dense = store.denseIndex(of: entity) {
+                store.values[dense] = component
+            } else {
+                deferChange { self.add(component, to: entity) }
+            }
+            return
+        }
         let store = store(C.self)
         if let dense = store.denseIndex(of: entity) {
             store.values[dense] = component
@@ -256,8 +282,8 @@ public final class World {
     /// `any Component.Type` too.
     public func remove<C: Component>(_ type: C.Type, from entity: Entity) {
         guard let store = existingStore(C.self), store.denseIndex(of: entity) != nil else { return }
-        if iterationDepth > 0 {
-            deferred.append { self.remove(type, from: entity) }
+        if defersStructuralChanges {
+            deferChange { self.remove(type, from: entity) }
         } else {
             store.remove(entity)
         }
@@ -350,10 +376,19 @@ public final class World {
     // MARK: Queries
 
     @usableFromInline func beginIteration() {
+        if parallelLevel, let lane = SystemLane.current {
+            lane.depth += 1
+            return
+        }
         iterationDepth += 1
     }
 
     @usableFromInline func endIteration() {
+        if parallelLevel, let lane = SystemLane.current {
+            // The lane's changes wait for the end of the level.
+            lane.depth -= 1
+            return
+        }
         iterationDepth -= 1
         guard iterationDepth == 0, !deferred.isEmpty else { return }
         let commands = deferred
@@ -361,14 +396,31 @@ public final class World {
         for command in commands { command() }
     }
 
-    /// Whether a query is running (structural changes are being deferred).
-    public var isIterating: Bool { iterationDepth > 0 }
+    /// Whether a query is running (structural changes are being deferred), or the calling
+    /// system runs in a parallel level (its structural changes wait for the end of the level).
+    public var isIterating: Bool { defersStructuralChanges }
+
+    /// Whether structural changes made now are deferred.
+    var defersStructuralChanges: Bool { iterationDepth > 0 || inParallelLane }
+
+    /// Whether the calling thread runs a system of a parallel level.
+    var inParallelLane: Bool { parallelLevel && SystemLane.current != nil }
+
+    /// Defers a structural change: to the end of the level in a parallel level's system, else
+    /// to the end of the outermost query.
+    func deferChange(_ command: @escaping () -> Void) {
+        if parallelLevel, let lane = SystemLane.current {
+            lane.deferred.append(command)
+        } else {
+            deferred.append(command)
+        }
+    }
 
     /// Runs `body` now, or, while a query is running, when the outermost one ends (in order
     /// with the deferred structural changes): for work that can't run inside a query, such
     /// as loading a scene file under an entity.
     public func afterQueries(_ body: @escaping () -> Void) {
-        if iterationDepth > 0 { deferred.append(body) } else { body() }
+        if defersStructuralChanges { deferChange(body) } else { body() }
     }
 
     /// Calls `body` with every entity that has an `A`, densely, in storage order.

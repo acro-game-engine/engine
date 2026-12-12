@@ -17,20 +17,32 @@ import EnginePhysics
 import EngineScene
 
 /// Maps `Entity` handles to `EntityID`s (server, encoding) and ids back to handles (client,
-/// decoding) for one world. Coders are not main-actor isolated, but replication encodes and
-/// decodes on the main actor only.
+/// decoding) for one world. Coders are not main-actor isolated; replication decodes on the main
+/// actor, and encodes there too except for the state capture's parallel pass, which encodes on
+/// job threads through an `ids` snapshot (one mapping per thread).
 final class NetEntityMapping: EntityIDMapping, @unchecked Sendable {
     let world: World
+    /// Encoding on a job thread: the ids to send, read only. An entity without one sets `missed`
+    /// (the caller encodes that value again on the main actor, which gives it one).
+    private let ids: EntityIDTable?
+    /// Whether an entity without an id was met since the caller last cleared it (with `ids`).
+    var missed = false
     /// Decoding: every id the value referred to and the entity it resolved to (nil: none yet).
     private(set) var referenced: [EntityID: Entity?] = [:]
 
-    init(world: World) {
+    init(world: World, ids: EntityIDTable? = nil) {
         self.world = world
+        self.ids = ids
     }
 
     /// The id to send for `entity`; nil for a stale handle.
     func id(of entity: Entity) -> EntityID? {
-        MainActor.assumeIsolated { world.ensureID(of: entity) }
+        if let ids {
+            let id = ids.id(of: entity)
+            if id == nil, ids.isAlive(entity) { missed = true }
+            return id
+        }
+        return MainActor.assumeIsolated { world.ensureID(of: entity) }
     }
 
     /// The handle for `id` in this world, `Entity.invalid` while there is none.

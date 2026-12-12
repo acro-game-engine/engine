@@ -43,6 +43,44 @@ import NetZoneKit
         #expect((four.phaseMs["encode"] ?? 0) > 0 && (four.phaseMs["capture"] ?? 0) > 0, "\(four.phaseMs)")
     }
 
+    /// Roadmap 7A: the capture compares and encodes on the job system. Components that point at
+    /// entities without ids are encoded again on the main actor, which gives the ids in entity
+    /// order, so the state and the ids are the same for any thread count.
+    @Test func scheduler7ACaptureIsTheSameForAnyThreadCount() {
+        ComponentRegistry.register(ServerScaleTestsLink.self)
+        func capture(threads: Int) -> (NetWorldState, [EntityID?]) {
+            let world = World()
+            var next: UInt64 = 0
+            world.entityIDGenerator = {
+                next += 1
+                return EntityID(high: 9, low: next)
+            }
+            var targets: [Entity] = []
+            for i in 0..<300 {
+                let target = world.spawn(Transform(position: Vec3(Float(i), 0, 0)))  // no id yet
+                targets.append(target)
+                let link = ServerScaleTestsLink(target: i % 3 == 0 ? target : .invalid, weight: Float(i))
+                world.spawn(Transform(position: Vec3(Float(i), 1, 0)), link,
+                            Replicated(components: [Transform.componentName, ServerScaleTestsLink.componentName]))
+            }
+            let server = NetServer(world: world, transport: LoopbackNetwork().makeEndpoint(), security: .insecureDevelopment)
+            let jobs = JobSystem(threadCount: threads)
+            defer { jobs.shutdown() }
+            server.jobs = jobs
+            _ = server.captureState()
+            // Unchanged values reuse their bytes; changed ones encode again.
+            world.queryMutating(ServerScaleTestsLink.self) { entity, link in if entity.index % 4 == 1 { link.weight += 1 } }
+            return (server.captureState(), targets.map { world.id(of: $0) })
+        }
+        let (state, ids) = capture(threads: 1)
+        #expect(state.count == 300)
+        #expect(ids.enumerated().allSatisfy { ($0.offset % 3 == 0) == ($0.element != nil) })
+        for threads in [2, 4] {
+            let (other, otherIDs) = capture(threads: threads)
+            #expect(other == state && otherIDs == ids)
+        }
+    }
+
     @Test func entityIDsHashCheaplyAndWell() {
         var ids: [EntityID] = []
         for i in 0..<4096 { ids.append(EntityID(high: 0, low: UInt64(i))) }
@@ -240,4 +278,11 @@ import NetZoneKit
         #expect(result.profile.systems.contains { $0.name == BehaviorTreeSystem.name })
         #expect(result.tickMsMax > 0 && result.ticks == 60)
     }
+}
+
+/// A replicated component pointing at another entity (Roadmap 7A capture test).
+private struct ServerScaleTestsLink: Component, Equatable {
+    static let componentName = "ServerScaleTestsLink"
+    var target: Entity = .invalid
+    var weight: Float = 0
 }

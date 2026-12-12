@@ -58,8 +58,8 @@ public final class PhysicsWorld2D {
     public var speculativeDistance: Float = 0.02
     /// Approach speeds below this don't bounce.
     public var restitutionThreshold: Float = 1
-    /// Solves independent islands in parallel (the rest of the step stays on the calling
-    /// thread). Results are the same for any thread count.
+    /// Finds the broadphase's new pairs and solves independent islands in parallel (the rest of
+    /// the step stays on the calling thread). Results are the same for any thread count.
     public var jobs = JobSystem.shared
 
     /// Events of the steps since the last `clearEvents()` (`advance(by:)` and the ECS
@@ -504,16 +504,23 @@ public final class PhysicsWorld2D {
         guard !movedProxies.isEmpty else { return }
         let moved = movedProxies.sorted()
         movedProxies.removeAll(keepingCapacity: true)
-        var newPairs: [UInt64] = []
-        for f in moved where fixtures[f].isAlive && fixtures[f].proxy != nil {
+        // Tree queries only read, so the moved fixtures query on the job system (Roadmap 7A); the
+        // pairs are sorted below, so the order they are found in doesn't matter.
+        let (fixtures, tree, existing) = (self.fixtures, self.tree, self.contactKeys)
+        let found = jobs.parallelMap(moved.count, batchSize: 32, name: "physics2d pairs") { k -> [UInt64] in
+            let f = moved[k]
+            guard fixtures[f].isAlive && fixtures[f].proxy != nil else { return [] }
+            var pairs: [UInt64] = []
             tree.query(fixtures[f].fatBox) { other in
                 if other != f && shouldCollide(f, other) {
                     let key = pairKey(f, other)
-                    if !contactKeys.contains(key) { newPairs.append(key) }
+                    if !existing.contains(key) { pairs.append(key) }
                 }
                 return true
             }
+            return pairs
         }
+        var newPairs = found.flatMap { $0 }
         newPairs.sort()
         var last: UInt64?
         for key in newPairs where key != last {

@@ -206,6 +206,13 @@ extension World {
         return storeOrder.first { $0.componentType.componentName == name }?.component(of: entity)
     }
 
+    /// `component(named: name, of:)` with the name looked up once, for many entities (the
+    /// server's state capture). Nil if no component of that name was ever added. Don't keep it
+    /// past structural changes that add stores (a new component type).
+    package func componentReader(named name: String) -> ComponentReader? {
+        storeOrder.first { $0.componentType.componentName == name }.map(ComponentReader.init)
+    }
+
     /// The fields of `entity`'s component named `name`, or nil if it has none.
     public func fields(of name: String, for entity: Entity) -> [FieldDescriptor]? {
         component(named: name, of: entity)?.fields()
@@ -217,6 +224,16 @@ extension World {
         guard var component = component(named: name, of: entity) else { throw SceneError.noSuchComponent(name) }
         try component.setField(path, to: value)
         add(component, to: entity)
+    }
+}
+
+/// Reads one component type of entities by `any Component` (`World.componentReader(named:)`).
+@MainActor
+package struct ComponentReader {
+    fileprivate let store: any AnyComponentStore
+
+    package func component(of entity: Entity) -> (any Component)? {
+        store.component(of: entity)
     }
 }
 
