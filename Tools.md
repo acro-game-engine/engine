@@ -2406,8 +2406,8 @@ Since the WebSocket follow-up: `--ws-port` (7778 by default, `--no-ws`), `--cert
 `--ws-ping`; `/healthz` `clientsByTransport`; the Dockerfile exposes 7778/tcp; WebSocket clients get
 a close frame when dropped or on shutdown; web builds and exported players join with `--connect` /
 `?server=` / `runtime.network.serverURL`.
-Not done: the 24-hour run on a real $20 VPS (commands in docs/Server.md); lobbies / matchmaking /
-relays (rest of 8B); Windows servers (the transports are on Winsock, the server loop is POSIX-only); the Docker image's
+Not done: the 24-hour run on a real $20 VPS (commands in docs/Server.md); Windows servers (the
+transports are on Winsock, the server loop is POSIX-only); the Docker image's
 WebSocket port wasn't run in Docker for this change (the Dockerfile's EXPOSE and the README are unit-checked); scene switching on a running server;
 textures are still cooked into the server pack (as imported, never loaded); no Prometheus metrics,
 no TLS or auth on the health endpoint; avatars are a stock cube character (GameRunner clients
@@ -2415,6 +2415,50 @@ don't predict them); editor network play doesn't use `DedicatedServer` (~~or the
 handlers~~ it does use them now, and the gameplay services); no Acro playtest covers the dedicated
 server (playtest `tool` steps drive editor network play only); the amd64 image was
 only checked under emulation on the Mac (built, ran the same client test, healthy), not natively.
+### Lobbies, NAT punch-through and relays (`Lobby`, `GameRunner rendezvous`, Roadmap 8B)
+
+Not a content builder: lobbies are runtime state. Code (docs/Networking.md "Lobbies, NAT
+punch-through and relays"): `Lobby` over a `LobbyBackend` (`NetLobbyBackend` to the rendezvous
+server's `LobbyServer`, `SteamLobbyBackend` over Steam's matchmaking with `FakeSteamMatchmaking`
+for tests, `LoopbackLobbyService` in one process): join codes, members and ready states, member
+data, host settings, chat, the match start, kick, public lists, host migration with the session
+data handed over. `PunchTransport` (a `NetTransport`: UDP hole punching through the
+`RendezvousServer`, the relay when punching fails) and `RendezvousHost` / `GameRunner rendezvous`
+(the server as a process with `/healthz`, docs/Server.md "Rendezvous and relay server").
+
+**Visual Script**: Create Lobby, Join Lobby, Leave Lobby, Set Ready, Send Lobby Chat, Set Member Data,
+Set Lobby Setting, Set Session Data, Start Match, Lobby State, Lobby Value; events On Lobby Entered,
+On Lobby Member Joined / Left, On Lobby Ready Changed, On Lobby Chat, On Lobby Host Changed, On
+Match Started, On Lobby Left, On Lobby Failed (the game sets `world.lobby`).
+
+**UI**: the `lobby` preset of the UI / HUD Builder (the game UI kit's look: a join-code field with
+Join / Create, then the code, members with the host starred and ready marks, chat, Ready, Kick,
+Start Match, Leave) and `LobbyScreen` (`GameUILayer.showLobby(lobby)`), which fills its values and
+answers its events; `uiLayout.new {preset: "lobby"}` makes an editable copy.
+
+**MCP** (editor): `lobby.start {players, names, name, maxMembers, mode, isPublic}` simulates a lobby
+with local players on a loopback lobby service (player 1 creates, the others join by its code; in
+play mode player 1's lobby is the game's `world.lobby`), `lobby.act {player, action, value, key,
+target, seconds}` (ready, unready, chat, leave, join, create, start, kick, setting, sessionData,
+memberData, list), `lobby.state`, `lobby.stop`.
+
+Demo: `Demo --scene lobby8b` (samples): you and a bot in a lobby on the default lobby screen, ready up
+and start; `LOBBY8B_MIGRATE=1` (the bot hosts, starts and leaves: you take over and restart from the
+session data), `LOBBY8B_RENDEZVOUS=<host:port>` / `LOBBY8B_JOIN=<code>` (a real rendezvous server),
+`LOBBY8B_AUTOSTART=1`. Tests: `Lobby8BTests`; editor `Lobby8BToolsTests`.
+
+Not done:
+- Punch-through was only run on 127.0.0.1 (no real NATs; no port prediction for symmetric NATs,
+  whose pairs are relayed); one rendezvous process (no regions, no relay allocation), lobbies in its
+  memory only; tokens aren't credentials (use connect tokens for the match itself).
+- Steam: the lobby backend follows the SDK's flat API headers (ISteamMatchmaking v009, callback
+  layouts packed 4 / 8) but hasn't run against the Steam client; Steam Networking Sockets and Steam
+  Datagram Relay aren't a transport yet, and the overlay's invite dialog isn't opened (invites
+  arrive, `SteamLobbyBackend.invite` sends one).
+- No skill-based matchmaking or lobby browser screen for session games (`requestList` returns public
+  lobbies; the lobby preset joins by code); no voice chat.
+- `RendezvousHost` is macOS / Linux only (like `DedicatedServer`); the server export doesn't package it.
+
 ### Abilities, casting and auras (`.ability`, ACRO_NEEDS item 8)
 
 `.ability` files (EngineScene/Gameplay/Abilities, every key optional): cost in any resource pool,
@@ -4309,7 +4353,8 @@ Not done:
 - Steam Input runs with gamepad emulation; the export doesn't write an action manifest from the
   keymap, and the game doesn't read Steam Input actions or glyphs.
 - No achievements tab or list screen (players see the Steam overlay's); hidden achievements only
-  matter to tools. Leaderboards, workshop, lobbies (8B), DLC checks and microtransactions are out.
+  matter to tools. Leaderboards, workshop, DLC checks and microtransactions are out (lobbies: see
+  "Lobbies, NAT punch-through and relays").
 - macOS depots take the build for this Mac's architecture (no universal binary). On Windows a game
   module can't call EngineSteam directly (it lives in Engine.dll without exported symbols);
   `ScenePlayback` drives it.

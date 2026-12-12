@@ -150,6 +150,9 @@ public final class FakeSteamBackend: SteamBackend {
     public private(set) var inputStarted = false
     public private(set) var keyboardShown = 0
     public private(set) var didShutdown = false
+    /// Lobbies (Roadmap 8B): a player of an in-memory matchmaking hub (`FakeSteamMatchmaking`);
+    /// several fake backends share one hub for several players in one process.
+    public var matchmaking: FakeSteamMatchmaking.Client?
     /// Every call, in order ("setAchievement collector", "storeStats"): what tests check.
     public private(set) var calls: [String] = []
     private var pending: [SteamEvent] = []

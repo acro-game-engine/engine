@@ -34,7 +34,7 @@ import EngineScene
 
 /// The Steamworks flat API loaded at run time. See the notes at the top of SteamworksBackend.swift.
 @MainActor
-public final class SteamworksBackend: SteamBackend {
+public final class SteamworksBackend: SteamBackend, SteamMatchmaking {
     public private(set) var isRunning = false
     public private(set) var appID: UInt32 = 0
     public private(set) var isSteamDeck = false
@@ -55,6 +55,11 @@ public final class SteamworksBackend: SteamBackend {
     /// Steam's CallbackMsg_t (HSteamUser, int, uint8 *, int): the same offsets with Steam's 4-byte
     /// packing (macOS, Linux) and 8-byte packing (Windows) on 64-bit.
     nonisolated(unsafe) private let callback = UnsafeMutableRawPointer.allocate(byteCount: 32, alignment: 8)
+    /// ISteamMatchmaking (lobbies, SteamLobbies.swift), its callbacks since the last
+    /// `takeLobbyEvents`, and its call results still to come (call handle → expected callback id).
+    private var matchmaking: UnsafeMutableRawPointer?
+    private var lobbyEvents: [SteamLobbyEvent] = []
+    private var lobbyCalls: [UInt64: Int32] = [:]
 
     /// The library names tried, in order.
     public static var candidates: [String] {
@@ -108,6 +113,66 @@ public final class SteamworksBackend: SteamBackend {
 
     deinit { callback.deallocate() }
 
+    // MARK: Matchmaking callbacks
+
+    /// Steam packs callback structs to 4 bytes on macOS and Linux, 8 on Windows.
+    #if os(Windows)
+    private static let largePack = true
+    #else
+    private static let largePack = false
+    #endif
+
+    /// A matchmaking callback (or a finished call, 703) into `lobbyEvents`.
+    private func lobbyCallback(_ id: Int32, _ param: UnsafeMutableRawPointer, _ size: Int) {
+        func u64(_ offset: Int) -> UInt64 { size >= offset + 8 ? param.loadUnaligned(fromByteOffset: offset, as: UInt64.self) : 0 }
+        func u32(_ offset: Int) -> UInt32 { size >= offset + 4 ? param.loadUnaligned(fromByteOffset: offset, as: UInt32.self) : 0 }
+        switch id {
+        case 703:  // SteamAPICallCompleted_t: SteamAPICall_t, int callback id, uint32 size
+            let handle = u64(0)
+            guard let expected = lobbyCalls.removeValue(forKey: handle),
+                  let get = api.fn("SteamAPI_ManualDispatch_GetAPICallResult", CallResult.self) else { return }
+            let buffer = UnsafeMutableRawPointer.allocate(byteCount: 64, alignment: 8)
+            defer { buffer.deallocate() }
+            buffer.initializeMemory(as: UInt8.self, repeating: 0, count: 64)
+            var failed = false
+            let ok = get(pipe, handle, buffer, 64, expected, &failed)
+            if ok && !failed {
+                lobbyCallback(expected, buffer, 64)
+            } else if expected == 513 {
+                lobbyEvents.append(.created(lobby: nil))
+            } else if expected == 510 {
+                lobbyEvents.append(.list([]))
+            }
+        case 513:  // LobbyCreated_t: EResult, uint64 lobby
+            let ok = param.loadUnaligned(as: Int32.self) == 1
+            lobbyEvents.append(.created(lobby: ok ? u64(Self.largePack ? 8 : 4) : nil))
+        case 504:  // LobbyEnter_t: uint64 lobby, uint32 permissions, bool locked, uint32 response
+            lobbyEvents.append(.entered(lobby: u64(0), response: u32(16)))
+        case 505:  // LobbyDataUpdate_t: uint64 lobby, uint64 member, uint8 success
+            lobbyEvents.append(.dataUpdated(lobby: u64(0), member: u64(8)))
+        case 506:  // LobbyChatUpdate_t: uint64 lobby, uint64 changed, uint64 making the change, uint32 state change
+            lobbyEvents.append(.membership(lobby: u64(0), user: u64(8), change: u32(24)))
+        case 507:  // LobbyChatMsg_t: uint64 lobby, uint64 user, uint8 type, uint32 chat id
+            let lobby = u64(0)
+            guard let matchmaking, let entry = api.fn("SteamAPI_ISteamMatchmaking_GetLobbyChatEntry", ChatEntry.self) else { return }
+            var user: UInt64 = 0
+            var type: Int32 = 0
+            var text = [UInt8](repeating: 0, count: 4096)
+            let count = text.withUnsafeMutableBytes { entry(matchmaking, lobby, Int32(bitPattern: u32(20)), &user, $0.baseAddress!, 4096, &type) }
+            // k_EChatEntryTypeChatMsg (1) only.
+            guard count > 0, type == 1 else { return }
+            let bytes = text.prefix(Int(count)).prefix { $0 != 0 }
+            lobbyEvents.append(.chat(lobby: lobby, user: user, text: String(decoding: bytes, as: UTF8.self)))
+        case 510:  // LobbyMatchList_t: uint32 count
+            guard let matchmaking, let byIndex = api.fn("SteamAPI_ISteamMatchmaking_GetLobbyByIndex", LobbyByIndex.self) else { return }
+            lobbyEvents.append(.list((0..<Int32(clamping: u32(0))).map { byIndex(matchmaking, $0) }))
+        case 333:  // GameLobbyJoinRequested_t: CSteamID lobby, CSteamID friend
+            lobbyEvents.append(.joinRequested(lobby: u64(0), friend: u64(8)))
+        default:
+            break
+        }
+    }
+
     /// Sets SteamAppId / SteamGameId for this process unless a steam_appid.txt is there (Steam reads either).
     static func setDevelopmentAppID(_ appID: UInt32) {
         let fm = FileManager.default
@@ -136,6 +201,7 @@ public final class SteamworksBackend: SteamBackend {
         friends = api.accessor(["SteamAPI_SteamFriends_v018", "SteamAPI_SteamFriends_v017"])
         utils = api.accessor(["SteamAPI_SteamUtils_v010", "SteamAPI_SteamUtils_v009"])
         input = api.accessor(["SteamAPI_SteamInput_v006", "SteamAPI_SteamInput_v005"])
+        matchmaking = api.accessor(["SteamAPI_SteamMatchmaking_v009"])
         let apps = api.accessor(["SteamAPI_SteamApps_v008"])
         let user = api.accessor(["SteamAPI_SteamUser_v023", "SteamAPI_SteamUser_v022", "SteamAPI_SteamUser_v021"])
         if let utils {
@@ -171,7 +237,7 @@ public final class SteamworksBackend: SteamBackend {
                 case 104:  // SteamShutdown_t
                     events.append(.shutdown)
                 default:
-                    break
+                    if let param, size > 0 { lobbyCallback(id, param, Int(size)) }
                 }
                 free(pipe)
             }
@@ -336,6 +402,125 @@ public final class SteamworksBackend: SteamBackend {
         return api.fn("SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput", Keyboard.self)?(utils, multiline ? 1 : 0, x, y, width, height) ?? false
     }
 
+    // MARK: Matchmaking (SteamMatchmaking, SteamLobbies.swift)
+
+    public var localSteamID: UInt64 { steamID }
+
+    /// Remembers an async call's handle so its result is fetched when it completes (0: the call failed).
+    private func track(_ handle: UInt64, expecting callback: Int32) -> Bool {
+        guard handle != 0 else { return false }
+        lobbyCalls[handle] = callback
+        return true
+    }
+
+    public func createLobby(type: SteamLobbyType, maxMembers: Int32) -> Bool {
+        guard let matchmaking, let create = api.fn("SteamAPI_ISteamMatchmaking_CreateLobby", LobbyCall2.self) else { return false }
+        return track(create(matchmaking, type.rawValue, maxMembers), expecting: 513)
+    }
+
+    public func joinLobby(_ lobby: UInt64) -> Bool {
+        // LobbyEnter_t also arrives as a plain callback (504), which is what the backend reads.
+        guard let matchmaking, let join = api.fn("SteamAPI_ISteamMatchmaking_JoinLobby", LobbyCall.self) else { return false }
+        return join(matchmaking, lobby) != 0
+    }
+
+    public func leaveLobby(_ lobby: UInt64) {
+        guard let matchmaking else { return }
+        api.fn("SteamAPI_ISteamMatchmaking_LeaveLobby", LobbyVoid.self)?(matchmaking, lobby)
+    }
+
+    public func lobbyMembers(_ lobby: UInt64) -> [UInt64] {
+        guard let matchmaking, let count = api.fn("SteamAPI_ISteamMatchmaking_GetNumLobbyMembers", LobbyInt.self),
+              let member = api.fn("SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex", LobbyIndexID.self) else { return [] }
+        return (0..<max(count(matchmaking, lobby), 0)).map { member(matchmaking, lobby, $0) }
+    }
+
+    public func lobbyOwner(_ lobby: UInt64) -> UInt64 {
+        guard let matchmaking else { return 0 }
+        return api.fn("SteamAPI_ISteamMatchmaking_GetLobbyOwner", LobbyID.self)?(matchmaking, lobby) ?? 0
+    }
+
+    public func setLobbyOwner(_ lobby: UInt64, _ member: UInt64) -> Bool {
+        guard let matchmaking else { return false }
+        return api.fn("SteamAPI_ISteamMatchmaking_SetLobbyOwner", LobbyIDBool.self)?(matchmaking, lobby, member) ?? false
+    }
+
+    public func lobbyData(_ lobby: UInt64) -> [String: String] {
+        guard let matchmaking, let count = api.fn("SteamAPI_ISteamMatchmaking_GetLobbyDataCount", LobbyInt.self),
+              let byIndex = api.fn("SteamAPI_ISteamMatchmaking_GetLobbyDataByIndex", LobbyDataByIndex.self) else { return [:] }
+        var data: [String: String] = [:]
+        // k_nMaxLobbyKeyLength 255; values up to 8 KB.
+        var key = [CChar](repeating: 0, count: 256)
+        var value = [CChar](repeating: 0, count: 8192)
+        for index in 0..<max(count(matchmaking, lobby), 0) {
+            guard byIndex(matchmaking, lobby, index, &key, 256, &value, 8192) else { continue }
+            data[Self.string(key)] = Self.string(value)
+        }
+        return data
+    }
+
+    public func setLobbyData(_ lobby: UInt64, _ key: String, _ value: String) -> Bool {
+        guard let matchmaking else { return false }
+        if value.isEmpty { return api.fn("SteamAPI_ISteamMatchmaking_DeleteLobbyData", LobbyKey.self)?(matchmaking, lobby, key) ?? false }
+        return api.fn("SteamAPI_ISteamMatchmaking_SetLobbyData", LobbyKeyValue.self)?(matchmaking, lobby, key, value) ?? false
+    }
+
+    public func memberData(_ lobby: UInt64, _ member: UInt64, _ key: String) -> String {
+        guard let matchmaking, let text = api.fn("SteamAPI_ISteamMatchmaking_GetLobbyMemberData", MemberKey.self)?(matchmaking, lobby, member, key)
+        else { return "" }
+        return String(cString: text)
+    }
+
+    public func setMemberData(_ lobby: UInt64, _ key: String, _ value: String) {
+        guard let matchmaking else { return }
+        api.fn("SteamAPI_ISteamMatchmaking_SetLobbyMemberData", LobbyKeyValueVoid.self)?(matchmaking, lobby, key, value)
+    }
+
+    public func sendLobbyChat(_ lobby: UInt64, _ text: String) -> Bool {
+        guard let matchmaking, let send = api.fn("SteamAPI_ISteamMatchmaking_SendLobbyChatMsg", LobbyBytes.self) else { return false }
+        let bytes = Array(text.utf8) + [0]
+        return bytes.withUnsafeBytes { send(matchmaking, lobby, $0.baseAddress!, Int32(bytes.count)) }
+    }
+
+    public func setLobbyJoinable(_ lobby: UInt64, _ joinable: Bool) -> Bool {
+        guard let matchmaking else { return false }
+        return api.fn("SteamAPI_ISteamMatchmaking_SetLobbyJoinable", LobbyFlag.self)?(matchmaking, lobby, joinable) ?? false
+    }
+
+    public func setLobbyMemberLimit(_ lobby: UInt64, _ limit: Int32) -> Bool {
+        guard let matchmaking else { return false }
+        return api.fn("SteamAPI_ISteamMatchmaking_SetLobbyMemberLimit", LobbyLimit.self)?(matchmaking, lobby, limit) ?? false
+    }
+
+    public func requestLobbyList(filters: [String: String]) -> Bool {
+        guard let matchmaking, let request = api.fn("SteamAPI_ISteamMatchmaking_RequestLobbyList", SelfCall.self) else { return false }
+        // Filters apply to the next request only. k_ELobbyComparisonEqual (0); worldwide (3), so a code finds any lobby.
+        if let filter = api.fn("SteamAPI_ISteamMatchmaking_AddRequestLobbyListStringFilter", StringFilter.self) {
+            for (key, value) in filters.sorted(by: { $0.key < $1.key }) { filter(matchmaking, key, value, 0) }
+        }
+        api.fn("SteamAPI_ISteamMatchmaking_AddRequestLobbyListDistanceFilter", DistanceFilter.self)?(matchmaking, 3)
+        return track(request(matchmaking), expecting: 510)
+    }
+
+    public func inviteToLobby(_ lobby: UInt64, _ friend: UInt64) -> Bool {
+        guard let matchmaking else { return false }
+        return api.fn("SteamAPI_ISteamMatchmaking_InviteUserToLobby", LobbyIDBool.self)?(matchmaking, lobby, friend) ?? false
+    }
+
+    public func personaName(_ user: UInt64) -> String {
+        guard let friends, let name = api.fn("SteamAPI_ISteamFriends_GetFriendPersonaName", UserName.self)?(friends, user) else { return "" }
+        return String(cString: name)
+    }
+
+    public func takeLobbyEvents() -> [SteamLobbyEvent] {
+        defer { lobbyEvents = [] }
+        return lobbyEvents
+    }
+
+    private static func string(_ buffer: [CChar]) -> String {
+        String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
     // MARK: Loading
 
     private typealias SelfBool = @convention(c) (UnsafeMutableRawPointer) -> Bool
@@ -361,6 +546,30 @@ public final class SteamworksBackend: SteamBackend {
     private typealias FileRead = @convention(c) (UnsafeMutableRawPointer, UnsafePointer<CChar>, UnsafeMutableRawPointer, Int32) -> Int32
     private typealias FileNameAndSize = @convention(c) (UnsafeMutableRawPointer, Int32, UnsafeMutablePointer<Int32>) -> UnsafePointer<CChar>?
     private typealias OverlayWeb = @convention(c) (UnsafeMutableRawPointer, UnsafePointer<CChar>, Int32) -> Void
+    private typealias CallResult = @convention(c) (Int32, UInt64, UnsafeMutableRawPointer, Int32, Int32, UnsafeMutablePointer<Bool>) -> Bool
+    private typealias ChatEntry = @convention(c) (UnsafeMutableRawPointer, UInt64, Int32, UnsafeMutablePointer<UInt64>, UnsafeMutableRawPointer, Int32,
+                                                  UnsafeMutablePointer<Int32>) -> Int32
+    private typealias LobbyByIndex = @convention(c) (UnsafeMutableRawPointer, Int32) -> UInt64
+    private typealias LobbyCall2 = @convention(c) (UnsafeMutableRawPointer, Int32, Int32) -> UInt64
+    private typealias LobbyCall = @convention(c) (UnsafeMutableRawPointer, UInt64) -> UInt64
+    private typealias SelfCall = @convention(c) (UnsafeMutableRawPointer) -> UInt64
+    private typealias LobbyVoid = @convention(c) (UnsafeMutableRawPointer, UInt64) -> Void
+    private typealias LobbyInt = @convention(c) (UnsafeMutableRawPointer, UInt64) -> Int32
+    private typealias LobbyIndexID = @convention(c) (UnsafeMutableRawPointer, UInt64, Int32) -> UInt64
+    private typealias LobbyID = @convention(c) (UnsafeMutableRawPointer, UInt64) -> UInt64
+    private typealias LobbyIDBool = @convention(c) (UnsafeMutableRawPointer, UInt64, UInt64) -> Bool
+    private typealias LobbyDataByIndex = @convention(c) (UnsafeMutableRawPointer, UInt64, Int32, UnsafeMutablePointer<CChar>, Int32,
+                                                         UnsafeMutablePointer<CChar>, Int32) -> Bool
+    private typealias LobbyKeyValue = @convention(c) (UnsafeMutableRawPointer, UInt64, UnsafePointer<CChar>, UnsafePointer<CChar>) -> Bool
+    private typealias LobbyKeyValueVoid = @convention(c) (UnsafeMutableRawPointer, UInt64, UnsafePointer<CChar>, UnsafePointer<CChar>) -> Void
+    private typealias LobbyKey = @convention(c) (UnsafeMutableRawPointer, UInt64, UnsafePointer<CChar>) -> Bool
+    private typealias MemberKey = @convention(c) (UnsafeMutableRawPointer, UInt64, UInt64, UnsafePointer<CChar>) -> UnsafePointer<CChar>?
+    private typealias LobbyBytes = @convention(c) (UnsafeMutableRawPointer, UInt64, UnsafeRawPointer, Int32) -> Bool
+    private typealias LobbyFlag = @convention(c) (UnsafeMutableRawPointer, UInt64, Bool) -> Bool
+    private typealias LobbyLimit = @convention(c) (UnsafeMutableRawPointer, UInt64, Int32) -> Bool
+    private typealias StringFilter = @convention(c) (UnsafeMutableRawPointer, UnsafePointer<CChar>, UnsafePointer<CChar>, Int32) -> Void
+    private typealias DistanceFilter = @convention(c) (UnsafeMutableRawPointer, Int32) -> Void
+    private typealias UserName = @convention(c) (UnsafeMutableRawPointer, UInt64) -> UnsafePointer<CChar>?
     private typealias Keyboard = @convention(c) (UnsafeMutableRawPointer, Int32, Int32, Int32, Int32, Int32) -> Bool
 
     /// The library's global functions, and a lookup for the rest.

@@ -756,7 +756,8 @@ public struct UIBuild: Codable, Equatable, Sendable {
     /// "mmoCharacter", "mmoQuestLog", "mmoVendor", "mmoLoot", "mmoCombatLog", "mmoSpellbook", and
     /// the settings screens (UIBuildSettings.swift): "settings" and "keybinds", and the menu kit
     /// (UIBuildMenus.swift): "mainMenu", "pauseMenu", "saveSlots", "graphicsSettings",
-    /// "audioSettings" and "accessibility".
+    /// "audioSettings" and "accessibility", the achievement toast ("achievementToast") and the
+    /// session game lobby ("lobby", UIBuildLobby.swift).
     public static func preset(_ name: String) -> UIBuild? {
         switch name {
         case "hud": starter
@@ -764,11 +765,12 @@ public struct UIBuild: Codable, Equatable, Sendable {
         case "dialogue": dialogue
         case "empty": UIBuild()
         case "achievementToast": achievementToast
+        case "lobby": lobby
         default: mmoPreset(name) ?? settingsPreset(name) ?? menuPreset(name)
         }
     }
 
-    public static let presetNames = ["hud", "menu", "dialogue", "empty"] + mmoPresetNames + settingsPresetNames + menuPresetNames + ["achievementToast"]
+    public static let presetNames = ["hud", "menu", "dialogue", "empty"] + mmoPresetNames + settingsPresetNames + menuPresetNames + ["achievementToast", "lobby"]
 
     // MARK: Lookup
 

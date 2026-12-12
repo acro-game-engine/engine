@@ -389,7 +389,7 @@ let package = Package(
         // and Steam Input over the Steamworks flat C API, loaded at run time (dlopen / LoadLibrary),
         // so nothing here links or needs the SDK. Linked into Engine (which re-exports it) rather
         // than an engine module of its own, so Windows needs no separate package for it.
-        .target(name: "EngineSteam", dependencies: ["EngineAssets", "EngineGameplay", "EngineScene", "EngineCore"],
+        .target(name: "EngineSteam", dependencies: ["EngineNet", "EngineAssets", "EngineGameplay", "EngineScene", "EngineCore"],
                 swiftSettings: engineSwiftSettings,
                 linkerSettings: windowsLinkerSettings + [.linkedLibrary("dl", .when(platforms: [.linux]))]),
         // EngineMCP (Foundation only) lets any game host an MCP server (`EngineConfig.mcp`).

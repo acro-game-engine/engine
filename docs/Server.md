@@ -4,8 +4,8 @@
 
 A dedicated server runs a game's world with no window, GPU or audio, on a Linux machine (a
 $20 VPS, a container) or a Mac, and serves it to clients over UDP and WebSocket (browsers) with
-the engine's networking (docs/Networking.md): native and web clients join the same world. ACRO_NEEDS item 1, Roadmap 8B (the dedicated-server part; lobbies and
-matchmaking are still open).
+the engine's networking (docs/Networking.md): native and web clients join the same world. ACRO_NEEDS item 1, Roadmap 8B (the dedicated server, MMO instances
+and matchmaking, and the rendezvous server for session-game lobbies, NAT punch-through and relays).
 
 What there is:
 
@@ -20,6 +20,7 @@ What there is:
 | Test clients | `GameRunner <module> [scene] --connect host:port \| ws://host:7778 \| https://host:7779 --headless --bot` |
 | Bot clients by the hundred and load tests with a report | `AcroBots load \| swarm \| run`, `Scripts/load-test.sh` (see "Load testing") |
 | Prometheus metrics, GM tools over MCP with an audit log, crash reports, telemetry | `GET /metrics`, `--gm-port`, docs/LiveOps.md |
+| Lobbies, NAT punch-through and the relay for session games | `GameRunner rendezvous` (`RendezvousHost`, `RendezvousServer`; see "Rendezvous and relay server") |
 | Game clients: exported players and web builds | `--connect`, the web page's `?server=wss://host:7778` or `?server=https://host:7779` (WebTransport), or the project's `runtime.network.serverURL` (`NetPlayerGame`) |
 
 ## Running one
@@ -1268,6 +1269,33 @@ swift build -c release --product AcroBots
 The zone addresses in the world file must be the VPS's public address (bots connect to what the
 world service hands out). `vps-300/report.html` has the tick time, bandwidth and errors.
 
+## Rendezvous and relay server (Roadmap 8B)
+
+Session games hosted by a player (or on a dedicated server found through a lobby) need a server
+everyone reaches: it holds the lobbies, introduces players for NAT punch-through and relays the
+traffic of pairs that can't punch through. It is small, needs no game module, scene or GPU, and
+one serves any number of games (a lobby is found by its join code). The protocol and the client
+side are in docs/Networking.md, "Lobbies, NAT punch-through and relays".
+
+```sh
+GameRunner rendezvous                                # UDP 7790 on :: (IPv4 and IPv6), /healthz on 8091
+GameRunner rendezvous --port 7790 --health-port 8091 --log json --relay-rate 524288 --member-timeout 6
+curl -s localhost:8091/healthz
+# {"hostMigrations":0,"introductions":4,"lobbies":2,"lobbyMembers":5,"port":7790,"registrations":5,
+#  "relayDropped":0,"relayedBytes":18233,"relayedPackets":312,"status":"ok","uptimeSeconds":63.2,"version":"…"}
+```
+
+`RendezvousHost` (Engine/Server/RendezvousHost.swift) runs a `RendezvousServer` the way
+`DedicatedServer` runs a game: `RendezvousHostOptions` from the command line, a poll about every
+millisecond (relayed packets shouldn't wait for a tick), the same health endpoint (`GET /healthz`,
+503 while stopping), JSON or text log lines (`rendezvous.started`, `rendezvous.stats` every 60 s,
+`rendezvous.stopped`) and a graceful stop on SIGTERM / SIGINT. Open UDP 7790 to the internet; keep
+the health port private. Relaying costs the server the bandwidth of every relayed pair, so the
+relay rate per player (`--relay-rate`, bytes per second) is the knob to watch.
+
+Games point their `PunchTransport` (or a plain `UDPTransport` with `NetLobbyBackend`) at it; the
+samples' `lobby8b` demo does with `LOBBY8B_RENDEZVOUS=<host:port>`.
+
 ## Not done yet
 
 - Load testing (see "Load testing"): bots of one process share one thread (the networking clients
@@ -1278,8 +1306,9 @@ world service hands out). `vps-300/report.html` has the tick time, bandwidth and
   number (grows over very long runs); the login path (`--login`) needs accounts without e-mail
   verification and wasn't run at 300; only UDP (no WebSocket / WebTransport bots); the 300-bot run
   was on one Mac with the servers, not against a VPS.
-- Lobbies for session games, invites to a host, host migration, NAT punch-through and relays (the
-  rest of 8B; MMO instances and their queues are above).
+- Rendezvous server (above): lobbies are kept in memory (a restart drops them); one process, no
+  regions or relay allocation; punch-through was tested on loopback only (docs/Networking.md lists
+  the rest). The export (`--build-server`) doesn't package it: run `GameRunner rendezvous`.
 - Instances (see "Instances"): a shared host ticks its instances one after another on its main
   thread; one UDP port per instance and no WebSocket ports (browsers can't enter instances yet);
   tickets ride the at-most-once bus; the director's registry is in memory (rebuilt from host
@@ -1297,8 +1326,10 @@ world service hands out). `vps-300/report.html` has the tick time, bandwidth and
   of other regions' static entities); a zone's region is fixed in the world file (no dynamic
   splitting of a crowded zone); the bus is at most once; a standby connection costs the client the
   neighbor's snapshots while it lingers near a border; tested with 2 zones and 2 bots only.
-- Windows servers: the transports run on Winsock now, but `DedicatedServer` (the tick loop, signals,
-  the health endpoint) is still POSIX-only.
+- Windows servers: the transports (`UDPTransport`, the WebSocket and punch-through transports,
+  `RendezvousServer`) run on Winsock, but `DedicatedServer` and `RendezvousHost` (the tick loop,
+  signals, the health endpoint's sockets, `ServerLog`) are still POSIX-only, so `--server` and
+  `GameRunner rendezvous` are macOS and Linux only.
 - WebTransport (`--wt-port`) needs ngtcp2 1.x installed on the server (Homebrew; Debian 13's GnuTLS
   build; on Ubuntu 24.04, which ships ngtcp2 0.12, built from source); the export's Dockerfile doesn't
   install it or expose a UDP port for it yet. WebSocket stays the default for browsers.
