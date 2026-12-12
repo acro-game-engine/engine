@@ -18,6 +18,7 @@ import EngineUI
 import EngineViewport
 import EngineKit
 import EngineGameUI
+import EngineSteam
 
 /// Plays scene files with a game module outside the editor, the way the editor's play mode
 /// does: the play systems (physics and 2D physics when the scene has colliders, sprite
@@ -85,10 +86,19 @@ public final class ScenePlayback {
     private var systemsAdded = false
     /// The scene's visual scripts (`VisualScript` components), while systems run.
     public private(set) var visualScripts: VisualScriptRuntime?
+    /// The game's achievements and stats (Roadmap 7C), kept across scenes as `world.achievements`:
+    /// made on the first scene from the project's table (`runtime.achievements.table`, nil when the
+    /// project has none) and saved in `saveGames`' `_achievements` slot. A host may set its own first.
+    public var achievements: Achievements?
+    /// Steam (EngineSteam), when the host started it (`startSteam()`): achievements and stats
+    /// sync, cloud saves, rich presence from the scene, and the pause menu while the overlay is open.
+    public var steam: Steam?
+    private var achievementsLoaded = false
 
     private static let spriteSystem = "scenePlayback.spriteAnimation"
     private static let behaviorSystem = "scenePlayback.behaviorTrees"
     private static let animationSystem = "scenePlayback.sceneAnimation"
+    private static let platformSystem = "scenePlayback.platform"
 
     public init(module: GameModule, context: GameContext, world: World = World(), runtime: ProjectRuntimeSettings = ProjectRuntimeSettings(),
                 audio: AudioSystem? = nil, assets: @escaping () -> AssetDatabase? = { nil },
@@ -231,8 +241,87 @@ public final class ScenePlayback {
         for warning in module.addSystems(to: world, context: context) { log(warning) }
         visualScripts = world.addVisualScripts(context: context, assets: assets, physics: { [weak self] in self?.physics },
                                                physics2D: { [weak self] in self?.physics2D })
+        addPlatformServices()
         systemsAdded = true
         applyPendingSave()
+    }
+
+    // MARK: Achievements and Steam (Roadmap 7C)
+
+    /// Starts Steam when the project turns it on (`runtime.steam.enabled`); a game without the
+    /// Steamworks library, or not started from Steam, logs why and runs without it. Call before
+    /// the first `load` (GamePlayer and GameRunner do; servers don't). Returns whether it started.
+    @discardableResult
+    public func startSteam(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        guard steam == nil, let settings = runtime.steam, settings.isEnabled else { return steam != nil }
+        switch Steam.start(settings: settings, environment: environment) {
+        case .success(let started):
+            steam = started
+            // Steam's game language is the player's preference unless ACRO_LANGUAGE says otherwise.
+            started.preferSteamLanguage(environment: environment)
+            log("Steam: running (app \(started.backend.appID)\(started.isSteamDeck ? ", Steam Deck" : ""))")
+            return true
+        case .failure(let error):
+            log("Steam: \(error); running without it")
+            return false
+        }
+    }
+
+    /// Ends Steam's session: stats are committed and rich presence cleared. Quit calls it.
+    public func shutdownPlatformServices() {
+        achievements?.flush()
+        steam?.shutdown()
+    }
+
+    /// The project's achievements (once), Steam's cloud and achievements, and this scene's
+    /// toasts, rich presence and per-frame updates.
+    private func addPlatformServices() {
+        if !achievementsLoaded {
+            achievementsLoaded = true
+            if let steam {
+                // Cloud saves first, so the achievement record below is the synced one.
+                let report = saveGames.map { steam.connect($0) } ?? SaveCloudSyncReport()
+                if !(report.downloaded.isEmpty && report.uploaded.isEmpty) {
+                    log("Steam Cloud: \(report.downloaded.count) down, \(report.uploaded.count) up")
+                }
+                for problem in report.problems { log("Steam Cloud: \(problem)") }
+                if steam.startInput(manifestPath: nil) { log("Steam Input: on") }
+            }
+            if achievements == nil, let definitions = try? assets()?.achievementDefinitions(path: runtime.achievements?.tablePath ?? AchievementTable.defaultPath) {
+                let made = Achievements(definitions: definitions)
+                if let saveGames { made.store = SaveGameAchievementStore(saves: saveGames) }
+                do { try made.load() } catch { log("Achievements: couldn't load the saved record: \(error)") }
+                achievements = made
+            }
+            if let steam, let achievements { steam.connect(achievements) }
+            if let steam {
+                let wrapped = quit
+                quit = { [weak self] in
+                    self?.shutdownPlatformServices()
+                    wrapped?()
+                }
+                steam.onShutdown = { [weak self] in self?.quit?() }
+            }
+        }
+        world.achievements = achievements
+        if let gameUI {
+            gameUI.quit = quit
+            gameUI.achievementToasts.settings = runtime.achievements ?? AchievementSettings()
+            gameUI.achievementToasts.watch(achievements)
+        }
+        if let steam {
+            steam.setScenePresence(context.scene ?? "")
+            steam.onOverlay = { [weak self] open in
+                guard open, self?.steam?.settings.pauseOnOverlay ?? true, let ui = self?.gameUI else { return }
+                ui.showPauseMenu()  // does nothing when it is open already
+            }
+        }
+        guard achievements != nil || steam != nil else { return }
+        world.addSystem(Self.platformSystem, stage: .update) { [weak self] world in
+            let dt = Double(world.time.unscaledDelta)
+            self?.achievements?.update(dt: dt)
+            self?.steam?.update(dt: dt)
+        }
     }
 
     /// Loads a save from the menus: its scene (between world updates, as `loadScene`), then its
@@ -277,6 +366,7 @@ public final class ScenePlayback {
         world.removeSystem(named: ClothSystem.systemName)
         clothSystem?.removeAll(from: world)
         clothSystem = nil
+        world.removeSystem(named: Self.platformSystem)
         world.removeWorldStreaming()
         spatialAudio?.remove()
         spatialAudio = nil

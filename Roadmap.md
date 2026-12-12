@@ -21,7 +21,8 @@ first wave left is the most important, and later waves are progressively less. W
 shipped (editor camera, IK and ragdolls, agent playtesting; fur and hair, physics v2, navigation
 mesh and crowds; lighting probes, interaction and damage, camera rigs), and so have 5A (water),
 5B (items, inventory and crafting), 5C (game UI and accessibility kit; what it left is in Tools.md),
-6A (cloth), 6B (weapons and projectiles, abilities, stats) and 7B (NPC perception and utility AI).
+6A (cloth), 6B (weapons and projectiles, abilities, stats), 7B (NPC perception and utility AI) and
+7C (Steam and achievements; Tools.md lists what's left).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -105,16 +106,6 @@ from the scheduler.
   parallel: on a zone server, behavior trees and the mobs system are now the largest serial
   costs) and the state capture, which is still serial.
 
-### 7C. Steam and achievements
-
-Lane: platform. Touches the export pipeline (`EditorBuildGame.swift`, packaging), a new Steam
-wrapper module, and `SaveGames.swift`.
-
-- **Steam integration:** achievements, stats, cloud saves backed by `SaveGame`, rich presence, a
-  Steam Deck input profile and verified-friendly defaults, and an export step that builds depots.
-- **Achievements:** engine-side achievements and stats, defined in a Data Table and saved through
-  `SaveGame`. Synced to Steam when Steam integration is enabled, and shown in a default `.ui`
-  toast.
 
 ## Wave 8: better lighting, online play, faces
 

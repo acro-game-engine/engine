@@ -211,6 +211,18 @@ public enum AssetCooker {
             }
             include.append(id)
         }
+        // Achievements (Roadmap 7C): the runtime settings name the table and the toast, which no
+        // scene refers to; the table's icons go with it.
+        do {
+            let achievements = options.runtime?.achievements ?? AchievementSettings()
+            var paths = [achievements.tablePath] + [achievements.toastLayout ?? ""]
+            if let reader = database.dataTable(path: achievements.tablePath) {
+                for definition in AchievementTable.definitions(reader) { paths += [definition.icon, definition.lockedIcon] }
+            }
+            for path in paths where !path.isEmpty {
+                if let id = database.assetID(forTableValue: path), !include.contains(id) { include.append(id) }
+            }
+        }
         var sources: [AssetID: CookPlan.Source] = [:]
         for record in database.allRecords {
             let importer = record.importer.flatMap(database.importers.importer(named:))

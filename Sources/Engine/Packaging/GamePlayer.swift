@@ -391,6 +391,10 @@ final class PackSceneGame: Game {
         guard let start = scene ?? pack.manifest.startScene else {
             throw GamePlayerError.nothingToRun("\(pack.name) has no scenes")
         }
+        // Steam (Roadmap 7C) when the project turns it on; without the library or the client the game runs without it.
+        #if !os(WASI)
+        playback.startSteam()
+        #endif
         try playback.load(start)
         engine.world = playback.world
     }

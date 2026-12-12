@@ -350,7 +350,9 @@ if !server && !mcp && playtests.isEmpty && !check {
         renderer.assets = assets
         if let assets { print("Assets: \(assets.project.name) (\(assets.allRecords.count) assets)") }
         playback = ScenePlayback(module: module, context: GameContext(input: engine.input),
-                                 runtime: ProjectRuntimeSettings(ui: assets?.project.settings.runtime?.ui), audio: engine.audio,
+                                 runtime: ProjectRuntimeSettings(ui: assets?.project.settings.runtime?.ui,
+                                                                  achievements: assets?.project.settings.runtime?.achievements,
+                                                                  steam: assets?.project.settings.runtime?.steam), audio: engine.audio,
                                  assets: { [weak self] in self?.assets }) { path in
             try Data(contentsOf: SceneHost.resolve(path, from: start))
         }
@@ -359,6 +361,8 @@ if !server && !mcp && playtests.isEmpty && !check {
         playback.applyGraphics = { [weak engine] in if let engine { $0.apply(to: engine) } }
         playback.quit = { [weak engine] in engine?.quit(reason: "the game's Quit was chosen") }
         if let assets { playback.uiImages = UIBuildView.imageLoader(renderer: renderer, assets: assets) }
+        // Steam (Roadmap 7C) when the project turns it on; ACRO_FAKE_STEAM=1 runs an in-memory one.
+        playback.startSteam()
         try playback.load(sceneURL.path)
         engine.world = playback.world
     }
