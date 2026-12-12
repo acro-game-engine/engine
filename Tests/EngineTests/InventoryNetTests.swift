@@ -163,6 +163,47 @@ import Testing
     }
 
     /// A seeded generator (the same sequence every run).
+    /// Crafting through the inventory's net path (Roadmap 5B): the client asks, the server checks
+    /// the station and materials, runs the job and sends `CraftingUpdate`s; currencies arrive in deltas.
+    @Test func craftingRequestsRunOnTheServerWith150msLatency() throws {
+        let h = Harness(conditions: LinkConditions(latency: 0.15), seed: 55)
+        for world in [h.serverWorld, h.clientWorld] {
+            world.crafting.register(CraftingRecipe(id: "ringItems5B", inputs: [ItemGrant("ore", count: 2)], outputs: [ItemGrant("ring")], time: 1,
+                                                   station: "anvilItems5B", currencies: ["tokens5B": 1]))
+        }
+        let anvil = h.serverWorld.spawn(Transform(position: Vec3(1, 0, 0)), CraftingStation(kind: "anvilItems5B"))
+        let anvilID = try #require(h.serverWorld.ensureID(of: anvil)), playerID = try #require(h.serverWorld.ensureID(of: h.player))
+        h.serverWorld.grantItems([ItemGrant("ore", count: 6)], money: 0, currencies: ["tokens5B": 2], to: h.player)
+        h.run(1.5)
+        h.inventoryClient.player = try #require(h.clientWorld.entity(for: playerID))
+        #expect(h.inventoryClient.inventory?.currencies == ["tokens5B": 2])
+        var replies: [UInt32: InventoryReply] = [:]
+        h.inventoryClient.onReply = { reply, _ in replies[reply.request] = reply }
+        func await_(_ request: UInt32) -> InventoryReply? {
+            h.run(until: { replies[request] != nil }, max: 3)
+            return replies[request]
+        }
+        #expect(await_(h.inventoryClient.craft("nothing5B"))?.failure == ItemFailure.unknownRecipe.rawValue)
+        #expect(await_(h.inventoryClient.craft("ringItems5B", station: playerID))?.failure == ItemFailure.noStation.rawValue)
+        let started = try #require(await_(h.inventoryClient.craft("ringItems5B", quantity: 3, station: anvilID)))
+        #expect(started.accepted, "\(started.message)")
+        h.run(until: { h.inventoryClient.crafting.crafting })
+        #expect(h.inventoryClient.crafting.recipe == "ringItems5B" && h.inventoryClient.crafting.left == 3)
+        // Two crafts, then the tokens run out: the job fails and the client hears how.
+        h.run(until: { !h.inventoryClient.crafting.crafting && !h.inventoryClient.crafting.ended.isEmpty }, max: 6)
+        #expect(h.inventoryClient.crafting.ended == "failed" && h.inventoryClient.crafting.failure == ItemFailure.notEnoughCurrency.rawValue)
+        #expect(h.inventoryClient.crafting.done == 2)
+        h.run(0.5)
+        #expect(h.serverInventory.count(of: "ring") == 2 && h.serverInventory.count(of: "ore") == 2 && h.serverInventory.currencies.isEmpty)
+        #expect(h.inventoryClient.inventory == h.serverInventory, "the mirror follows, currencies included")
+        // Cancel over the wire.
+        h.serverWorld.grantItems([ItemGrant("ore", count: 2)], money: 0, currencies: ["tokens5B": 1], to: h.player)
+        #expect(await_(h.inventoryClient.craft("ringItems5B", station: anvilID))?.accepted == true)
+        #expect(await_(h.inventoryClient.cancelCraft())?.accepted == true)
+        h.run(until: { h.inventoryClient.crafting.ended == "cancelled" })
+        #expect(h.serverWorld.craftingJob(of: h.player) == nil && h.serverInventory.count(of: "ore") == 4)
+    }
+
     struct Random: RandomNumberGenerator {
         var state: UInt64
         mutating func next() -> UInt64 {
@@ -187,6 +228,8 @@ import Testing
         for (item, count) in [("sword", 1), ("mace", 1), ("axe", 1), ("shield", 1), ("helm", 1), ("bag", 1), ("pack", 1), ("potion", 15)] {
             grant(item, count)
         }
+        // Crafting (Roadmap 5B) turns ore into rings over half a second, anywhere.
+        h.serverWorld.crafting.register(CraftingRecipe(id: "fuzzRing", inputs: [ItemGrant("ore", count: 2)], outputs: [ItemGrant("ring")], time: 0.5))
         // The server's own record of what left for good (destroyed, used up).
         var removedByServer: [String: Int] = [:]
         var opCounts: [InventoryOp: (accepted: Int, refused: Int)] = [:]
@@ -259,8 +302,10 @@ import Testing
                         let source = sources.isEmpty ? EntityID(high: random.next(), low: random.next()) : sources[random.int(sources.count)]
                         h.inventoryClient.loot(from: source, index: random.int(3))
                     case 88..<92: h.inventoryClient.destroy(at: from, count: random.chance(0.7) ? 1 : randomCount())
-                    case 92..<96: h.inventoryClient.use(at: from)
-                    default: h.inventoryClient.sort()
+                    case 92..<95: h.inventoryClient.use(at: from)
+                    case 95..<97: h.inventoryClient.sort()
+                    case 97..<99: h.inventoryClient.craft(random.chance(0.9) ? "fuzzRing" : "noRecipe", quantity: random.int(4))
+                    default: h.inventoryClient.cancelCraft()
                     }
                 }
                 sent += 1
@@ -282,9 +327,11 @@ import Testing
         h.run(1)
         let elapsed = Date().timeIntervalSince(started)
 
-        // Conservation: what exists = what was granted − what was destroyed or used.
+        // Conservation: what exists = what was granted − what was destroyed or used − what crafting took + what it made.
         var expectedNow = expected
         for (item, n) in removedByServer { expectedNow[item, default: 0] -= n }
+        for (item, n) in h.serverWorld.crafting.stats.consumed { expectedNow[item, default: 0] -= n }
+        for (item, n) in h.serverWorld.crafting.stats.made { expectedNow[item, default: 0] += n }
         expectedNow = expectedNow.filter { $0.value != 0 }
         #expect(h.totals() == expectedNow, "items are conserved")
         #expect(removedByReplies == removedByServer.values.reduce(0, +), "the client was told about every removal")

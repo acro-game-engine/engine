@@ -47,7 +47,7 @@ package enum VisualScriptCombatNodes {
                     event: "hitDealt", config: [typeKey], outputs: hitOutputs()),
             S.event("event.death", "On Death", "Runs when this entity's Health reaches 0: `attacker`, `victim` and the killing blow's `type`.",
                     event: "death", outputs: [VisualScriptPin("attacker", .entity), VisualScriptPin("victim", .entity), VisualScriptPin("type", .string)]),
-            S.event("event.interact", "On Interact", "Runs when an interactor uses this entity's Interactable: who (`interactor`), the `verb` shown and what it did (`result`: opened, closed, locked, unlocked, on, off, looted, picked up, used).",
+            S.event("event.interact", "On Interact", "Runs when an interactor uses this entity's Interactable: who (`interactor`), the `verb` shown and what it did (`result`: opened, closed, locked, unlocked, on, off, looted, picked up, used, or full when an inventory had no room for a container's or pickup's items).",
                     event: "interact",
                     outputs: [VisualScriptPin("interactor", .entity), VisualScriptPin("target", .entity), VisualScriptPin("verb", .string),
                               VisualScriptPin("result", .string)]),

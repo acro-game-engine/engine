@@ -20,6 +20,8 @@ public struct VendorItem: Codable, Equatable, Sendable {
     public var price: Int
     /// Items taken per purchase (tokens, badges, a trade-in).
     public var cost: [ItemGrant]
+    /// Other currencies taken per purchase, by name (`Inventory.currencies`): `{"honor": 50}`.
+    public var currencies: [String: Int]
     /// How many items one purchase gives (a stack of 5 arrows).
     public var count: Int
     /// Purchases available before it sells out (0: unlimited).
@@ -27,8 +29,10 @@ public struct VendorItem: Codable, Equatable, Sendable {
     /// Seconds after the first purchase from full stock until the stock refills (0: never).
     public var restock: Double
 
-    public init(item: String, price: Int = 0, cost: [ItemGrant] = [], count: Int = 1, stock: Int = 0, restock: Double = 0) {
+    public init(item: String, price: Int = 0, cost: [ItemGrant] = [], currencies: [String: Int] = [:], count: Int = 1, stock: Int = 0,
+                restock: Double = 0) {
         self.item = item
+        self.currencies = currencies
         self.price = price
         self.cost = cost
         self.count = count
@@ -36,12 +40,12 @@ public struct VendorItem: Codable, Equatable, Sendable {
         self.restock = restock
     }
 
-    private enum CodingKeys: String, CodingKey { case item, price, cost, count, stock, restock }
+    private enum CodingKeys: String, CodingKey { case item, price, cost, currencies, count, stock, restock }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(item: try c.value(.item, ""), price: try c.value(.price, 0), cost: try c.value(.cost, []), count: try c.value(.count, 1),
-                  stock: try c.value(.stock, 0), restock: try c.value(.restock, 0))
+        self.init(item: try c.value(.item, ""), price: try c.value(.price, 0), cost: try c.value(.cost, []), currencies: try c.value(.currencies, [:]),
+                  count: try c.value(.count, 1), stock: try c.value(.stock, 0), restock: try c.value(.restock, 0))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -49,6 +53,7 @@ public struct VendorItem: Codable, Equatable, Sendable {
         try c.encode(item, forKey: .item)
         try c.encode(price, forKey: .price, unless: 0, false)
         try c.encode(cost, forKey: .cost, unless: [], false)
+        try c.encode(currencies, forKey: .currencies, unless: [:], false)
         try c.encode(count, forKey: .count, unless: 1, false)
         try c.encode(stock, forKey: .stock, unless: 0, false)
         try c.encode(restock, forKey: .restock, unless: 0, false)
@@ -60,6 +65,7 @@ public struct VendorItem: Codable, Equatable, Sendable {
         var costs: [String] = []
         if price > 0 { costs.append("\(price)") }
         costs += cost.map { "\($0.count) \($0.item)" }
+        costs += currencies.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }
         parts.append("for " + (costs.isEmpty ? "free" : costs.joined(separator: " + ")))
         if stock > 0 { parts.append("(stock \(stock)" + (restock > 0 ? ", restock \(LootTable.percent(restock)) s)" : ")")) }
         return parts.joined(separator: " ")
@@ -139,7 +145,11 @@ public struct VendorDefinition: Codable, Equatable, Sendable {
             if offer.stock < 0 { out.append("\(key): stock is negative (0 is unlimited)") }
             if offer.restock < 0 { out.append("\(key): restock is negative") }
             if offer.restock > 0, offer.stock == 0 { out.append("\(key): restock without a limited stock does nothing") }
-            if offer.price == 0, offer.cost.isEmpty { out.append("\(key): it is free (no price, no cost)") }
+            if offer.price == 0, offer.cost.isEmpty, offer.currencies.isEmpty { out.append("\(key): it is free (no price, no cost)") }
+            for (name, amount) in offer.currencies.sorted(by: { $0.key < $1.key }) {
+                if name.isEmpty || name == Inventory.moneyCurrency { out.append("\(key): a currency needs a name other than money (use price)") }
+                if amount < 1 { out.append("\(key): currency \(name) costs \(amount); it must be at least 1") }
+            }
             for cost in offer.cost where cost.count < 1 || cost.item.isEmpty { out.append("\(key): a cost needs an item and a count of at least 1") }
             if offer.cost.contains(where: { $0.item == offer.item }) { out.append("\(key): it costs the item it sells") }
             if let known {
@@ -211,6 +221,8 @@ public struct VendorStats: Equatable, Sendable {
     /// Money players paid (purchases, buybacks, repairs) and were paid (sales).
     public var moneyIn = 0
     public var moneyOut = 0
+    /// Other currencies players paid for purchases, by name.
+    public var currencyIn: [String: Int] = [:]
 }
 
 /// The world's vendor files, stock, buyback lists and ledger (`World.vendors`).
@@ -222,7 +234,8 @@ public final class VendorState {
     public internal(set) var time: Double = 0
     /// Vendor → offer index → (purchases left, when it refills).
     var stock: [Entity: [Int: (left: Int, restockAt: Double?)]] = [:]
-    /// Player (owner) → items sold, oldest first. Kept in memory only.
+    /// Player (owner) → items sold, oldest first. Saved per player with a records store
+    /// (`world.characters.records`; Persistence/CharacterWorld.swift).
     public internal(set) var buyback: [String: [VendorBuyback]] = [:]
     public internal(set) var stats = VendorStats()
 
@@ -318,6 +331,11 @@ extension World {
         let result = run(player, "buy", item: offer.item, count: offer.count * quantity) { edit in
             guard edit.inventory.money >= price else { throw ItemError(.notEnoughMoney, "costs \(price), you have \(edit.inventory.money)") }
             for cost in offer.cost { try edit.removeItems(cost.item, count: cost.count * quantity) }
+            for (currency, amount) in offer.currencies.sorted(by: { $0.key < $1.key }) {
+                let (total, overflow) = amount.multipliedReportingOverflow(by: quantity)
+                guard !overflow, amount > 0 else { throw ItemError(.badCount, "a bad offer") }
+                try edit.changeCurrency(currency, by: -total)
+            }
             edit.inventory.money -= price
             let d = try edit.require(offer.item)
             var placed: [ItemLocation] = []
@@ -342,6 +360,7 @@ extension World {
         state.stats.purchases += 1
         state.stats.bought[offer.item, default: 0] += offer.count * quantity
         for cost in offer.cost { state.stats.costTaken[cost.item, default: 0] += cost.count * quantity }
+        for (currency, amount) in offer.currencies { state.stats.currencyIn[currency, default: 0] += amount * quantity }
         state.stats.moneyIn += price
         return result
     }

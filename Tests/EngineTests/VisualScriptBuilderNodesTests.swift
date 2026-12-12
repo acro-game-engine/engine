@@ -262,6 +262,51 @@ private func makeProject(_ name: String) throws -> Project {
         #expect(world.get(BehaviorTreeRunner.self, for: npc)?.isRunning == false)
     }
 
+    /// Items, crafting, loot and vendor nodes (Roadmap 5B) and their events.
+    @Test func itemCraftingAndCurrencyNodesAndEvents() {
+        let world = World()
+        world.items.register([ItemDefinition(id: "ore5B", stackSize: 20, weight: 1), ItemDefinition(id: "bar5B", stackSize: 20, weight: 2)])
+        world.crafting.register(CraftingRecipe(id: "smelt5B", inputs: [ItemGrant("ore5B", count: 2)], outputs: [ItemGrant("bar5B")]))
+        world.loot.register(LootTable(entries: [LootEntry(item: "ore5B", count: LootRange(3))]), as: "Loot/Items5B.loot")
+        let rig = Rig(world)
+        let hero = world.spawn(Transform(), Inventory(owner: "Items5B.hero", backpackSize: 4))
+        rig.run(VisualScriptGraph(
+            variables: [VisualScriptVariable(name: "gave", type: .bool), VisualScriptVariable(name: "count", type: .int),
+                        VisualScriptVariable(name: "weight", type: .float), VisualScriptVariable(name: "finished", type: .string),
+                        VisualScriptVariable(name: "granted", type: .int)],
+            nodes: [node("start", "event.start"),
+                    node("give", "inventory.give", inputs: ["item": .string("ore5B"), "count": .int(4)]),
+                    node("setGave", "var.set", config: ["variable": .string("gave")]),
+                    node("craft", "crafting.craft", inputs: ["recipe": .string("smelt5B"), "quantity": .int(2)]),
+                    node("honor", "inventory.addCurrency", inputs: ["currency": .string("honor5B"), "amount": .int(7)]),
+                    node("fill", "loot.fill", inputs: ["table": .string("Loot/Items5B.loot")]),
+                    node("count", "inventory.count", inputs: ["item": .string("bar5B")]),
+                    node("setCount", "var.set", config: ["variable": .string("count")]),
+                    node("weight", "inventory.weight"),
+                    node("setWeight", "var.set", config: ["variable": .string("weight")]),
+                    node("crafted", "event.craftingEvent", config: ["kind": .string("finished")]),
+                    node("setFinished", "var.set", config: ["variable": .string("finished")]),
+                    node("granted", "event.itemEvent", config: ["action": .string("grant")]),
+                    node("setGranted", "var.set", config: ["variable": .string("granted")])],
+            links: [link("start.out", "give.in"), link("give.out", "setGave.in"), link("give.ok", "setGave.value"),
+                    link("setGave.out", "craft.in"), link("craft.out", "honor.in"), link("honor.out", "fill.in"), link("fill.out", "setCount.in"),
+                    link("count.count", "setCount.value"), link("setCount.out", "setWeight.in"), link("weight.weight", "setWeight.value"),
+                    link("crafted.out", "setFinished.in"), link("crafted.recipe", "setFinished.value"),
+                    link("granted.out", "setGranted.in"), link("granted.count", "setGranted.value")]), on: hero)
+        rig.step(3)
+        #expect(rig.lines.isEmpty, "\(rig.lines)")
+        #expect(rig.runtime.variable("gave", of: hero) == .bool(true))
+        #expect(rig.runtime.variable("count", of: hero) == .int(2))
+        #expect(rig.runtime.variable("weight", of: hero) == .float(4))
+        #expect(rig.runtime.variable("finished", of: hero) == .string("smelt5B"))
+        #expect(rig.runtime.variable("granted", of: hero) == .int(4))
+        #expect(world.get(Inventory.self, for: hero)?.currencies == ["honor5B": 7])
+        #expect(world.get(Loot.self, for: hero)?.items.map(\.count) == [3], "Fill Loot rolls a table into a Loot (here its own)")
+        for id in ["inventory.take", "inventory.currency", "crafting.cancel", "crafting.canCraft", "crafting.state", "loot.give", "vendor.buy", "vendor.sell"] {
+            #expect(VisualScriptNodes.definition(id) != nil, "\(id)")
+        }
+    }
+
     @Test func uiLayoutsShowSetPressAndButtonEvents() throws {
         let project = try makeProject("UI")
         defer { try? FileManager.default.removeItem(at: project.root) }

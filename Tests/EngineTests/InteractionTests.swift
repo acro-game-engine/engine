@@ -147,6 +147,40 @@ import Testing
         #expect(s.systems.interaction.interact(s.player, with: button, in: s.world) == nil)
     }
 
+    @Test func pickupsAndContainersGrantRealItemsAllOrNothing() {
+        let s = Scene()
+        s.world.items.register([ItemDefinition(id: "herb5B", name: "Herb", stackSize: 10, weight: 1),
+                                ItemDefinition(id: "gem5B", name: "Gem", weight: 1)])
+        s.world.add(Inventory(owner: "Items5B.player", backpackSize: 2, bagSlotCount: 0, maxWeight: 12), to: s.player)
+        func inventory() -> Inventory { s.world.get(Inventory.self, for: s.player)! }
+        let herb = s.world.spawn(Transform(position: Vec3(0, 0, -1)), Interactable(action: .pickUp), Pickup(item: "herb5B", count: 4))
+        #expect(s.systems.interaction.interact(s.player, with: herb, in: s.world)?.result == "picked up")
+        #expect(!s.world.isAlive(herb) && inventory().count(of: "herb5B") == 4)
+        #expect(s.world.get(Interactor.self, for: s.player)?.items.isEmpty == true, "real items don't go to Interactor.items")
+        // A chest: items of the table and money into the bags, other names (a key) to the interactor.
+        let chest = s.world.spawn(Transform(position: Vec3(0, 0, -1)), Interactable(), Container(items: ["herb5B": 6, "gem5B": 1, "crypt key": 1], money: 25))
+        #expect(s.systems.interaction.interact(s.player, with: chest, in: s.world)?.result == "looted")
+        #expect(inventory().count(of: "herb5B") == 10 && inventory().count(of: "gem5B") == 1 && inventory().money == 25)
+        #expect(s.world.get(Interactor.self, for: s.player)?.count(of: "crypt key") == 1)
+        #expect(s.world.get(Container.self, for: chest)?.items.isEmpty == true && s.world.get(Container.self, for: chest)?.money == 0)
+        // Full bags: the chest stays closed and full, the pickup stays, nothing is credited.
+        let full = s.world.spawn(Transform(position: Vec3(0, 0, -1)), Interactable(), Container(items: ["gem5B": 1]))
+        #expect(s.systems.interaction.interact(s.player, with: full, in: s.world)?.result == "full")
+        #expect(s.world.get(Container.self, for: full)?.open == false && s.world.get(Container.self, for: full)?.items == ["gem5B": 1])
+        #expect(s.world.get(Interactable.self, for: full)?.enabled == true && s.world.get(Interactable.self, for: full)?.uses == 0)
+        let heavy = s.world.spawn(Transform(position: Vec3(0, 0, -1)), Interactable(action: .pickUp), Pickup(item: "herb5B"))
+        #expect(s.systems.interaction.interact(s.player, with: heavy, in: s.world)?.result == "full")
+        #expect(s.world.isAlive(heavy))
+        // A loot table rolls into the container once (bags too full to take it don't reroll it).
+        s.world.loot.register(LootTable(entries: [LootEntry(item: "gem5B", count: LootRange(2))]), as: "Loot/Items5B.loot")
+        let crate = s.world.spawn(Transform(position: Vec3(0, 0, -1)), Interactable(), Container(loot: "Loot/Items5B.loot"))
+        #expect(s.systems.interaction.interact(s.player, with: crate, in: s.world)?.result == "full")
+        #expect(s.world.get(Container.self, for: crate)?.items == ["gem5B": 2] && s.world.get(Container.self, for: crate)?.loot == "")
+        s.world.modify(Inventory.self, for: s.player) { $0.backpackSize = 4; $0.maxWeight = 20; $0.normalizeLayout() }
+        #expect(s.systems.interaction.interact(s.player, with: crate, in: s.world)?.result == "looted")
+        #expect(inventory().count(of: "gem5B") == 3)
+    }
+
     @Test func onInteractRunsTheTargetsScriptAndStopRestores() {
         let s = Scene()
         VisualScriptNodes.registerEngineNodes()

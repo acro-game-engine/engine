@@ -47,6 +47,19 @@ public enum ItemFailure: String, Codable, CaseIterable, Sendable, Error {
     case noRoll
     /// The player can't need-roll it (class), or the choice isn't allowed in this loot mode.
     case cannotRoll
+    // Weight, currencies and crafting (Roadmap 5B).
+    /// It would take the inventory over its weight limit.
+    case tooHeavy
+    /// Not enough of a currency other than money.
+    case notEnoughCurrency
+    /// No such recipe in the character's recipe table.
+    case unknownRecipe
+    /// The recipe's input items aren't all in the bags.
+    case missingMaterials
+    /// The recipe needs a crafting station of its kind in range.
+    case noStation
+    /// Already crafting (cancel first), or not crafting when cancelling.
+    case busy
 }
 
 /// A refused item operation: why, and a sentence for players and logs.
@@ -73,6 +86,10 @@ public struct InventoryEdit {
     public private(set) var retired: [UInt64] = []
     /// Items that left it whole (dropped, moved to another inventory): count by item id.
     public private(set) var removedCounts: [String: Int] = [:]
+    /// The most its items may weigh (0: no limit). Adding items past it is refused (`tooHeavy`);
+    /// moves inside the inventory don't change the weight. Starts at `Inventory.maxWeight`; the
+    /// World API uses the `carryWeight` stat when the entity has one.
+    public var weightLimit: Double
 
     public init(_ inventory: Inventory, definition: @escaping (String) -> ItemDefinition?, requirements: @escaping (ItemDefinition) -> String? = { _ in nil },
                 newID: @escaping () -> UInt64) {
@@ -81,6 +98,37 @@ public struct InventoryEdit {
         self.definition = definition
         self.requirements = requirements
         self.newID = newID
+        weightLimit = inventory.maxWeight
+    }
+
+    /// What the items weigh now.
+    public var weight: Double { inventory.weight { definition($0)?.weight ?? 0 } }
+
+    /// Throws `tooHeavy` when `adding` more weight would take it over its limit.
+    func checkWeight(adding: Double) throws {
+        guard weightLimit > 0, adding > 0 else { return }
+        let total = weight
+        if total > weightLimit + 1e-9 {
+            throw ItemError(.tooHeavy, "too heavy: \(Self.format(total)) of \(Self.format(weightLimit)) carried")
+        }
+    }
+
+    static func format(_ value: Double) -> String {
+        guard value.isFinite, abs(value) < 1e15 else { return "\(value)" }
+        let tenths = (value * 10).rounded() / 10
+        return tenths == tenths.rounded() ? String(Int(tenths)) : String(tenths)
+    }
+
+    /// Adds `delta` of `currency` ("" or "money": `money`), or throws (not enough, overflow).
+    public mutating func changeCurrency(_ currency: String, by delta: Int) throws {
+        guard inventory.changeCurrency(currency, by: delta) else {
+            let isMoney = currency.isEmpty || currency == Inventory.moneyCurrency
+            if delta < 0 {
+                throw ItemError(isMoney ? .notEnoughMoney : .notEnoughCurrency,
+                                "needs \(-delta) \(isMoney ? "money" : currency), has \(inventory.amount(of: currency))")
+            }
+            throw ItemError(.badCount, "too much \(isMoney ? "money" : currency)")
+        }
     }
 
     func require(_ item: String) throws -> ItemDefinition {
@@ -287,6 +335,7 @@ public struct InventoryEdit {
         }
         // The id went nowhere when every part joined existing stacks.
         if !idUsed { retired.append(item.id) }
+        try checkWeight(adding: d.weight * Double(item.count))
         return placed
     }
 

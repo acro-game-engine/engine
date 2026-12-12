@@ -1786,7 +1786,8 @@ outline (`SceneRenderer.renderOffscreen` in EngineRendering has no hook for it);
 billboard `TextMesh` (no icon glyphs, no UI-layer prompt); the glyph is the action's first
 keyboard or gamepad binding, switching on the last device pressed; doors swing their transform
 only (a door with a static `Collider` doesn't move its body: make the panel kinematic); levers
-toggle one target by name; containers hand over everything at once (no inventory UI);
+toggle one target by name; containers hand over everything at once (into the interactor's
+`Inventory` when it has one, since 5B; no take-one-item window);
 `interaction.use` and `combat.simulateHit` aren't recorded in playtests (press input actions).
 ### Camera rigs (`CameraRig`)
 
@@ -2477,10 +2478,15 @@ and duplication, including ~300 replays and ~200 garbage requests: items conserv
 instance ids unique, mirror == server == store), `InventoryToolsTests`.
 
 Not done:
-- Crafting (5B), ~~mail between players~~ (done, item 18: mail moves items and money in one
+- ~~Crafting (5B)~~ Done (5B: recipe tables, `CraftingStation`, timed jobs, `crafting.*` tools;
+  docs/Gameplay.md "Crafting, weight and currencies"). Not modelled: crafting skill-ups (a game
+  raises its own `smithing` stat on the `crafted` event), random results or quality rolls,
+  recipes learned per character (a character crafts every recipe of its table and station),
+  queues of different recipes (one job at a time), crafting from a bank or nearby containers.
+  ~~mail between players~~ (done, item 18: mail moves items and money in one
   transaction with the letter) and a trade window (`world.tradeItems`, item 14, is the atomic
-  exchange it will end in), several currencies (item 11 added one `Inventory.money`), a personal
-  bank (item 18 added the guild bank).
+  exchange it will end in), ~~several currencies~~ (done, 5B: `Inventory.currencies`; no caps per
+  currency, no currency items), a personal bank (item 18 added the guild bank).
 - `SaveGameInventoryStore` rewrites the whole slot on each commit, fine for one player or a small
   server, not for many: online servers use the database store (item 14, `PostgresGameStore`). Items on the
   ground (`Loot`) are only in the world: they aren't stored, so a server restart loses drops.
@@ -2491,7 +2497,8 @@ Not done:
   covering of body regions, no sheathed weapons or color variants (item 31). Clients attach what
   `EquipmentVisuals` names, so they need the same item tables only for names and icons.
 - Bags are WoW-style (bag items in bag slots add containers); bags don't nest inside bag items, and
-  there are no special bags (profession, ammo), no bank or keyring, no weight or volume limits.
+  there are no special bags (profession, ammo), no bank or keyring, no volume limits. Weight (5B) is a single limit per character (no
+  encumbrance tiers that slow movement: a game reads `inventoryWeight` and sets its own aura).
 - `twoHand` empties the off hand, but titan grip, dual-wield rules and ranged / ammo slots beyond a
   `ranged` slot aren't modelled; `uniqueEquipped`, item sets, sockets and random-suffix generation
   are not built in (`properties` holds whatever a game puts there).
@@ -2508,9 +2515,10 @@ Not done:
   (`NetGameplayServer`; a dedicated server's store is `<save-slot>.inventories`).
   Requests carry numbers that must increase, so a client that reconnects starts a new sequence on
   a new connection (the server forgets a client's last number when it disconnects).
-- The interaction system's `Pickup` and `Container` still add names to `Interactor.items`; they
-  don't grant inventory items. No Visual Script nodes, no inventory tab or default inventory `.ui`
-  layout (the HUD kit is item 27), no item tooltips beyond `attributes.get` breakdowns.
+- ~~The interaction system's `Pickup` and `Container` still add names to `Interactor.items`~~ Done
+  (5B): they grant real items (and still add names to `Interactor.items` for interactors without
+  an `Inventory`). ~~No Visual Script nodes~~ Done (5B: engine.items nodes). ~~No default inventory
+  `.ui` layout~~ the MMO HUD kit's `mmoBags` and `mmoCrafting`. No inventory tab in the editor.
 - Agent playtests drive inventories with the `inventory.*` tools while playing; no recorded
   playtest is committed (SampleGame has no inventories).
 
@@ -2619,8 +2627,9 @@ vendor requests over a lossy, duplicating link conserve items and money), `LootT
 
 Not done:
 - No editing form or tab: the Inspector shows a summary, entries, warnings and a preview; edits go
-  through `loot.edit` / `vendor.edit` or the JSON. No loot window, roll popup or vendor `.ui` for
-  players (the HUD kit is item 27), no Visual Script nodes.
+  through `loot.edit` / `vendor.edit` or the JSON. ~~No loot window, roll popup or vendor `.ui`~~
+  the HUD kit's `mmoLoot`, its need / greed / pass popups (`mmoHud`) and `mmoVendor`. ~~No Visual
+  Script nodes~~ Done (5B: Give Loot Table, Fill Loot, Buy From Vendor, Sell To Vendor).
 - ~~Groups are the minimal `LootGroup` set by code or `loot.group`; invites, leaders, raids and
   cross-process groups are item 18~~ Done: the social group (item 18: invites, leader, loot mode
   and threshold, raids) drives each zone server's `LootGroup`; cross-process groups wait for item
@@ -2634,8 +2643,8 @@ Not done:
 - Need is refused only by the item's `classes` (not level or armor type). Roll values come from the
   server's `world.loot.random`, not shown as verifiable rolls.
 - Quest drops use the `world.loot.hasQuest` hook, which quests (item 12) fill when the game hasn't.
-- One currency (`Inventory.money`, the smallest coin; display as gold / silver / copper is the
-  game's). Vendor stock and buyback lists persist only with a records store (item 14: buyback in
+- `Inventory.money` (the smallest coin; display as gold / silver / copper is the game's) and, since
+  5B, named `Inventory.currencies` that vendor offers can cost (no exchange between them). Vendor stock and buyback lists persist only with a records store (item 14: buyback in
   the sale's transaction on the database, vendor stock with the periodic save, so a crash can
   restock up to one save interval of purchases; vendors without an `EntityID` aren't saved). Money split among a group is
   one stored edit per member, not one multi-inventory commit, so a store failure midway leaves the

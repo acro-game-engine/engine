@@ -61,7 +61,7 @@ extension DataTable {
                            sellPrice: Int(itemNumber(row, "sellPrice")), level: Int(itemNumber(row, "level")),
                            classes: itemText(row, "classes").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
                            requires: itemText(row, "requires"), bagSlots: Int(itemNumber(row, "bagSlots")),
-                           visual: itemText(row, "visual"), bone: itemText(row, "bone"))
+                           visual: itemText(row, "visual"), bone: itemText(row, "bone"), weight: itemNumber(row, "weight"))
             .with(look: itemLook(row).look)
         }
     }
@@ -165,6 +165,7 @@ extension DataTable {
             DataTableColumn(name: "unique", type: .bool),
             DataTableColumn(name: "durability", type: .number, min: 0),
             DataTableColumn(name: "sellPrice", type: .number, min: 0),
+            DataTableColumn(name: "weight", type: .number, min: 0),
             DataTableColumn(name: "level", type: .number, min: 0),
             DataTableColumn(name: "classes", type: .text),
             DataTableColumn(name: "requires", type: .text),
@@ -192,23 +193,29 @@ extension DataTable {
         }
         return DataTable(columns: columns, rows: [
             row("copperSword", ["name": "Copper Sword", "slot": "oneHand", "stats": "strength +3, attackPower +5", "bind": "equip",
-                                "durability": 50, "sellPrice": 12, "description": "A plain, sturdy blade."]),
+                                "durability": 50, "sellPrice": 12, "weight": 3, "description": "A plain, sturdy blade."]),
             row("greatAxe", ["name": "Woodsman's Great Axe", "quality": "uncommon", "slot": "twoHand", "stats": "strength +8, attackPower +12, critChance +1%",
-                             "bind": "equip", "durability": 85, "sellPrice": 64, "level": 10, "requires": "strength >= 15", "sheath": "back"]),
-            row("buckler", ["name": "Oak Buckler", "slot": "offHand", "stats": "armor +20", "durability": 40, "sellPrice": 8]),
-            row("leatherCap", ["name": "Leather Cap", "slot": "head", "stats": "armor +6, stamina +1", "durability": 30, "sellPrice": 4,
+                             "bind": "equip", "durability": 85, "sellPrice": 64, "weight": 8, "level": 10, "requires": "strength >= 15", "sheath": "back"]),
+            row("buckler", ["name": "Oak Buckler", "slot": "offHand", "stats": "armor +20", "durability": 40, "sellPrice": 8, "weight": 4]),
+            row("leatherCap", ["name": "Leather Cap", "slot": "head", "stats": "armor +6, stamina +1", "durability": 30, "sellPrice": 4, "weight": 1,
                                "finish": "leather", "dye": "primary #6b4a2e"]),
             row("apprenticeRobe", ["name": "Apprentice Robe", "slot": "chest", "stats": "intellect +4, maxMana +10%", "classes": "mage, priest",
-                                   "durability": 45, "sellPrice": 9, "covers": "torso, arms, thighs", "shell": 0.012,
+                                   "durability": 45, "sellPrice": 9, "weight": 2, "covers": "torso, arms, thighs", "shell": 0.012,
                                    "dye": "primary #3f3a7a, trim #d4af37"]),
             row("signetRing", ["name": "Signet of the Vale", "quality": "rare", "slot": "finger", "stats": "stamina +5, critRating +12",
                                "unique": true, "bind": "pickup", "sellPrice": 150]),
-            row("smallBag", ["name": "Small Pouch", "slot": "bag", "bagSlots": 6, "sellPrice": 3]),
-            row("travelersPack", ["name": "Traveler's Pack", "quality": "uncommon", "slot": "bag", "bagSlots": 12, "sellPrice": 30]),
-            row("healingPotion", ["name": "Minor Healing Potion", "stackSize": 20, "sellPrice": 2,
+            row("smallBag", ["name": "Small Pouch", "slot": "bag", "bagSlots": 6, "sellPrice": 3, "weight": 0.5]),
+            row("travelersPack", ["name": "Traveler's Pack", "quality": "uncommon", "slot": "bag", "bagSlots": 12, "sellPrice": 30, "weight": 1]),
+            row("healingPotion", ["name": "Minor Healing Potion", "stackSize": 20, "sellPrice": 2, "weight": 0.2,
                                   "description": "Point useAbility at a heal .ability to make it drinkable."]),
-            row("linenCloth", ["name": "Linen Cloth", "stackSize": 200, "sellPrice": 1]),
-            row("wolfPelt", ["name": "Wolf Pelt", "quality": "poor", "stackSize": 20, "sellPrice": 3]),
+            row("linenCloth", ["name": "Linen Cloth", "stackSize": 200, "sellPrice": 1, "weight": 0.1]),
+            row("wolfPelt", ["name": "Wolf Pelt", "quality": "poor", "stackSize": 20, "sellPrice": 3, "weight": 0.5]),
+            // Crafting materials (the starter recipe table's inputs).
+            row("copperOre", ["name": "Copper Ore", "stackSize": 20, "sellPrice": 1, "weight": 1]),
+            row("copperBar", ["name": "Copper Bar", "stackSize": 20, "sellPrice": 2, "weight": 1]),
+            row("leatherStrip", ["name": "Leather Strip", "stackSize": 50, "sellPrice": 1, "weight": 0.2]),
+            row("peacebloom", ["name": "Peacebloom", "stackSize": 20, "sellPrice": 1, "weight": 0.1]),
+            row("emptyVial", ["name": "Empty Vial", "stackSize": 20, "sellPrice": 1, "weight": 0.1]),
         ])
     }
 }
@@ -224,12 +231,13 @@ extension AssetDatabase {
 }
 
 extension World {
-    /// Makes this world's inventories read their item tables from `assets` (cached per table
+    /// Makes this world's inventories read their item tables and recipe tables from `assets` (cached per table
     /// until the file is reimported, so edits apply while playing) and show equipped items'
     /// `.meshbuild` visuals on the character's bones. `addGameplay` calls it.
     public func useItemTables(from assets: @escaping () -> AssetDatabase?) {
         final class Cache {
             var catalogs: [String: (reader: DataTableReader, catalog: ItemCatalog)] = [:]
+            var recipes: [String: (reader: DataTableReader, catalog: RecipeCatalog)] = [:]
         }
         let cache = Cache()
         items.catalogLoader = { path in
@@ -237,6 +245,14 @@ extension World {
             if let hit = cache.catalogs[path], hit.reader === reader { return hit.catalog }
             let catalog = reader.table.itemCatalog
             cache.catalogs[path] = (reader, catalog)
+            return catalog
+        }
+        // Recipe tables (crafting) the same way.
+        crafting.recipeLoader = { path in
+            guard let reader = assets()?.dataTable(path: path) else { return nil }
+            if let hit = cache.recipes[path], hit.reader === reader { return hit.catalog }
+            let catalog = reader.table.recipeCatalog
+            cache.recipes[path] = (reader, catalog)
             return catalog
         }
         items.attachVisual = { world, character, visual in

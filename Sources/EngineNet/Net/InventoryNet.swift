@@ -8,7 +8,9 @@ import EngineScene
 import EngineGameplay
 
 // Networked inventories (ACRO_NEEDS 10). The server owns every inventory: clients send typed
-// requests (move, split, equip, unequip, destroy, use, sort, drop, loot) and predict nothing.
+// requests (move, split, equip, unequip, destroy, use, sort, drop, loot, craft, cancelCraft) and
+// predict nothing. Crafting (Roadmap 5B) goes the same way: the owner gets `CraftingUpdate`s
+// while its job runs.
 //
 // - `NetInventoryServer` checks each request (sender's player entity, a request number above
 //   the last one it saw from that client, valid locations, the instance the client expected at
@@ -45,6 +47,10 @@ public enum InventoryOp: UInt8, Codable, CaseIterable, Sendable {
     case drop
     /// Item `index` of `target`'s `Loot`.
     case loot
+    /// Recipe `slot` `count` times (0: once), at the station `target` (none: the nearest).
+    case craft
+    /// Stop crafting.
+    case cancelCraft
 }
 
 /// Client → server: change my inventory.
@@ -117,12 +123,46 @@ public struct InventoryUpdate: NetMessage, Equatable {
     public var changes: [InventorySlotChange]
     /// The new money when it changed (deltas only; a full inventory carries its own).
     public var money: Int?
+    /// Every currency when one changed (deltas only).
+    public var currencies: [String: Int]?
 
-    public init(revision: UInt64, full: Inventory? = nil, changes: [InventorySlotChange] = [], money: Int? = nil) {
+    public init(revision: UInt64, full: Inventory? = nil, changes: [InventorySlotChange] = [], money: Int? = nil, currencies: [String: Int]? = nil) {
         self.revision = revision
         self.full = full
         self.changes = changes
         self.money = money
+        self.currencies = currencies
+    }
+}
+
+/// Server → the owner: its crafting job changed (started, a craft done, ended). `job` nil: not
+/// crafting; `ended` says how the last job ended (finished, failed, cancelled) with `failure`.
+public struct CraftingUpdate: NetMessage, Equatable {
+    public static var netEncoding: NetMessageEncoding { .keyed }
+    public var recipe: String
+    public var left: Int
+    public var done: Int
+    /// Seconds into the current craft, and per craft.
+    public var elapsed: Double
+    public var time: Double
+    public var crafting: Bool
+    /// finished, failed or cancelled when the job just ended; "" otherwise.
+    public var ended: String
+    /// An `ItemFailure` raw value when it failed.
+    public var failure: String
+    public var message: String
+
+    public init(recipe: String = "", left: Int = 0, done: Int = 0, elapsed: Double = 0, time: Double = 0, crafting: Bool = false, ended: String = "",
+                failure: String = "", message: String = "") {
+        self.recipe = recipe
+        self.left = left
+        self.done = done
+        self.elapsed = elapsed
+        self.time = time
+        self.crafting = crafting
+        self.ended = ended
+        self.failure = failure
+        self.message = message
     }
 }
 
@@ -150,6 +190,9 @@ public final class NetInventoryServer {
 
     private var lastRequest: [NetClientID: UInt32] = [:]
     private var sent: [NetClientID: (entity: Entity, inventory: Inventory)] = [:]
+    /// The crafting job each client last heard about (recipe, left, done).
+    private var sentJobs: [NetClientID: CraftingJob] = [:]
+    private var lastCraftingEvent = 0
 
     public init(messages: NetServerMessages, world: World, rateLimit: NetRateLimit = NetRateLimit(perSecond: 20, burst: 40)) {
         self.messages = messages
@@ -217,17 +260,54 @@ public final class NetInventoryServer {
                 return ItemResult(failure: .cannotLoot, message: "nothing to loot there")
             }
             return world.lootItem(from: target, index: Int(request.index), expect: expect, by: player)
+        case .craft:
+            guard !request.slot.isEmpty else { return ItemResult(failure: .invalidRequest, message: "the request names no recipe") }
+            var station: Entity?
+            if let id = request.target {
+                guard let found = world.entity(for: id) else { return ItemResult(failure: .noStation, message: "no station there") }
+                station = found
+            }
+            return world.startCrafting(request.slot, quantity: count ?? 1, station: station, by: player)
+        case .cancelCraft:
+            return world.cancelCrafting(by: player)
         }
     }
 
     /// Sends every owner what changed in its inventory since the last update.
     public func update() {
         let players = messages.players
-        for client in Set(sent.keys).union(lastRequest.keys) where players[client] == nil || !messages.isVerified(client) {
+        for client in Set(sent.keys).union(lastRequest.keys).union(sentJobs.keys) where players[client] == nil || !messages.isVerified(client) {
             sent[client] = nil
             lastRequest[client] = nil
+            sentJobs[client] = nil
         }
         for client in players.keys.sorted() where messages.isVerified(client) { flush(client) }
+        flushCrafting()
+    }
+
+    /// Sends each crafting player its job when it started, a craft finished or it ended (with how).
+    private func flushCrafting() {
+        let events = Array(world.crafting.events(after: lastCraftingEvent))
+        lastCraftingEvent = world.crafting.lastSequence
+        var ends: [Entity: CraftingEvent] = [:]
+        for event in events where [.finished, .failed, .cancelled].contains(event.kind) { ends[event.entity] = event }
+        for (client, player) in messages.players.sorted(by: { $0.key < $1.key }) where messages.isVerified(client) {
+            let job = world.craftingJob(of: player)
+            let ended = ends[player]
+            let previous = sentJobs[client]
+            let changed = job.map { j in previous.map { $0.recipe != j.recipe || $0.left != j.left || $0.done != j.done } ?? true } ?? (previous != nil)
+            guard changed || ended != nil else { continue }
+            var update = CraftingUpdate()
+            if let job {
+                update = CraftingUpdate(recipe: job.recipe, left: job.left, done: job.done, elapsed: job.elapsed, time: job.time, crafting: true)
+            } else if let ended {
+                // The job just ended: how, and how many it made.
+                update = CraftingUpdate(recipe: ended.recipe, done: ended.count, ended: ended.kind.rawValue, failure: ended.failure?.rawValue ?? "",
+                                        message: ended.message)
+            }
+            guard messages.send(update, to: client) else { continue }
+            sentJobs[client] = job
+        }
     }
 
     /// Sends `client` what changed in its inventory now (other servers call it before their
@@ -241,6 +321,7 @@ public final class NetInventoryServer {
         if let last = sent[client], last.entity == player, Self.sameLayout(last.inventory, inventory) {
             update.changes = Self.changes(from: last.inventory, to: inventory)
             if last.inventory.money != inventory.money { update.money = inventory.money }
+            if last.inventory.currencies != inventory.currencies { update.currencies = inventory.currencies }
         } else {
             update.full = inventory
             stats.fullUpdatesSent += 1
@@ -252,6 +333,7 @@ public final class NetInventoryServer {
 
     static func sameLayout(_ a: Inventory, _ b: Inventory) -> Bool {
         a.owner == b.owner && a.table == b.table && a.bagSlotCount == b.bagSlotCount && a.characterClass == b.characterClass
+            && a.maxWeight == b.maxWeight && a.recipes == b.recipes
             && a.containers.map(\.slots.count) == b.containers.map(\.slots.count)
     }
 
@@ -283,6 +365,10 @@ public final class NetInventoryClient {
     }
     /// The server's view of my inventory (nil until the first update).
     public private(set) var inventory: Inventory?
+    /// My crafting as the server last said (`crafting` false: not crafting; `ended` how the last job ended).
+    public private(set) var crafting = CraftingUpdate()
+    /// Called after each crafting update.
+    public var onCrafting: ((CraftingUpdate) -> Void)?
 
     public struct Stats: Equatable, Sendable {
         public var sent = 0
@@ -308,6 +394,10 @@ public final class NetInventoryClient {
         world.items.isAuthority = false
         messages.on(InventoryReply.self) { [unowned self] reply in receive(reply) }
         messages.on(InventoryUpdate.self) { [unowned self] update in try receive(update) }
+        messages.on(CraftingUpdate.self) { [unowned self] update in
+            crafting = update
+            onCrafting?(update)
+        }
     }
 
     public var pendingRequests: Int { pending.count }
@@ -348,6 +438,11 @@ public final class NetInventoryClient {
     @discardableResult public func loot(from source: EntityID, index: Int = 0, expect: UInt64 = 0) -> UInt32 {
         send(.loot, expect: expect, target: source, index: index)
     }
+    /// Crafts `recipe` `quantity` times at `station` (nil: the nearest of its kind).
+    @discardableResult public func craft(_ recipe: String, quantity: Int = 1, station: EntityID? = nil) -> UInt32 {
+        send(.craft, slot: recipe, count: quantity, target: station)
+    }
+    @discardableResult public func cancelCraft() -> UInt32 { send(.cancelCraft) }
 
     /// Asks the server for the whole inventory again.
     public func requestSync() { _ = messages.send(InventorySyncRequest()) }
@@ -384,6 +479,7 @@ public final class NetInventoryClient {
                 }
             }
             if let money = update.money { mirror.money = money }
+            if let currencies = update.currencies { mirror.currencies = currencies }
             mirror.revision = update.revision
             inventory = mirror
         }

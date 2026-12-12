@@ -232,39 +232,53 @@ public struct Lever: Component, Equatable, Sendable {
 }
 
 /// A chest or crate: used, it opens its lid (the child named `lid`) and gives its `items` to the
-/// interactor; empty, it can't be used again.
+/// interactor; empty, it can't be used again. An interactor with an `Inventory` gets the names
+/// that are items of its item table (plus `money` and a roll of `loot`) in its bags, all or
+/// nothing: with full bags the container stays closed. Other names go to `Interactor.items`.
 public struct Container: Component, Equatable, Sendable {
     public static let componentName = "Container"
     public static var fieldHints: [String: FieldHints] {
-        ["items": FieldHints(tooltip: "What it holds: item name → count (given to whoever opens it)"),
+        ["items": FieldHints(tooltip: "What it holds: item name → count (given to whoever opens it; item table ids go into an Inventory)"),
+         "loot": FieldHints(tooltip: "A .loot table rolled for whoever opens it first"),
+         "money": FieldHints(range: 0...1_000_000_000, step: 1, tooltip: "Money for an opener with an Inventory"),
          "lid": FieldHints(tooltip: "Name of the child that swings open (empty: nothing moves)"),
          "motion.progress": FieldHints(readOnly: true), "motion.rest": FieldHints(hidden: true)]
     }
 
     public var open: Bool
     public var items: [String: Int]
+    /// A `.loot` table rolled (for the opener) into `items` when it is first opened.
+    public var loot: String
+    /// Money for an opener with an `Inventory`.
+    public var money: Int
     public var lid: String
     public var motion: SwingMotion
 
-    public init(open: Bool = false, items: [String: Int] = [:], lid: String = "Lid", motion: SwingMotion = SwingMotion(angle: -100, axis: Vec3(1, 0, 0), speed: 2)) {
+    public init(open: Bool = false, items: [String: Int] = [:], loot: String = "", money: Int = 0, lid: String = "Lid",
+                motion: SwingMotion = SwingMotion(angle: -100, axis: Vec3(1, 0, 0), speed: 2)) {
         self.open = open
         self.items = items
+        self.loot = loot
+        self.money = money
         self.lid = lid
         self.motion = motion
     }
 
-    private enum CodingKeys: String, CodingKey { case open, items, lid, motion }
+    private enum CodingKeys: String, CodingKey { case open, items, loot, money, lid, motion }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = Container()
         self.init(open: try c.decodeIfPresent(Bool.self, forKey: .open) ?? false, items: try c.decodeIfPresent([String: Int].self, forKey: .items) ?? [:],
+                  loot: try c.decodeIfPresent(String.self, forKey: .loot) ?? "", money: try c.decodeIfPresent(Int.self, forKey: .money) ?? 0,
                   lid: try c.decodeIfPresent(String.self, forKey: .lid) ?? d.lid,
                   motion: try c.decodeIfPresent(SwingMotion.self, forKey: .motion) ?? d.motion)
     }
 }
 
 /// An item lying around: picking it up adds `count` `item`s to the interactor and removes it.
+/// An interactor with an `Inventory` gets an item of its item table (or "money") in its bags; with
+/// no room the pickup stays. Other names count in `Interactor.items`.
 public struct Pickup: Component, Equatable, Sendable {
     public static let componentName = "Pickup"
     public var item: String
@@ -289,7 +303,7 @@ public struct Pickup: Component, Equatable, Sendable {
 public enum GameplayComponents {
     public static let types: [any Component.Type] = [Health.self, Hurtbox.self, Hitbox.self, Interactable.self, Interactor.self,
                                                      Door.self, Lever.self, Container.self, Pickup.self, Attributes.self, VisibleStats.self,
-                                                     Caster.self, Pet.self, Target.self, Threat.self, Inventory.self, EquipmentVisuals.self, Loot.self,
+                                                     Caster.self, Pet.self, Target.self, Threat.self, Inventory.self, EquipmentVisuals.self, Loot.self, CraftingStation.self,
                                                      LootDropper.self, Vendor.self, MobBehavior.self, Spawner.self, EncounterArea.self, Phase.self,
                                                      MapIcon.self, MapDiscovery.self, TimeOfDay.self, InstancePortal.self, CapturePoint.self, CharacterAppearance.self]
 
@@ -308,7 +322,8 @@ public struct InteractEvent: Codable, Equatable, Sendable {
     public var action: InteractionAction
     /// The verb shown when it was used ("Open", "Pull", "Pick up key").
     public var verb: String
-    /// What it did: "opened", "closed", "locked", "unlocked", "on", "off", "looted", "picked up", "used".
+    /// What it did: "opened", "closed", "locked", "unlocked", "on", "off", "looted", "picked up", "used",
+    /// or "full" (an inventory had no room for a container's or pickup's items: nothing moved).
     public var result: String
 
     public init(sequence: Int, interactor: Entity, target: Entity, action: InteractionAction, verb: String, result: String) {

@@ -164,6 +164,9 @@ public struct Inventory: ReplicationScoped, Equatable, Sendable {
          "bagSlotCount": FieldHints(range: 0...8, step: 1, tooltip: "Equipment slots for bags (bag1…); each equipped bag adds a container"),
          "characterClass": FieldHints(tooltip: "The class items' class lists are checked against"),
          "money": FieldHints(range: 0...1_000_000_000, step: 1, tooltip: "Money in the smallest coin (copper): looted, paid and earned at vendors"),
+         "currencies": FieldHints(tooltip: "Other currencies by name (honor, tokens, gems): earned and spent like money, never negative"),
+         "maxWeight": FieldHints(range: 0...100_000, step: 1, tooltip: "The most its items may weigh (0: no limit; a `carryWeight` stat on Attributes wins)"),
+         "recipes": FieldHints(tooltip: "The recipe table (.table) it crafts from"),
          "revision": FieldHints(readOnly: true)]
     }
 
@@ -179,12 +182,24 @@ public struct Inventory: ReplicationScoped, Equatable, Sendable {
     /// Money in the smallest coin (one currency; ACRO_NEEDS 11): corpses drop it, vendors take
     /// and pay it. Never negative; it changes with the items in the same atomic edit.
     public var money: Int
+    /// Other currencies by name ("honor", "arenaTokens"): earned and spent like `money`, in the
+    /// same atomic edits. Never negative; a currency at 0 is removed.
+    public var currencies: [String: Int]
+    /// The most its items (bags and equipment) may weigh, by `ItemDefinition.weight`; 0: no
+    /// limit. A `carryWeight` stat on the entity's `Attributes` replaces it.
+    public var maxWeight: Double
+    /// The recipe table (a `.table` with `inputs` and `outputs` columns) it crafts from.
+    public var recipes: String
     /// Counts committed changes (the store refuses a commit from an older revision).
     public var revision: UInt64
 
     public init(owner: String = "", table: String = "", backpackSize: Int = 16, bagSlotCount: Int = 4, characterClass: String = "",
-                containers: [ItemContainer] = [], equipment: [String: ItemInstance] = [:], money: Int = 0, revision: UInt64 = 0) {
+                containers: [ItemContainer] = [], equipment: [String: ItemInstance] = [:], money: Int = 0, currencies: [String: Int] = [:],
+                maxWeight: Double = 0, recipes: String = "", revision: UInt64 = 0) {
         self.money = max(0, money)
+        self.currencies = currencies.filter { !$0.key.isEmpty && $0.value > 0 }
+        self.maxWeight = maxWeight.isFinite ? max(0, maxWeight) : 0
+        self.recipes = recipes
         self.owner = owner
         self.table = table
         self.backpackSize = min(max(0, backpackSize), Self.maxContainerSize)
@@ -196,14 +211,43 @@ public struct Inventory: ReplicationScoped, Equatable, Sendable {
         normalizeLayout()
     }
 
-    private enum CodingKeys: String, CodingKey { case owner, table, backpackSize, bagSlotCount, characterClass, containers, equipment, money, revision }
+    private enum CodingKeys: String, CodingKey {
+        case owner, table, backpackSize, bagSlotCount, characterClass, containers, equipment, money, currencies, maxWeight, recipes, revision
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self), d = Inventory()
         self.init(owner: try c.value(.owner, d.owner), table: try c.value(.table, d.table), backpackSize: try c.value(.backpackSize, d.backpackSize),
                   bagSlotCount: try c.value(.bagSlotCount, d.bagSlotCount), characterClass: try c.value(.characterClass, d.characterClass),
                   containers: try c.value(.containers, []), equipment: try c.value(.equipment, [:]), money: try c.value(.money, 0),
+                  currencies: try c.value(.currencies, [:]), maxWeight: try c.value(.maxWeight, 0), recipes: try c.value(.recipes, ""),
                   revision: try c.value(.revision, 0))
+    }
+
+    /// How much of `currency` it has ("" or "money": `money`).
+    public func amount(of currency: String) -> Int {
+        currency.isEmpty || currency == Self.moneyCurrency ? money : currencies[currency] ?? 0
+    }
+
+    /// The name `amount(of:)` and costs use for `money`.
+    public static let moneyCurrency = "money"
+
+    /// Adds `delta` (negative: takes) of `currency`; false (and no change) when that would go
+    /// below 0 or overflow.
+    public mutating func changeCurrency(_ currency: String, by delta: Int) -> Bool {
+        let (sum, overflow) = amount(of: currency).addingReportingOverflow(delta)
+        guard !overflow, sum >= 0 else { return false }
+        if currency.isEmpty || currency == Self.moneyCurrency {
+            money = sum
+        } else {
+            currencies[currency] = sum > 0 ? sum : nil
+        }
+        return true
+    }
+
+    /// What its items weigh (bags and equipment), by `weight(of:)` per item id.
+    public func weight(_ weightOf: (String) -> Double) -> Double {
+        allItems.reduce(0) { $0 + weightOf($1.item.item) * Double($1.item.count) }
     }
 
     /// The equipment slot names, in paper-doll order, then the bag slots.

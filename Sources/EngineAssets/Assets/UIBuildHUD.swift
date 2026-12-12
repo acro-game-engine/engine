@@ -28,8 +28,12 @@ import EngineGameplay
 //   enoughResource, active, tooltip}
 // Items (`bags`, `equipment`, `loot.items`): {location | slot | index, item, name, icon,
 //   quality, count, empty, tooltip}
-// Rows of lists (`quests`, `vendor.offers`, `vendor.buyback`, `combatLog`, `spellbook`, `stats`): objects whose
-//   fields the list's columns name; `combatLog` rows are {text, kind, category, mine}.
+// Rows of lists (`quests`, `vendor.offers`, `vendor.buyback`, `combatLog`, `spellbook`, `stats`, `currencies`,
+//   `crafting.recipes`): objects whose fields the list's columns name; `combatLog` rows are {text, kind, category, mine}.
+// Weight and currencies (Roadmap 5B): `weight`, `maxWeight`, `weightText` ("12.5 / 60", or just the
+//   weight without a limit), `currencies` [{currency, name, amount, text}], `currencyText`.
+// `crafting`: {open, station, recipes: [{recipe, name, icon, category, inputsText, outputsText,
+//   timeText, can, reason}], crafting, recipe, name, progress, left, done, statusText}.
 // `combatText`: [{id, text, kind: damage|heal|crit|miss|other, crit, target: player|target|other}]
 // `nameplates`: [{id, x, y (0…1 of the screen), name, level, health, healthMax, reaction,
 //   targeted, cast, scale, alpha}]
@@ -51,11 +55,11 @@ public enum UIBuildHUD {
     public static func actionBar(_ number: Int) -> String { "actionBar\(number)" }
     /// Arrays.
     public static let listKeys = ["party", "raid", "nameplates", "spellbook", "bags", "equipment", "rolls", "quests", "questTracker",
-                                  "combatLog", "combatText", "stats", "chat", "chatNames", "chatChannels"]
+                                  "combatLog", "combatText", "stats", "chat", "chatNames", "chatChannels", "currencies"]
     /// Objects.
-    public static let objectKeys = ["loot", "vendor", "dialog", "questSelected", "minimap", "worldMap"]
+    public static let objectKeys = ["loot", "vendor", "dialog", "questSelected", "minimap", "worldMap", "crafting"]
     /// Numbers, text and flags.
-    public static let scalarKeys = ["money", "moneyText", "uiScale", "errorText", "combatLogFilter", "combatLogSearch", "inCombat",
+    public static let scalarKeys = ["money", "moneyText", "weight", "maxWeight", "weightText", "currencyText", "uiScale", "errorText", "combatLogFilter", "combatLogSearch", "inCombat",
                                     "hasTarget", "inRaid", "inParty"]
 
     /// Every top-level key the gameplay HUD sets.
@@ -291,7 +295,7 @@ private func o(_ fields: [String: JSONValue]) -> JSONValue { .object(fields) }
 extension UIBuild {
     /// The MMO HUD presets: the HUD and its windows.
     public static let mmoPresetNames = ["mmoHud", "mmoBags", "mmoCharacter", "mmoQuestLog", "mmoVendor", "mmoLoot", "mmoCombatLog",
-                                        "mmoSpellbook", "mmoMap"]
+                                        "mmoSpellbook", "mmoMap", "mmoCrafting"]
 
     static func mmoPreset(_ name: String) -> UIBuild? {
         switch name {
@@ -304,13 +308,15 @@ extension UIBuild {
         case "mmoCombatLog": mmoCombatLog
         case "mmoSpellbook": mmoSpellbook
         case "mmoMap": mmoMap
+        case "mmoCrafting": mmoCrafting
         default: nil
         }
     }
 
     /// The window presets `GameplayHUD` opens by name (its `toggle…` events and gameplay windows).
     public static let mmoWindows = ["bags": "mmoBags", "character": "mmoCharacter", "questLog": "mmoQuestLog", "vendor": "mmoVendor",
-                                    "loot": "mmoLoot", "combatLog": "mmoCombatLog", "spellbook": "mmoSpellbook", "map": "mmoMap"]
+                                    "loot": "mmoLoot", "combatLog": "mmoCombatLog", "spellbook": "mmoSpellbook", "map": "mmoMap",
+                                    "crafting": "mmoCrafting"]
 
     /// A classic MMO HUD: player frame top left with the target and its target beside it, the
     /// minimap top right (ACRO_NEEDS 30) with the player's buffs and debuffs left of it,
@@ -390,15 +396,41 @@ extension UIBuild {
         return UIBuild(theme: "game", values: values, widgets: widgets)
     }
 
-    /// The bags: every bag slot in a grid, money at the bottom. Drag items onto equipment, the
-    /// action bar, a vendor (sells) or other slots; right-click uses or equips.
+    /// The bags: every bag slot in a grid, the weight carried (and its limit), other currencies,
+    /// money at the bottom. Drag items onto equipment, the action bar, a vendor (sells) or other
+    /// slots; right-click uses or equips.
     public static var mmoBags: UIBuild {
-        window("bags", title: "Bags", anchor: .bottomRight, offset: Vec2(0, 40), width: 8 * 38 + 20, height: 186, close: "closeBags", body: [
+        window("bags", title: "Bags", anchor: .bottomRight, offset: Vec2(0, 40), width: 8 * 38 + 20, height: 208, close: "closeBags", body: [
             UIBuildWidget(id: "bagGrid", type: .itemGrid, anchor: .topLeft, offset: Vec2(0, 34), event: "bag", bind: "bags", columns: 8,
                           cellSize: 34),
+            UIBuildWidget(id: "weight", type: .label, anchor: .topRight, offset: Vec2(84, 4), text: "Weight {weightText}", fontSize: 12,
+                          color: "secondaryText", visibleWhen: "weightText"),
+            UIBuildWidget(id: "currencies", type: .label, anchor: .bottomLeft, offset: Vec2(0, 26), text: "{currencyText}", fontSize: 12,
+                          color: "#9FD8FF", visibleWhen: "currencyText"),
             UIBuildWidget(id: "money", type: .label, anchor: .bottomRight, text: "{moneyText}", color: "#FFD966", shadow: true),
             UIBuildWidget(id: "sortBags", type: .button, anchor: .bottomLeft, height: 24, text: "Sort", fontSize: 12, event: "sortBags"),
-        ], values: ["bags": MMOSamples.bags, "moneyText": s("12g 34s 56c")])
+        ], values: ["bags": MMOSamples.bags, "moneyText": s("12g 34s 56c"), "weightText": s("23.5 / 60"), "currencyText": s("Honor 120  ·  Vale Tokens 5")])
+    }
+
+    /// Crafting: the recipes the player knows (and the open station offers) with what they take
+    /// and make; click crafts one, right-click as many as the materials allow. The craft in
+    /// progress shows its recipe and progress, with Cancel.
+    public static var mmoCrafting: UIBuild {
+        window("crafting", title: "Crafting{crafting.stationText}", anchor: .left, offset: Vec2(200, 0), width: 460, height: 420,
+               close: "closeCrafting", body: [
+                UIBuildWidget(id: "recipeList", type: .list, anchor: .topLeft, offset: Vec2(0, 34), width: 436, height: 300, event: "recipe",
+                              bind: "crafting.recipes", cellSize: 34, tableColumns: [
+                                UIBuildColumn(key: "icon", width: 34), UIBuildColumn(key: "name", title: "Recipe"),
+                                UIBuildColumn(key: "inputsText", title: "Takes", width: 170),
+                                UIBuildColumn(key: "timeText", title: "Time", width: 50, align: .right),
+                              ]),
+                UIBuildWidget(id: "craftStatus", type: .label, anchor: .bottomLeft, offset: Vec2(0, 30), text: "{crafting.statusText}",
+                              color: "accent", visibleWhen: "crafting.crafting"),
+                UIBuildWidget(id: "craftProgress", type: .bar, anchor: .bottomLeft, width: 300, height: 18, max: 1, kind: .progress, bind: "crafting.progress",
+                              visibleWhen: "crafting.crafting"),
+                UIBuildWidget(id: "cancelCraft", type: .button, anchor: .bottomRight, height: 24, text: "Cancel", fontSize: 12, event: "cancelCraft",
+                              visibleWhen: "crafting.crafting"),
+               ], values: ["crafting": MMOSamples.crafting])
     }
 
     /// The character: equipment slots (drag from the bags to equip, out to unequip) and stats.
@@ -687,6 +719,18 @@ enum MMOSamples {
             o(["index": i(2), "item": s("signetRing"), "name": s("Signet Ring"), "quality": s("rare"), "priceText": s("2s"),
                "stockText": s("1")]),
            ]), "buyback": .array([])])
+    }
+
+    static var crafting: JSONValue {
+        func recipe(_ id: String, _ name: String, _ inputs: String, _ time: String, can: Bool) -> JSONValue {
+            o(["recipe": s(id), "name": s(name), "inputsText": s(inputs), "outputsText": s(name), "timeText": s(time), "can": b(can),
+               "color": s(can ? "" : "#8A8A8A")])
+        }
+        return o(["open": b(true), "station": s("anvil"), "stationText": s(" (Anvil)"), "crafting": b(true), "recipe": s("copperSword"),
+                  "name": s("Copper Sword"), "progress": n(0.4), "left": i(2), "done": i(1), "statusText": s("Copper Sword: 1 done, 2 to go"),
+                  "recipes": .array([recipe("smeltCopper", "Smelt Copper", "2 Copper Ore", "2s", can: true),
+                                     recipe("copperSword", "Copper Sword", "3 Copper Bar, 2 Leather Strip, 10c", "5s", can: true),
+                                     recipe("signetRing", "Signet of the Vale", "2 Copper Bar, 5 Vale Tokens", "8s", can: false)])])
     }
 
     static var loot: JSONValue {

@@ -318,4 +318,158 @@ import Testing
         let textIssues = text.validate(assetExists: { _ in false }).map(\.description)
         #expect(textIssues.contains { $0.contains("slot 'hat'") } && textIssues.contains { $0.contains("no asset 'Spells/Missing.ability'") }, "\(textIssues)")
     }
+
+    // MARK: Weight, currencies and crafting (Roadmap 5B)
+
+    static let items5B: [ItemDefinition] = [
+        ItemDefinition(id: "ore5B", name: "Ore", stackSize: 20, weight: 1),
+        ItemDefinition(id: "bar5B", name: "Bar", stackSize: 20, weight: 1),
+        ItemDefinition(id: "strip5B", name: "Strip", stackSize: 50, weight: 0.5),
+        ItemDefinition(id: "blade5B", name: "Blade", slot: .oneHand, weight: 3),
+        ItemDefinition(id: "anvil5B", name: "Anvil", weight: 40),
+    ]
+
+    @Test func weightLimitRefusesWhatWouldGoOverAndTheCarryWeightStatWins() {
+        let world = makeWorld()
+        world.items.register(Self.items5B)
+        let hero = makeHero(world, backpack: 8)
+        world.modify(Inventory.self, for: hero) { $0.maxWeight = 10 }
+        #expect(world.giveItem("ore5B", count: 8, to: hero).succeeded)
+        #expect(world.inventoryWeight(of: hero) == 8)
+        let before = inventory(world, hero)
+        let heavy = world.grantItems([ItemGrant("blade5B"), ItemGrant("strip5B")], to: hero)
+        #expect(heavy.failure == .tooHeavy, "\(heavy)")
+        #expect(inventory(world, hero) == before, "a grant over the limit changes nothing")
+        #expect(world.giveItem("strip5B", count: 4, to: hero).succeeded, "exactly at the limit is fine")
+        #expect(world.giveItem("strip5B", to: hero).failure == .tooHeavy)
+        // Moves and equips don't change the weight.
+        world.modify(Inventory.self, for: hero) { $0.maxWeight = 14 }
+        #expect(world.giveItem("blade5B", to: hero).succeeded)
+        let blade = inventory(world, hero).allItems.first { $0.item.item == "blade5B" }!.location
+        #expect(world.equipItem(from: blade, in: hero).succeeded)
+        #expect(world.inventoryWeight(of: hero) == 13)
+        // A carryWeight stat replaces maxWeight (strength-based carrying).
+        world.modifyAttributes(hero) { $0.stats.append(StatDefinition(name: "carryWeight", base: 0, formula: "strength * 5")) }
+        world.updateAttributes()
+        #expect(world.weightLimit(of: hero) == 50)
+        #expect(world.giveItem("ore5B", count: 10, to: hero).succeeded)
+        // Trades check the receiver's limit too.
+        let other = makeHero(world, backpack: 8, owner: "other")
+        world.giveItem("anvil5B", to: other)
+        let anvil = inventory(world, other).allItems.first!.location
+        #expect(world.tradeItems(other, gives: TradeOffer(items: [TradeItem(anvil)]), hero, gives: TradeOffer()).failure == .tooHeavy)
+    }
+
+    @Test func currenciesAreSpentAndEarnedAtomicallyAndPersist() throws {
+        let store = MemoryInventoryStore()
+        let world = makeWorld(store: store)
+        world.items.register(Self.items5B)
+        let hero = makeHero(world, backpack: 4)
+        try world.storeInventory(of: hero)
+        #expect(world.grantCurrency("honor5B", amount: 120, to: hero).succeeded)
+        #expect(world.grantCurrency("money", amount: 50, to: hero).succeeded)
+        #expect(inventory(world, hero).amount(of: "honor5B") == 120 && inventory(world, hero).money == 50)
+        #expect(world.grantCurrency("honor5B", amount: -200, to: hero).failure == .notEnoughCurrency)
+        #expect(world.grantCurrency("", amount: -60, to: hero).failure == .notEnoughMoney)
+        #expect(world.grantCurrency("honor5B", amount: -120, to: hero).succeeded)
+        #expect(inventory(world, hero).currencies["honor5B"] == nil, "a currency at 0 is removed")
+        world.grantCurrency("honor5B", amount: 30, to: hero)
+        #expect(try store.load(owner: "hero")?.currencies == ["honor5B": 30], "stored with the inventory")
+        // Vendors take currencies with money and items, all or nothing.
+        let vendor = world.spawn(Transform(), Vendor(items: [VendorItem(item: "blade5B", price: 10, currencies: ["honor5B": 25]),
+                                                            VendorItem(item: "bar5B", currencies: ["honor5B": 40])]))
+        #expect(world.buyFromVendor(vendor, index: 1, by: hero).failure == .notEnoughCurrency)
+        #expect(world.buyFromVendor(vendor, index: 0, by: hero).succeeded)
+        #expect(inventory(world, hero).money == 40 && inventory(world, hero).amount(of: "honor5B") == 5 && inventory(world, hero).count(of: "blade5B") == 1)
+        #expect(world.vendors.stats.currencyIn == ["honor5B": 25])
+        #expect(VendorItem(item: "x", currencies: ["money": 3, "honor": 0]).summary.contains("3 money"))
+        #expect(VendorDefinition(items: [VendorItem(item: "x", currencies: ["money": 3, "honor": 0])]).problems().count == 2)
+        // The JSON keeps currencies (and loads inventories saved before they existed).
+        let json = try JSONEncoder().encode(inventory(world, hero))
+        #expect(try JSONDecoder().decode(Inventory.self, from: json).currencies == ["honor5B": 5])
+        #expect(try JSONDecoder().decode(Inventory.self, from: Data(#"{"owner": "old", "money": 3}"#.utf8)).currencies.isEmpty)
+    }
+
+    func makeCraftingWorld() -> (World, Entity) {
+        let world = makeWorld()
+        world.items.register(Self.items5B)
+        world.crafting.register(CraftingRecipe(id: "smelt5B", inputs: [ItemGrant("ore5B", count: 2)], outputs: [ItemGrant("bar5B")], time: 2,
+                                               station: "forge5B"))
+        world.crafting.register(CraftingRecipe(id: "blade5B", inputs: [ItemGrant("bar5B", count: 2), ItemGrant("strip5B")],
+                                               outputs: [ItemGrant("blade5B")], money: 5, currencies: ["guild5B": 1], requires: "strength >= 10"))
+        let hero = makeHero(world, backpack: 6)
+        world.updateAttributes()
+        return (world, hero)
+    }
+
+    @Test func craftingAtAStationTakesTimeAndCommitsEachCraftAtomically() {
+        let (world, hero) = makeCraftingWorld()
+        world.giveItem("ore5B", count: 5, to: hero)
+        #expect(world.startCrafting("smelt5B", by: hero).failure == .noStation)
+        let forge = world.spawn(Transform(position: Vec3(10, 0, 0)), CraftingStation(kind: "forge5B", range: 3))
+        #expect(world.craftingProblem("smelt5B", by: hero)?.failure == .noStation, "out of range")
+        world.modify(Transform.self, for: forge) { $0.position = Vec3(2, 0, 0) }
+        #expect(world.craftingProblem("nope", by: hero)?.failure == .unknownRecipe)
+        #expect(world.startCrafting("smelt5B", quantity: 3, by: hero).succeeded)
+        #expect(world.craftingJob(of: hero)?.station == forge)
+        #expect(world.startCrafting("smelt5B", by: hero).failure == .busy)
+        world.updateCrafting(dt: 1.5)
+        #expect(inventory(world, hero).count(of: "bar5B") == 0, "nothing before the time")
+        world.updateCrafting(dt: 1.0)
+        #expect(inventory(world, hero).count(of: "bar5B") == 1 && inventory(world, hero).count(of: "ore5B") == 3)
+        // The third craft runs out of ore: the job fails then, after the second.
+        world.updateCrafting(dt: 2)
+        world.updateCrafting(dt: 2)
+        #expect(inventory(world, hero).count(of: "bar5B") == 2 && inventory(world, hero).count(of: "ore5B") == 1)
+        #expect(world.craftingJob(of: hero) == nil)
+        let kinds = world.crafting.events.map(\.kind)
+        #expect(kinds == [.started, .crafted, .crafted, .failed], "\(kinds)")
+        #expect(world.crafting.events.last?.failure == .missingMaterials)
+        #expect(world.crafting.stats.consumed == ["ore5B": 4] && world.crafting.stats.made == ["bar5B": 2])
+        // Cancelling takes nothing for the craft in progress.
+        world.giveItem("ore5B", count: 1, to: hero)
+        #expect(world.startCrafting("smelt5B", by: hero).succeeded)
+        world.updateCrafting(dt: 1)
+        #expect(world.cancelCrafting(by: hero).succeeded && world.cancelCrafting(by: hero).failure == .busy)
+        #expect(inventory(world, hero).count(of: "ore5B") == 2)
+        // Walking away from the station fails the craft when it would finish.
+        #expect(world.startCrafting("smelt5B", by: hero).succeeded)
+        world.modify(Transform.self, for: hero) { $0.position = Vec3(-20, 0, 0) }
+        world.updateCrafting(dt: 2)
+        #expect(world.crafting.events.last?.failure == .noStation && inventory(world, hero).count(of: "ore5B") == 2)
+    }
+
+    @Test func instantCraftsTakeMoneyAndCurrenciesAndCheckRequirementsAndRoom() {
+        let (world, hero) = makeCraftingWorld()
+        world.grantItems([ItemGrant("bar5B", count: 4), ItemGrant("strip5B", count: 2)], money: 7, currencies: ["guild5B": 1], to: hero)
+        #expect(world.craftingProblem("blade5B", quantity: 2, by: hero) == nil, "only the first craft's materials are checked up front")
+        #expect(world.startCrafting("blade5B", quantity: 2, by: hero).failure == .notEnoughMoney, "two at once: all or nothing")
+        let crafted = world.startCrafting("blade5B", by: hero)
+        #expect(crafted.succeeded, "\(crafted)")
+        let blade = inventory(world, hero).allItems.first { $0.item.item == "blade5B" }?.item
+        #expect(blade?.properties["crafter"] == "hero", "gear remembers its maker")
+        #expect(inventory(world, hero).money == 2 && inventory(world, hero).currencies.isEmpty && inventory(world, hero).count(of: "bar5B") == 2)
+        #expect(world.craftingProblem("blade5B", by: hero)?.failure == .notEnoughMoney, "money is checked before currencies")
+        world.modifyAttributes(hero) { $0.base["strength"] = 5 }
+        world.updateAttributes()
+        world.grantCurrency("guild5B", amount: 1, to: hero)
+        world.grantCurrency("money", amount: 10, to: hero)
+        #expect(world.craftingProblem("blade5B", by: hero)?.failure == .requirementsNotMet)
+        // A recipe table: parsing and warnings.
+        let starter = DataTable.starterRecipeTable
+        #expect(starter.isRecipeTable && starter.validate().isEmpty, "\(starter.validate())")
+        let items = DataTable.starterItemTable.itemCatalog
+        #expect(starter.recipeTableIssues(knownItem: { items[$0] != nil }).isEmpty, "every starter recipe uses starter items")
+        let sword = starter.recipeCatalog["copperSword"]
+        #expect(sword?.inputs == [ItemGrant("copperBar", count: 3), ItemGrant("leatherStrip", count: 2)] && sword?.time == 5 && sword?.station == "anvil")
+        #expect(starter.recipeCatalog["signetRing"]?.currencies == ["valeTokens": 5])
+        #expect(CraftingRecipe.parseItems("a x2, b ×3; c 4, d, e*5").items.map(\.count) == [2, 3, 4, 1, 5])
+        #expect(CraftingRecipe.parseItems("two words x2, 3").problems.count == 2)
+        var bad = starter
+        bad.rows = [DataTableRow(id: "x", values: ["inputs": .string("oops oops"), "outputs": .string(""), "time": .int(-1)])]
+        let issues = bad.validate().map(\.description)
+        #expect(issues.contains { $0.contains("isn't an item and a count") }, "\(issues)")
+        #expect(issues.contains { $0.contains("makes nothing") }, "\(issues)")
+        #expect(issues.contains { $0.contains("below the minimum 0") }, "\(issues)")
+    }
 }

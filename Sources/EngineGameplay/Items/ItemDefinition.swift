@@ -160,6 +160,9 @@ public struct ItemDefinition: Codable, Equatable, Sendable {
     public var durability: Int
     /// What a vendor pays (item 11, vendors).
     public var sellPrice: Int
+    /// Weight of one (each of a stack counts); an inventory with a weight limit refuses what
+    /// would take it over (`Inventory.maxWeight`, or the `carryWeight` stat). 0: weightless.
+    public var weight: Double
     /// The `level` stat needed to equip or use it.
     public var level: Int
     /// Classes that may equip or use it (`Inventory.characterClass`); empty: every class.
@@ -180,8 +183,9 @@ public struct ItemDefinition: Codable, Equatable, Sendable {
     public init(id: String, name: String = "", description: String = "", icon: String = "", quality: ItemQuality = .common,
                 stackSize: Int = 1, slot: ItemSlot = .none, stats: [ItemStat] = [], useAbility: String = "", consumeOnUse: Bool = true,
                 bind: ItemBind = .none, unique: Bool = false, durability: Int = 0, sellPrice: Int = 0, level: Int = 0, classes: [String] = [],
-                requires: String = "", bagSlots: Int = 0, visual: String = "", bone: String = "") {
+                requires: String = "", bagSlots: Int = 0, visual: String = "", bone: String = "", weight: Double = 0) {
         self.id = id
+        self.weight = weight
         self.name = name
         self.description = description
         self.icon = icon
@@ -205,7 +209,7 @@ public struct ItemDefinition: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, description, icon, quality, stackSize, slot, stats, useAbility, consumeOnUse, bind, unique, durability, sellPrice
-        case level, classes, requires, bagSlots, visual, bone, look
+        case level, classes, requires, bagSlots, visual, bone, look, weight
     }
 
     public init(from decoder: any Decoder) throws {
@@ -216,7 +220,7 @@ public struct ItemDefinition: Codable, Equatable, Sendable {
                   consumeOnUse: try c.value(.consumeOnUse, d.consumeOnUse), bind: try c.value(.bind, d.bind), unique: try c.value(.unique, d.unique),
                   durability: try c.value(.durability, d.durability), sellPrice: try c.value(.sellPrice, d.sellPrice), level: try c.value(.level, d.level),
                   classes: try c.value(.classes, d.classes), requires: try c.value(.requires, d.requires), bagSlots: try c.value(.bagSlots, d.bagSlots),
-                  visual: try c.value(.visual, d.visual), bone: try c.value(.bone, d.bone))
+                  visual: try c.value(.visual, d.visual), bone: try c.value(.bone, d.bone), weight: try c.value(.weight, d.weight))
         look = try c.value(.look, ItemLook())
     }
 
@@ -239,6 +243,7 @@ public struct ItemDefinition: Codable, Equatable, Sendable {
         if bagSlots > Inventory.maxContainerSize { result.append("bagSlots \(bagSlots) is above \(Inventory.maxContainerSize)") }
         if unique, stackSize > 1 { result.append("a unique item stacks (\(stackSize)); only one may be owned") }
         if durability < 0 { result.append("durability is negative") }
+        if weight < 0 || !weight.isFinite { result.append("weight \(weight) is negative") }
         if !stats.isEmpty, !isEquippable { result.append("it has stats but can't be equipped (no slot)") }
         if !requires.isEmpty {
             do { _ = try StatFormula(requires) } catch { result.append("requires: \(error)") }

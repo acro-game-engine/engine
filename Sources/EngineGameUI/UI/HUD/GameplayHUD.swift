@@ -91,7 +91,7 @@ public final class GameplayHUD {
     /// The player's UI scale (writes the `uiScale` value every layout reads).
     public var uiScale: Float = 1 { didSet { forceKeys.insert("uiScale") } }
     /// Layout files the window buttons open, by window ("bags", "character", "questLog",
-    /// "vendor", "loot", "combatLog", "spellbook"); missing ones use the built-in presets.
+    /// "vendor", "loot", "combatLog", "spellbook", "crafting"); missing ones use the built-in presets.
     public var windowLayouts: [String: String] = [:]
     /// Chat lines kept for the chat box (ACRO_NEEDS 28).
     public var chatLines = 500
@@ -133,6 +133,7 @@ public final class GameplayHUD {
     private var logFilter = ""
     private var lootCorpse: Entity?
     private var vendorEntity: Entity?
+    private var craftingStation: Entity?
     private var rollSeen: [UInt32: Double] = [:]
     private var rollChoices: [UInt32: String] = [:]
     private var windows: [String: UIBuildView] = [:]
@@ -293,7 +294,19 @@ public final class GameplayHUD {
                 if wants("equipment") { out["equipment"] = equipment(inventory, player: player) }
                 out["money"] = .int(Int64(inventory.money))
                 out["moneyText"] = .string(UIBuildHUD.moneyText(inventory.money))
+                // Weight and other currencies (Roadmap 5B).
+                let weight = world.inventoryWeight(of: player), limit = world.weightLimit(of: player, inventory)
+                out["weight"] = .double(weight)
+                out["maxWeight"] = .double(limit)
+                out["weightText"] = .string(weight == 0 && limit == 0 ? "" : limit > 0 ? "\(Self.weightText(weight)) / \(Self.weightText(limit))" : Self.weightText(weight))
+                let currencies = inventory.currencies.sorted { $0.key < $1.key }
+                out["currencies"] = .array(currencies.map { name, amount in
+                    .object(["currency": .string(name), "name": .string(Self.currencyName(name)), "amount": .int(Int64(amount)),
+                             "text": .string("\(Self.currencyName(name)) \(amount)")])
+                })
+                out["currencyText"] = .string(currencies.map { "\(Self.currencyName($0.key)) \($0.value)" }.joined(separator: "  ·  "))
             }
+            if wants("crafting") { out["crafting"] = craftingValue(player) }
             if wants("stats") { out["stats"] = stats(player) }
             if wants("loot") { out["loot"] = loot(player) }
             if wants("rolls") { out["rolls"] = rolls(player) }
@@ -927,12 +940,16 @@ public final class GameplayHUD {
 
     private func vendor(_ player: Entity) -> JSONValue {
         let table = world.get(Inventory.self, for: player)?.table ?? ""
-        func offerRow(index: Int, item: String, count: Int, price: Int, left: Int) -> JSONValue {
+        func offerRow(index: Int, item: String, count: Int, price: Int, left: Int, currencies: [String: Int] = [:], cost: [ItemGrant] = []) -> JSONValue {
             let definition = world.items.definition(item, table: table)
             let name = definition?.name ?? item
+            // Money (when any), then other currencies and cost items.
+            var priceParts = price > 0 || (currencies.isEmpty && cost.isEmpty) ? [UIBuildHUD.moneyText(price)] : []
+            priceParts += currencies.sorted { $0.key < $1.key }.map { "\($0.value) \(Self.currencyName($0.key))" }
+            priceParts += cost.map { "\($0.count) \(world.items.definition($0.item, table: table)?.displayName ?? $0.item)" }
             var fields: [String: JSONValue] = ["index": .int(Int64(index)), "item": .string(item), "name": .string(count > 1 ? "\(count) x \(name)" : name),
                                                "icon": .string(definition?.icon ?? ""), "quality": .string(definition?.quality.rawValue ?? "common"),
-                                               "price": .int(Int64(price)), "priceText": .string(UIBuildHUD.moneyText(price)),
+                                               "price": .int(Int64(price)), "priceText": .string(priceParts.joined(separator: ", ")),
                                                "stockText": .string(left < 0 ? "" : "\(left)")]
             if let definition { fields["tooltip"] = itemTooltip(definition, instance: nil, player: player) }
             if left == 0 { fields["color"] = .string("#8A8A8A") }
@@ -947,7 +964,8 @@ public final class GameplayHUD {
         if let window = client?.vendors?.window, !window.closed {
             return .object(["open": .bool(true), "name": .string(window.name), "greeting": .string(window.greeting),
                             "repairCost": .int(Int64(window.repairCost)), "repairText": .string(UIBuildHUD.moneyText(window.repairCost)),
-                            "offers": .array(window.offers.map { offerRow(index: $0.index, item: $0.item.item, count: $0.item.count, price: $0.item.price, left: $0.left) }),
+                            "offers": .array(window.offers.map { offerRow(index: $0.index, item: $0.item.item, count: $0.item.count, price: $0.item.price, left: $0.left,
+                                                                                  currencies: $0.item.currencies, cost: $0.item.cost) }),
                             "buyback": .array(window.buyback.enumerated().map { buybackRow($0.offset, $0.element) })])
         }
         guard client == nil, let vendor = vendorEntity, world.isAlive(vendor), world.get(Vendor.self, for: vendor) != nil else {
@@ -958,8 +976,116 @@ public final class GameplayHUD {
         return .object(["open": .bool(true), "name": .string(file?.name ?? world.abilityDisplayName(vendor)),
                         "greeting": .string(file?.greeting ?? ""), "repairCost": .int(Int64(repair)),
                         "repairText": .string(UIBuildHUD.moneyText(repair)),
-                        "offers": .array(world.vendorOffers(of: vendor).map { offerRow(index: $0.index, item: $0.item.item, count: $0.item.count, price: $0.item.price, left: $0.left) }),
+                        "offers": .array(world.vendorOffers(of: vendor).map { offerRow(index: $0.index, item: $0.item.item, count: $0.item.count, price: $0.item.price, left: $0.left,
+                                                                                  currencies: $0.item.currencies, cost: $0.item.cost) }),
                         "buyback": .array(world.vendorBuyback(for: player).enumerated().map { buybackRow($0.offset, $0.element) })])
+    }
+
+    // MARK: Crafting
+
+    /// "12.5" or "60".
+    static func weightText(_ value: Double) -> String {
+        let tenths = (value * 10).rounded() / 10
+        return tenths == tenths.rounded() ? String(Int(tenths)) : String(tenths)
+    }
+
+    /// "valeTokens" → "Vale Tokens".
+    static func currencyName(_ currency: String) -> String {
+        var out = ""
+        for c in currency {
+            if c.isUppercase, !out.isEmpty { out.append(" ") }
+            out.append(out.isEmpty ? Character(c.uppercased()) : c)
+        }
+        return out
+    }
+
+    private func craftingValue(_ player: Entity) -> JSONValue {
+        let inventory = world.get(Inventory.self, for: player)
+        let table = inventory?.table ?? ""
+        let station = craftingStation.flatMap { world.isAlive($0) ? $0 : nil }
+        func itemsText(_ grants: [ItemGrant]) -> String {
+            grants.map { "\($0.count > 1 ? "\($0.count) " : "")\(world.items.definition($0.item, table: table)?.displayName ?? $0.item)" }
+                .joined(separator: ", ")
+        }
+        let recipes: [JSONValue] = world.recipes(for: player, at: station).map { recipe in
+            var takes = recipe.inputs.isEmpty ? "" : itemsText(recipe.inputs)
+            if recipe.money > 0 { takes += (takes.isEmpty ? "" : ", ") + UIBuildHUD.moneyText(recipe.money) }
+            for (name, amount) in recipe.currencies.sorted(by: { $0.key < $1.key }) {
+                takes += (takes.isEmpty ? "" : ", ") + "\(amount) \(Self.currencyName(name))"
+            }
+            // On a network client the world mirrors the server's inventory, so the check is the server's (but for jobs).
+            var problem = world.craftingProblem(recipe.id, station: station, by: player)
+            if problem?.failure == .busy { problem = nil }
+            let icon = recipe.icon.isEmpty ? recipe.outputs.first.flatMap { world.items.definition($0.item, table: table)?.icon } ?? "" : recipe.icon
+            var fields: [String: JSONValue] = ["recipe": .string(recipe.id), "name": .string(recipe.displayName), "icon": .string(icon),
+                                               "category": .string(recipe.category), "inputsText": .string(takes),
+                                               "outputsText": .string(itemsText(recipe.outputs)),
+                                               "timeText": .string(recipe.time > 0 ? "\(AbilityFormat.number(Float(recipe.time)))s" : ""),
+                                               "can": .bool(problem == nil), "reason": .string(problem?.message ?? "")]
+            if problem != nil { fields["color"] = .string("#8A8A8A") }
+            var tooltip: [JSONValue] = [.object(["text": .string(recipe.displayName)])]
+            if !recipe.description.isEmpty { tooltip.append(.object(["text": .string(recipe.description), "color": .string("#D8D8D8")])) }
+            tooltip.append(.object(["text": .string("Makes \(itemsText(recipe.outputs))")]))
+            if !takes.isEmpty { tooltip.append(.object(["text": .string("Takes \(takes)"), "color": .string("#D8D8D8")])) }
+            if !recipe.station.isEmpty { tooltip.append(.object(["text": .string("Requires a \(recipe.station)"), "color": .string("#D8D8D8")])) }
+            if let problem { tooltip.append(.object(["text": .string(problem.message), "color": .string("#FF5A4A")])) }
+            fields["tooltip"] = .array(tooltip)
+            return .object(fields)
+        }
+        var out: [String: JSONValue] = ["open": .bool(isOpen("crafting")), "recipes": .array(recipes), "crafting": .bool(false)]
+        let kind = station.flatMap { world.get(CraftingStation.self, for: $0)?.kind } ?? ""
+        out["station"] = .string(kind)
+        out["stationText"] = .string(kind.isEmpty ? "" : " (\(Self.currencyName(kind)))")
+        var job: (recipe: String, left: Int, done: Int, progress: Double)?
+        if let mirror = client?.inventory?.crafting {
+            if mirror.crafting { job = (mirror.recipe, mirror.left, mirror.done, mirror.time > 0 ? min(1, mirror.elapsed / mirror.time) : 1) }
+        } else if let local = world.craftingJob(of: player) {
+            job = (local.recipe, local.left, local.done, local.progress)
+        }
+        if let job {
+            let name = world.recipe(job.recipe, for: player, at: station)?.displayName ?? job.recipe
+            out["crafting"] = .bool(true)
+            out["recipe"] = .string(job.recipe)
+            out["name"] = .string(name)
+            out["progress"] = .double(job.progress)
+            out["left"] = .int(Int64(job.left))
+            out["done"] = .int(Int64(job.done))
+            out["statusText"] = .string(job.done > 0 ? "\(name): \(job.done) done, \(job.left) to go" : "\(name): \(job.left) to go")
+        }
+        return .object(out)
+    }
+
+    /// Opens the crafting window (at `station`, whose kind and own recipes then apply).
+    public func openCrafting(_ station: Entity? = nil) {
+        craftingStation = station
+        openWindow("crafting")
+        openWindow("bags")
+    }
+
+    public func closeCrafting() {
+        craftingStation = nil
+        closeWindow("crafting")
+    }
+
+    /// Crafts `recipe` `quantity` times (0: as many as the bags allow) at the open station.
+    private func craft(_ recipe: String, quantity: Int, player: Entity) {
+        var times = max(1, quantity)
+        if quantity == 0, let r = world.recipe(recipe, for: player, at: craftingStation), let inventory = world.get(Inventory.self, for: player) {
+            times = r.inputs.map { input in
+                inventory.bagItems.reduce(0) { $0 + ($1.item.item == input.item ? $1.item.count : 0) } / max(1, input.count)
+            }.min() ?? 1
+            times = max(1, min(times, 100))
+        }
+        let station = craftingStation.flatMap { world.isAlive($0) ? $0 : nil }
+        if let inventory = client?.inventory {
+            inventory.craft(recipe, quantity: times, station: station.flatMap { world.id(of: $0) })
+        } else {
+            report(world.startCrafting(recipe, quantity: times, station: station, by: player))
+        }
+    }
+
+    private func cancelCraft() {
+        if let inventory = client?.inventory { inventory.cancelCraft() } else if let player = resolvedPlayer { report(world.cancelCrafting(by: player)) }
     }
 
     // MARK: Quests
@@ -1109,6 +1235,9 @@ public final class GameplayHUD {
         case "closeSpellbook": closeWindow("spellbook")
         case "closeCombatLog": closeWindow("combatLog")
         case "closeLoot": closeLoot()
+        case "toggleCrafting": if isOpen("crafting") { closeCrafting() } else { openCrafting(craftingStation) }
+        case "closeCrafting": closeCrafting()
+        case "cancelCraft": cancelCraft()
         case "closeVendor": closeVendor()
         case "sortBags":
             if let inventory = client?.inventory { inventory.sort() } else if let player = resolvedPlayer { report(world.sortInventory(of: player)) }
@@ -1166,6 +1295,8 @@ public final class GameplayHUD {
                 openLoot(unit)
             } else if action == UIBuildHUD.alternate, world.get(Vendor.self, for: unit) != nil {
                 openVendor(unit)
+            } else if action == UIBuildHUD.alternate, world.get(CraftingStation.self, for: unit) != nil {
+                openCrafting(unit)
             } else {
                 setTarget(unit, focus: false, player: player)
             }
@@ -1187,6 +1318,9 @@ public final class GameplayHUD {
             case "vendor.offers": buy(index, player: player)
             case "vendor.buyback": buyBack(index, player: player)
             case "loot.items": takeLoot(index, player: player)
+            case "crafting.recipes":
+                // Click: one; right-click: as many as the materials allow.
+                if !value.text("recipe").isEmpty { craft(value.text("recipe"), quantity: action == UIBuildHUD.alternate ? 0 : 1, player: player) }
             case "quests", "questTracker": if !value.text("quest").isEmpty { selectedQuest = value.text("quest") }
             case "spellbook": if !value.text("ability").isEmpty { cast(value.text("ability"), player: player) }
             default: return false
