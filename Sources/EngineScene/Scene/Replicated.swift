@@ -44,9 +44,19 @@ public struct Replicated: Component, Equatable, Sendable {
     /// Whether `component` is sent (whole or some of its fields).
     public func replicates(_ component: String) -> Bool { components.contains(component) }
 
-    /// The fields of `component` that are sent (nil: the whole component, or it isn't sent).
+    /// The fields of `component` that are sent (nil: the whole component, or it isn't sent):
+    /// this entity's `fields`, else its type's `ReplicatedFields.replicatedFields`.
+    @MainActor
     public func fields(of component: String) -> [String]? {
-        guard components.contains(component), let list = fields[component], !list.isEmpty else { return nil }
+        guard components.contains(component) else { return nil }
+        if let list = fields[component], !list.isEmpty { return list }
+        return Self.defaultFields(ofComponent: component)
+    }
+
+    /// The fields a component type sends by default (`ReplicatedFields`; nil: all of them).
+    @MainActor
+    public static func defaultFields(ofComponent name: String) -> [String]? {
+        guard let list = (ComponentRegistry.type(named: name) as? any ReplicatedFields.Type)?.replicatedFields, !list.isEmpty else { return nil }
         return list
     }
 
@@ -104,6 +114,20 @@ public enum ReplicationAudience: String, Codable, Sendable {
     case everyone
     /// Only the owning client should receive it (a player's full stat sheet and modifiers).
     case owner
+}
+
+/// A component type that marks in code which of its fields replicate (the code-side counterpart
+/// of the inspector's field boxes): an entity's `Replicated` sends only these top-level fields
+/// unless its own `fields` names others. Clients keep their own value of the rest.
+///
+/// ```swift
+/// struct Door: Component, ReplicatedFields {
+///     static let replicatedFields = ["open"]   // not `openSpeed` or `sound`
+///     var open = false, openSpeed: Float = 1, sound = ""
+/// }
+/// ```
+public protocol ReplicatedFields: Component {
+    static var replicatedFields: [String] { get }
 }
 
 /// A component type that says who it is for when replicated (see `ReplicationAudience`).

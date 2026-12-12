@@ -2181,7 +2181,7 @@ Measured: 300 clients and 2,000 NPCs in one process: 46.4 kbit/s mean, 52.2 max 
 Not done: distance only (no line of sight, frustum or team visibility); a 2D grid rebuilt every
 snapshot; per-client snapshot work runs on the job system since item 6 (29 ms per tick on 2 threads,
 15 ms on 10, for 300 clients and 2,000 NPCs; 64 ms on one core before), but the capture is serial;
-filtering is per component, not per field; distance bands are global (no per-entity rate);
+who gets what is per component (`Replicated.fields`, Roadmap 4B, sends only some fields, but to every client that gets the component); distance bands are global (no per-entity rate);
 clients with a copy of the scene lose scene entities the server doesn't send them and get them
 back with only their replicated components, so streamed worlds need prefabs (item 19);
 ~~nothing feeds `relevantTo` (groups, item 18) yet~~ Done: `NetSocialServer` (item 18) feeds it
@@ -2193,6 +2193,40 @@ its ack), so a combat log line in that window is lost to it; loot, vendor and qu
 send only to the clients concerned already (windows to the requester, roll events to the group,
 quest offers to their target), so nothing there needed scoping; the editor's network play has no players, so its clients see from
 the scene camera (or `net.relevance {viewpoint}`); no playtest covers it.
+
+### Network debugger (Roadmap 4B)
+
+Engine code and editor tooling, not a content builder (no asset or importer: what replicates is
+the Replicated component, edited in the inspector or scene files). EngineNet: bandwidth per entity
+(`NetServer.entityBandwidth(for:limit:)`, `NetEntityBandwidth`, `NetRelevanceStats.topEntities`,
+`NetStatsReport.topEntities` and its "top" overlay line, `NetRelevantEntity.bytesPerSecond`);
+replicated fields (`Replicated.fields`, `fields(of:)`, `replicates(_:)`, `set(_:replicated:fields:)`;
+partial components on the wire behind `NetComponentCoder.partialMarker`, merged into the client's
+value); desync replay (`NetDesyncRecorder`, `NetServer.desyncRecorder`, `NetClient.desyncRecorder`,
+`NetDesyncFrame`, `NetDesyncReport.compare(server:client:lagFrames:names:)`). Editor: the Network
+panel (NetworkDebuggerPanel.swift, tabbed after Memory: per-client RTT, loss, down kbit/s,
+relevant entities, budget drops, last snapshot; bytes by component and by entity for the client
+picked; Record Desync, Compare and the divergence's timeline; Play with 2 Clients when idle), the
+Inspector's Replication section (InspectorReplicationSection.swift: a Replicated toggle, a box per
+component, Fields to pick fields, notes for owner-only and missing components). MCP:
+`net.bandwidth {client, limit}`, `net.desync.start {client, frames}`, `net.desync.stop`,
+`net.desync.report {lagFrames}`, `net.replicate {entity, component, replicated, fields, priority}`;
+`net.stats` and `net.relevance` carry the per-entity numbers. See docs/Networking.md "Network
+debugger". Tests: `NetworkingTests.replicatedFieldsSendOnlyTheListedFields`,
+`desyncReplayFindsTheFirstDivergingFrame`, `desyncReplayToleratesValuesHeldByTheBudget`,
+`NetRelevanceTests.bandwidthByEntityFindsTheBusiestEntities`; editor `EditorNetPlayTests`
+(`bandwidthAndDesyncTools`, `replicateToolMarksComponentsAndFieldsInTheSceneFile`,
+`inspectorReplicationSectionAndNetworkPanel`).
+Measured: a three-field component sent with one field is 9 bytes instead of 60; 12 movers under
+10% loss and jitter compare in sync over 100+ frames, and a client-side change is found within a
+few ticks, alone and named.
+Not done: no Swift attribute or macro for marking replicated fields in code (set `Replicated.fields`
+or `Replicated(components:fields:)`); fields are top-level only and go together (no per-field
+deltas); the panel has no graphs over time (tables refreshed four times a second) and no per-entity
+view of what a client receives beyond `net.relevance`; desync replay compares replicated components
+only (not client-side simulation), skips predicted components, records one client at a time in the
+editor, keeps whole frames in memory (1,800 by default), and has no dedicated-server endpoint; the
+per-entity numbers are pre-compression estimates; no demo scene and no playtest covers it.
 
 ### Server-scale simulation (ACRO_NEEDS item 6)
 

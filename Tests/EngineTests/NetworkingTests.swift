@@ -45,8 +45,16 @@ import Testing
         }
     }
 
+    /// Marks its replicated fields in code (`ReplicatedFields`).
+    struct NetDebug4BDoor: Component, Equatable, ReplicatedFields {
+        static let componentName = "NetDebug4BDoor"
+        static let replicatedFields = ["open"]
+        var open = false
+        var sound = "creak"
+    }
+
     init() {
-        ComponentRegistry.register(NetworkingTestsHealth.self, CharacterController.self, NetDebug4BStats.self)
+        ComponentRegistry.register(NetworkingTestsHealth.self, CharacterController.self, NetDebug4BStats.self, NetDebug4BDoor.self)
     }
 
     /// A server world with `count` replicated entities (Transform and Health), and a client
@@ -527,6 +535,7 @@ import Testing
         let stats = NetDebug4BStats(hp: 80, mana: 20, label: "a long label nobody else needs to see")
         let whole = try NetComponentCoder.encode(stats)
         let partial = try NetComponentCoder.encode(stats, transform: .quantized, entities: nil, fields: ["hp"])
+        #expect(partial.count == 9 && whole.count == 60, "docs/Networking.md quotes these")
         #expect(partial.count < whole.count / 2 && NetComponentCoder.isPartial(partial) && NetComponentCoder.partialFields(partial) == ["hp"])
 
         let network = LoopbackNetwork(conditions: LinkConditions(latency: 0.03, loss: 0.05), seed: 4)
@@ -553,6 +562,15 @@ import Testing
         let spawnedCopy = try #require(clientWorld.entity(for: serverWorld.id(of: spawned)!))
         #expect(clientWorld.get(NetDebug4BStats.self, for: spawnedCopy) == NetDebug4BStats(hp: 90), "spawned: the type's defaults for the rest")
         _ = time
+
+        // A type that marks its fields in code: sent partial unless the entity's `fields` names others.
+        let door = serverWorld.spawn(NetDebug4BDoor(open: true, sound: "slam"), Replicated(components: [NetDebug4BDoor.componentName]))
+        let doorID = serverWorld.ensureID(of: door)!
+        #expect(serverWorld.get(Replicated.self, for: door)?.fields(of: NetDebug4BDoor.componentName) == ["open"])
+        let captured = try #require(server.captureState()[doorID]?[NetDebug4BDoor.componentName])
+        #expect(NetComponentCoder.partialFields(captured) == ["open"])
+        serverWorld.add(Replicated(components: [NetDebug4BDoor.componentName], fields: [NetDebug4BDoor.componentName: ["open", "sound"]]), to: door)
+        #expect(NetComponentCoder.partialFields(try #require(server.captureState()[doorID]?[NetDebug4BDoor.componentName])) == ["open", "sound"])
     }
 
     /// A server and client recording desync frames over `network`.

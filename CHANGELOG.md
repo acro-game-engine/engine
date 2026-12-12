@@ -4,6 +4,9 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+- Network debugger (Roadmap 4B, docs/Networking.md "Network debugger"). **Bandwidth per entity**: `NetServer.entityBandwidth(for:limit:)` (`NetEntityBandwidth`: snapshot bytes per second and in total per entity, most first), `NetRelevanceStats.topEntities`, `NetStatsReport.topEntities` (a "top" line in `overlayLines`) and `NetRelevantEntity.bytesPerSecond`. **Replicated fields**: `Replicated.fields` sends only the listed top-level fields of a Codable component (a marker byte and a map of those fields; the client merges them into its own value, so its other fields stay), saved in scene files as the Replicated component's `fields` (only when set); `Replicated.fields(of:)`, `replicates(_:)`, `set(_:replicated:fields:)`. **Desync replay**: `NetDesyncRecorder` on `NetServer.desyncRecorder` and `NetClient.desyncRecorder` records the replicated state frame by frame (per snapshot tick; the client's read back from its world), and `NetDesyncReport.compare(server:client:lagFrames:names:)` reports the first diverging tick, entity and component with both values, the differing fields, the other differences at that tick and a timeline around it (values held back by the budget or a distance band count as behind, not diverged).
+
 ## [1.0.0] - 2026-12-11
 
 The first release of the split repositories. The editor's downloads, and the releases its updater installs, are now published by [acro-game-engine/editor](https://github.com/acro-game-engine/editor/releases); this repository's releases are the engine's source.

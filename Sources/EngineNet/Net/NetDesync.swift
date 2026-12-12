@@ -140,8 +140,8 @@ public struct NetDesyncReport: Codable, Equatable, Sendable {
     public var laggingValues: Int
     public var lagFrames: Int
     /// No divergence among the compared frames.
-    public var inSync: Bool { divergence == nil }
-    public var divergence: Divergence?
+    public var inSync = true
+    public var divergence: Divergence? { didSet { inSync = divergence == nil } }
 
     /// The first frame where the client's world disagrees with the server's.
     public struct Divergence: Codable, Equatable, Sendable {

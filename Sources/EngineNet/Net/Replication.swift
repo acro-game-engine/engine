@@ -759,6 +759,16 @@ public final class NetServer {
     private var captureCache: [EntityID: CachedEntity] = [:]
 
     private var audienceCache: [String: ReplicationAudience] = [:]
+    private var defaultFieldsCache: [String: [String]?] = [:]
+
+    /// `Replicated.fields(of:)` with the types' `ReplicatedFields` looked up once.
+    private func replicatedFields(of name: String, in replicated: Replicated) -> [String]? {
+        if let list = replicated.fields[name], !list.isEmpty { return list }
+        if let cached = defaultFieldsCache[name] { return cached }
+        let value = Replicated.defaultFields(ofComponent: name)
+        defaultFieldsCache[name] = .some(value)
+        return value
+    }
 
     private func audience(of name: String) -> ReplicationAudience {
         if let cached = audienceCache[name] { return cached }
@@ -794,7 +804,7 @@ public final class NetServer {
                 } else {
                     do {
                         components[name] = try NetComponentCoder.encode(component, transform: replicated.transform, entities: mapping,
-                                                                        fields: replicated.fields(of: name))
+                                                                        fields: replicatedFields(of: name, in: replicated))
                         cache.values[name] = component
                     } catch {
                         if encodeFailures.insert(name).inserted { EngineLog.warning("can't encode \(name): \(error)", category: "net") }

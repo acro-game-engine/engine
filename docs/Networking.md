@@ -1,4 +1,4 @@
-# Networking and multiplayer (cards 624, 662, 671, 672)
+# Networking and multiplayer (cards 624, 662, 671, 672; Roadmap 4B)
 
 > Since the repository split, `Editor` runs from [acro-game-engine/editor](https://github.com/acro-game-engine/editor), and `Demo`, `SampleGame`, `Projects/SampleGame` and the `WasmPlayer` spike are in [acro-game-engine/samples](https://github.com/acro-game-engine/samples); both depend on this engine (by path, `../engine`). Commands below that use them run there.
 
@@ -774,8 +774,8 @@ owner-only leak. The full run: `ACRO_NET_BENCH_FULL=1 swift test -c release --fi
 NetRelevanceTests/fullBenchmark` or `swift run -c release NetZone relevance`.
 
 Not done: relevance is by distance only (no line of sight, no frustum, no per-team visibility);
-the grid is rebuilt every snapshot and is 2D (tall dungeons stack in one cell); the capture is still serial (a third to a half of the tick on two threads, see "On the job system"); per-field filtering is per component
-(split a component to hide some of its fields, as `Attributes` / `VisibleStats` do); the update
+the grid is rebuilt every snapshot and is 2D (tall dungeons stack in one cell); the capture is still serial (a third to a half of the tick on two threads, see "On the job system"); who gets what is per component
+(`Replicated.fields` sends only some fields, but to every client that gets the component: split a component to hide some of its fields from others, as `Attributes` / `VisibleStats` do); the update
 bands are global (no per-entity rate); clients with a copy of the scene despawn the scene
 entities the server doesn't send them and get them back as plain replicated entities (only the
 replicated components) when they come into view, so a game that streams a world should spawn
@@ -818,6 +818,70 @@ anything ships.** It fits physics-heavy co-op games, works with the engine as it
 determinism requirement), gives late join and reconnect for free, and the same code runs a
 listen server, a dedicated server and LAN play. Lockstep / rollback stays an option for
 single-platform, few-entity games, after the determinism work listed above.
+
+## Network debugger (Roadmap 4B)
+
+What the network debugger adds to the numbers above (`net.stats`, the overlays, `net.relevance`):
+bandwidth per entity, replicated fields marked in the inspector, an editor panel and desync
+replay. Tools.md "Network debugger" lists the API; these are the design notes.
+
+- **Bandwidth per entity** (`NetServer.entityBandwidth(for:limit:)`, `NetEntityBandwidth`). The
+  per-component accounting (`recordComponentBytes`, estimates from each snapshot's delta before
+  compression) now also adds each entity's share: its header (1 byte in a delta, 17 when new, plus
+  the component count), its components (a Transform delta at its field-delta size) and its removal.
+  Rates are smoothed over about a second like the components' (`NetByteRates`, one per client);
+  totals count from when the entity last entered the client's view (a removal forgets it, so
+  memory follows the client's view, not every entity ever sent). `relevanceStats(for:)` carries the
+  top 10 (`topEntities`), `statsReport(for:)` the top 5 (and a "top" overlay line), and
+  `relevantEntities(of:)` each entity's rate. Cost: one dictionary update per changed entity per
+  client per snapshot, next to the per-component one already there.
+- **Replicated fields** (`Replicated.fields`, component name to top-level field names). The server
+  encodes the component as before (so the Equatable cache and change detection are unchanged),
+  then keeps only those keys of the binary Codable map and prefixes `NetComponentCoder.partialMarker`
+  (0xF0: binary Codable values start with a tag below 16, so a partial value can't be mistaken for a
+  whole one, and no packet version change is needed). The client merges the sent fields into its
+  own value (the scene's, when it loaded the same scene) and decodes the merged map; an entity
+  replication spawned decodes from the sent fields alone, so the type's `init(from:)` needs defaults
+  for the rest (`decodeIfPresent`). Transform and `NetCustomEncoding` components always go whole.
+  The test component `NetDebug4BStats` (two ints and a 37-character string) with `fields: ["hp"]`
+  is 9 bytes instead of 60. In scene files it is the Replicated component's
+  `fields` key, written only when set; the inspector's Replication section and `net.replicate` edit
+  it.
+- **Desync replay** (`NetDesyncRecorder`, `NetDesyncReport`; NetDesync.swift). The server records
+  its capture (the bytes it encodes anyway: no extra work but storing the dictionary) per snapshot
+  tick. A client records each time the world shows a new tick: every component it was sent for
+  each entity it shows, read back from its world and encoded the same way (the same fields of a
+  partial component, `Entity` references as ids, the parent as `$parent`, a component the world
+  lacks as empty). Transforms are recorded as replicated at that tick, since the world's is
+  interpolated between ticks; components the client predicts or ignores are left out. The report
+  pairs frames by tick and compares an FNV-1a world hash, the server's restricted to the client's
+  entities and the components it was sent (so relevance and owner-only components aren't
+  desyncs); for a frame that differs it compares value by value. A client value the server had at
+  one of the `lagFrames` (30) ticks before isn't a divergence but "behind" (`laggingValues`): under
+  a budget or a distance band the client's value at a tick can be an older one. The first other
+  difference is the divergence, with both values as text (the binary Codable map shown JSON-like,
+  Transforms as position / rotation / scale), the fields that differ, everything else differing at
+  that tick (20 at most) and both sides over three ticks either way.
+
+  What it finds: a client-side system or script changing a replicated component (replication only
+  applies a component when its bytes change, so the client's value stays wrong until the server
+  changes it), a component removed on the client, a hierarchy that differs, entity references the
+  client can't resolve, and decode or merge bugs. Measured (`NetworkingTests`): 12 entities moving
+  under 50 ms + 20 ms jitter, 10% loss and 2% duplication stay in sync over 2 s (100+ frames
+  compared); a client-side change to one entity's `hp` is reported within a few ticks of the change, named, with `fields: ["hp"]`, and nothing else; 60 entities moving every
+  frame under a 3,000 B/s budget are in sync with `lagFrames: 60` (many values behind).
+- **Editor** (`EditorNetPlay.swift`, `EditorNetCommands.swift`, `NetworkDebuggerPanel.swift`,
+  `InspectorReplicationSection.swift`): the Network panel, `net.bandwidth`, `net.desync.start` /
+  `.stop` / `.report`, `net.replicate`; see Tools.md.
+
+Not done: desync replay compares replicated components only (not a client's simulation state, such
+as physics bodies it steps itself), one client at a time in the editor, and doesn't follow a client
+through a zone handoff; predicted components are skipped rather than compared by input sequence
+(prediction has its own correction stats); frames are kept whole in memory (1,800 by default: fine
+for an editor session, too much for a large zone server: record in short windows); the per-entity
+numbers are estimates before compression, like the per-component ones; `Replicated.fields` picks
+top-level fields only (no nested paths) and sends the picked fields whenever any of them changes
+(no per-field deltas); dedicated servers have no desync endpoint yet.
 
 ## The implementation (Sources/EngineNet/Net)
 
