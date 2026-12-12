@@ -2385,7 +2385,7 @@ Gaps:
   against the lane's access would catch that.
 - The capture's gather (reading `any Component` values from the stores) and merge (cache and
   relevance arrays) are serial and now dominate it (it drops only from 2.0 to 1.4 ms on 4 threads).
-- No fixed-step deterministic mode yet (10C builds on the scheduler's thread-count independence).
+- ~~No fixed-step deterministic mode yet~~ Done in 10C: `World.enterDeterministicMode` / `advanceTick()` ("Rollback netcode" below).
 
 ### Dedicated server (`DedicatedServer`, `game.buildServer`, ACRO_NEEDS item 1)
 
@@ -2461,6 +2461,70 @@ Not done:
 - No skill-based matchmaking or lobby browser screen for session games (`requestList` returns public
   lobbies; the lobby preset joins by code); no voice chat.
 - `RendezvousHost` is macOS / Linux only (like `DedicatedServer`); the server export doesn't package it.
+
+### Rollback netcode (`RollbackSession`, deterministic mode, Roadmap 10C)
+
+Engine code, no builder (docs/Networking.md "Rollback netcode"). EngineScene
+(Scene/World+Deterministic.swift, Scene/WorldStateHash.swift): `World.enterDeterministicMode(seed:excludeUnsafeSystems:)`,
+`leaveDeterministicMode`, `advanceTick()`, `currentTick`, `world.random` (`DeterministicRandom`), `rollbackSnapshot()` /
+`restore(rollback:)` (`RollbackSnapshot`), `addRollbackState(_:named:)` (`RollbackStateful`), `markRollbackSafe` /
+`markRollbackUnsafe`, `rollbackReport()` (`RollbackSafety`, `RollbackSystemReport`), `emitEffect` / `onEffect` /
+`onEffectCancelled` / `flushEffects` (`SimulationEffect`), `isResimulating`, `setPresentationAlpha`, `stateHash(includes:)`,
+`stateHashItems` (`StateHashItem`, `StateHasher`), `Entity.handle(index:generation:)`. EnginePhysics: `PhysicsWorld` and
+`PhysicsWorld2D` are `RollbackStateful` (Physics/PhysicsRollback.swift), registered by `addPhysics` / `addPhysics2D`.
+EngineAssets: `VisualScriptRuntime` is too (variables, node states, timers), and the Random nodes use `world.random` in
+deterministic mode. EngineNet (Rollback/): `RollbackSession<Input>`, `RollbackInput`, `PadInput`, `RollbackPlayer`,
+`RollbackSettings`, `RollbackStats`, `RollbackDesyncReport`, `RollbackPhase`, `RollbackSessionInfo` / `world.rollbackSession`,
+`RollbackLobby` (players and settings from an 8B lobby over `PunchTransport`). Visual Script (engine.rollback): Rollback Input,
+Rollback State, Emit Effect. MCP (editor): `rollback.report`, `rollback.syncTest`. Demo: `Demo --scene rollback10c` (samples;
+`ROLLBACK10C_DELAY`, `_LATENCY`, `_JITTER`, `_LOSS`, `_SYNCTEST`, `_DESYNC`, `_PORT` / `_PEER` / `_PLAYER` for UDP, `_BENCH`,
+`_SECONDS`). Tests: `Rollback10CTests` (bit-identical replays with and without presentation frames between ticks, another
+seed differs; snapshot / restore round trips with physics and spawned / despawned entities; the safety report and excluded
+systems; effects firing once across rollbacks and cancelled when a resimulation drops them; two peers with 60 ± 30 ms,
+10% loss and 5% duplicates converging, with the same final hashes on both and as an offline replay of the confirmed inputs;
+a four-player mesh; an injected change on one peer reported at its tick with the entity and component; sync tests catching
+a counter outside the world and a presentation system writing simulation state; two peers over UDP on 127.0.0.1; lobby
+mapping), editor `Rollback10CToolsTests`.
+
+Measured: `Demo --scene rollback10c` with `ROLLBACK10C_BENCH=1` (release build, M5 MacBook Air, load ~6-10 from
+another agent's builds; the demo's world: 18 entities, 15 physics bodies; two runs):
+
+| | release | debug |
+|---|---|---|
+| snapshot (components + physics) | 2.2-2.6 µs | 8 µs |
+| rollback of 1 tick (restore, resimulate, snapshot, one state hash) | 0.14-0.15 ms | 2.6 ms |
+| rollback of 2 ticks | 0.18-0.20 ms | 4.5 ms |
+| rollback of 4 ticks | 0.26-0.29 ms | 8.3 ms |
+| rollback of 8 ticks | 0.43-0.46 ms | 15.8 ms |
+| state hash (`world.stateHash`, every serialized component through `Codable`) | 132-141 µs | 0.7 ms |
+
+So a tick costs ~0.04 ms to resimulate in release and the hash (one per `hashInterval` ticks) dominates a short
+rollback; even the longest rollback (`maxPrediction` 8) is under 3% of a 60 Hz frame. Playing the demo against the bot
+for 14 s (50 ± 15 ms, 3% loss, delay 2): ~250 rollbacks of 1-5 ticks, 82 hashes matched, 0.06 ms for the last
+rollback. In tests (`rollback10CConvergesUnderLatencyAndLoss`, debug): 60 ± 30 ms with 10% loss and 5% duplicates,
+58 rollbacks over 579 ticks (max 5 ticks), no stalls, ~112 bytes per packet; 4 players with 40 ± 20 ms and 5% loss
+stay in sync. Release numbers are with nothing else of the demo running (no rendering in the bench).
+
+Gaps:
+- **One platform only**: peers must run the same build on the same architecture. Simulation code that calls libm
+  (`sinf`, `atan2f`, `Quat(angle:axis:)`) differs between Apple's libm, glibc and UCRT (docs/Networking.md
+  "Determinism"); there is no engine-owned transcendental math or fixed-point mode, and no cross-platform CI job.
+- **Not rollback state**: gameplay services that keep state outside components (abilities, weapons, inventory and
+  crafting jobs, quests, targeting and threat, behavior trees and brains, perception, animation players' clocks, cloth,
+  particles) aren't saved by snapshots and mostly run in `.update`; a rollback game drives its rules from components in
+  `.fixedUpdate`. Per-frame movers (`builtin.spin`, path followers, field animators, camera paths) write `Transform` in
+  `.update`: don't put them on simulated entities (the editor's sync test reports the new scene's spinning prop). `ragdoll` is excluded (it follows the `.lateUpdate` animated pose). Visual Script latent nodes in flight
+  (Delay, Wait Until, Move To) aren't saved. Hit stop and `timeScale` only affect presentation.
+- **Hashing**: the state hash encodes components through `Codable` (0.7 ms for the demo's world in a debug build);
+  dictionaries with non-String keys encode in per-process order and would show false desyncs; presentation components a
+  game writes per frame must be left out with `RollbackSettings.hashIncludes` (the demo leaves out `MeshRenderer`).
+- **Snapshots** copy every component store and registered state: cheap for fighting-game worlds, but there is no
+  per-component opt-out and no delta snapshots for big worlds.
+- **Session**: no spectators, reconnection, late join or dropping a disconnected player (the session stops); input delay
+  isn't negotiated or adapted to the round trip; prediction is "repeat the last input" only; corrections beyond physics
+  interpolation aren't smoothed (a rolled-back fighter snaps to its corrected position).
+- The lobby path (`RollbackLobby`) is unit-tested and documented but not exercised end to end through a rendezvous
+  server in a test, and was only run over 127.0.0.1.
 
 ### Abilities, casting and auras (`.ability`, ACRO_NEEDS item 8)
 

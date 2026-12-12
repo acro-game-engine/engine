@@ -25,7 +25,8 @@ mesh and crowds; lighting probes, interaction and damage, camera rigs), and so h
 replication, and the staged scheduler; what it left is in Tools.md), 7B (NPC perception and utility AI),
 7C (Steam and achievements; Tools.md lists what's left), 8A (screen-space GI, AO and
 reflections; Tools.md lists what's left), 8C (facial blend shapes, expressions and lip sync; Tools.md
-"Faces" lists what's left) and 9A (weather; Tools.md "Weather" lists what's left).
+"Faces" lists what's left), 9A (weather; Tools.md "Weather" lists what's left) and 10C (rollback netcode;
+Tools.md "Rollback netcode" lists what's left).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -128,16 +129,6 @@ Lane: content. Touches a new project style file plus small hooks in each builder
 - Project-wide palettes and style presets (roughness range, edge wear, color saturation, texel
   density) that every builder applies. Includes a check that reports assets that don't match the
   project style.
-
-## Wave 10: big worlds and rollback
-
-### 10C. Rollback netcode
-
-Lane: multiplayer. Touches `EngineNet` and a deterministic fixed-step mode in the scheduler
-(after 7A).
-
-- A deterministic fixed-step simulation mode, input delay plus rollback and resimulation, and a
-  desync checker that compares world hashes. Aimed at fighting and action games.
 
 ## Wave 11: painting worlds, editor comfort
 

@@ -159,6 +159,8 @@ extension World {
         addSystem("vscript.fixedUpdate", stage: .fixedUpdate) { _ in runtime.fixedUpdate() }
         addSystem("vscript.update", stage: .update) { _ in runtime.update() }
         addSystem("vscript.lateUpdate", stage: .lateUpdate) { _ in runtime.lateUpdate() }
+        // Graph variables and node states roll back with the world (VisualScriptRollback.swift).
+        addRollbackState(runtime, named: "vscript")
         return runtime
     }
 
@@ -170,6 +172,7 @@ extension World {
     public func removeVisualScripts(_ runtime: VisualScriptRuntime? = nil) {
         let runtime = runtime ?? VisualScriptRuntime.runtime(for: self)
         for name in Self.visualScriptSystemNames { removeSystem(named: name) }
+        removeRollbackState(named: "vscript")
         runtime?.detach()
     }
 }
