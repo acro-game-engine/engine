@@ -763,11 +763,12 @@ public struct UIBuild: Codable, Equatable, Sendable {
         case "menu": menu
         case "dialogue": dialogue
         case "empty": UIBuild()
+        case "achievementToast": achievementToast
         default: mmoPreset(name) ?? settingsPreset(name) ?? menuPreset(name)
         }
     }
 
-    public static let presetNames = ["hud", "menu", "dialogue", "empty"] + mmoPresetNames + settingsPresetNames + menuPresetNames
+    public static let presetNames = ["hud", "menu", "dialogue", "empty"] + mmoPresetNames + settingsPresetNames + menuPresetNames + ["achievementToast"]
 
     // MARK: Lookup
 

@@ -385,14 +385,21 @@ let package = Package(
                 exclude: ["Package.swift"], swiftSettings: engineSwiftSettings, linkerSettings: windowsLinkerSettings),
         .target(name: "EngineGameUI", dependencies: ["EngineViewport", "EngineRendering", "EngineUI", "EngineNet", "EngineAudio", "EngineBackends"],
                 exclude: ["Package.swift"], swiftSettings: engineSwiftSettings, linkerSettings: windowsLinkerSettings),
+        // Steam (Roadmap 7C): achievements and stats sync, cloud saves, rich presence, the overlay
+        // and Steam Input over the Steamworks flat C API, loaded at run time (dlopen / LoadLibrary),
+        // so nothing here links or needs the SDK. Linked into Engine (which re-exports it) rather
+        // than an engine module of its own, so Windows needs no separate package for it.
+        .target(name: "EngineSteam", dependencies: ["EngineAssets", "EngineGameplay", "EngineScene", "EngineCore"],
+                swiftSettings: engineSwiftSettings,
+                linkerSettings: windowsLinkerSettings + [.linkedLibrary("dl", .when(platforms: [.linux]))]),
         // EngineMCP (Foundation only) lets any game host an MCP server (`EngineConfig.mcp`).
         .target(
             name: "Engine",
             dependencies: ["EngineRendering", "EngineMeshBuild", "EngineUI", "EngineNet", "EngineBackends", "EngineAudio", "EngineMCP",
-                           "EngineViewport", "EngineKit", "EngineGameUI"] + backendDependencies + webDependencies,
+                           "EngineViewport", "EngineKit", "EngineGameUI", "EngineSteam"] + backendDependencies + webDependencies,
             // WebAssembly: no processes, dynamic loading or Docker. Exporting and building or loading
             // game modules are editor-side; a web build links its game statically.
-            exclude: wasmBuild ? ["Packaging/GameExporter.swift", "Packaging/GameExporterDocker.swift", "Packaging/GameServerExport.swift", "GameModule/GameModuleBuilder.swift",
+            exclude: wasmBuild ? ["Packaging/GameExporter.swift", "Packaging/GameExporterDocker.swift", "Packaging/GameServerExport.swift", "Packaging/GameExporterSteam.swift", "GameModule/GameModuleBuilder.swift",
                                   "GameModule/GameModuleFastBuild.swift", "GameModule/GameModuleLoader.swift"] : [],
             swiftSettings: engineSwiftSettings,
             linkerSettings: windowsLinkerSettings

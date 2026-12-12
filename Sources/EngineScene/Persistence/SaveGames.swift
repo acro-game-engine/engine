@@ -36,6 +36,14 @@ import EngineCore
 // entity only (it loads as nil / `.invalid` for one that wasn't saved); use `EntityRef` for
 // anything that can point outside the saved set.
 //
+// System slots: names starting with `_` (`_achievements`) hold the game's own records rather
+// than a player's save, so `list()` (what load menus show) leaves them out.
+//
+// Cloud saves (Roadmap 7C): with `cloud` set (`SteamCloudSaves` in EngineSteam, or any
+// `SaveGameCloud`), every save and delete is mirrored there as the same files, and `syncCloud()`
+// (at startup) brings both sides up to date: the copy saved later wins, a slot only one side has
+// goes to the other, and a damaged cloud copy is left alone and reported.
+//
 // File: `{"format": "Acro.Save", "version": N, "info": {...}, "state": {...},
 // "world": "<the scene file's JSON, as a string>"}`. Older versions are rewritten by
 // `migrate` (given the file as JSON) before decoding; newer ones throw `unsupportedVersion`.
@@ -149,6 +157,45 @@ extension World {
     }
 }
 
+/// A file in a `SaveGameCloud`.
+public struct SaveCloudFile: Equatable, Sendable {
+    /// The file's name: "<slot>.save.json" or "<slot>.png".
+    public var name: String
+    public var size: Int
+    public var modified: Date
+    public init(name: String, size: Int, modified: Date) {
+        self.name = name
+        self.size = size
+        self.modified = modified
+    }
+}
+
+/// Remote storage that `SaveGames` mirrors its slots to (Steam Cloud through EngineSteam's
+/// `SteamCloudSaves`, or a test double). Files are flat names; calls return false or nil when
+/// the storage refused them (quota, offline), which saving shrugs off: the local save stands.
+@MainActor
+public protocol SaveGameCloud: AnyObject {
+    /// Whether the player and the game have the cloud turned on now.
+    var isEnabled: Bool { get }
+    func files() -> [SaveCloudFile]
+    func read(_ name: String) -> Data?
+    @discardableResult func write(_ name: String, _ data: Data) -> Bool
+    @discardableResult func delete(_ name: String) -> Bool
+}
+
+/// What `SaveGames.syncCloud()` did.
+public struct SaveCloudSyncReport: Equatable, Sendable {
+    /// Slots copied from the cloud (newer there, or only there).
+    public var downloaded: [String] = []
+    /// Slots copied to the cloud (newer here, or only here).
+    public var uploaded: [String] = []
+    /// Slots the same on both sides.
+    public var unchanged: [String] = []
+    /// Problems: a damaged cloud copy, a write the cloud refused.
+    public var problems: [String] = []
+    public init() {}
+}
+
 /// The save slots of one game.
 @MainActor
 public final class SaveGames {
@@ -160,6 +207,13 @@ public final class SaveGames {
     /// files older than `version`. Throw to refuse the file.
     public var migrate: (_ file: inout [String: JSONValue], _ fromVersion: Int) throws -> Void = { _, _ in }
     public let directory: URL
+    /// Where saves are mirrored (Steam Cloud); nil keeps them on this machine only. See the notes
+    /// at the top of SaveGames.swift.
+    public var cloud: (any SaveGameCloud)?
+
+    /// Slots whose name starts with `_` are the game's own records (`_achievements`), not saves
+    /// a player picks: `list()` leaves them out.
+    public nonisolated static func isSystemSlot(_ slot: String) -> Bool { slot.hasPrefix("_") }
 
     /// `app` names the folder under the user's data directory (see `UserData`); `directory`
     /// replaces the whole user folder. Saves go to its `saves` subfolder.
@@ -204,7 +258,9 @@ public final class SaveGames {
                             parents: parents.isEmpty ? nil : parents)
         let encoder = SceneCoder.encoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        try AtomicFile.write(try encoder.encode(header), to: file(slot))
+        let data = try encoder.encode(header)
+        try AtomicFile.write(data, to: file(slot))
+        defer { mirror(slot, data: data) }
         // The thumbnail is decoration: losing it must not fail the save.
         if let thumbnail {
             do { try AtomicFile.write(thumbnail.pngData(), to: thumbnailURL(slot)) } catch {
@@ -217,6 +273,86 @@ public final class SaveGames {
             try? FileManager.default.removeItem(at: thumbnailURL(slot))
         }
         return info
+    }
+
+    /// Copies a slot just written to the cloud (its thumbnail too, or removes the cloud's).
+    private func mirror(_ slot: String, data: Data) {
+        guard let cloud, cloud.isEnabled else { return }
+        cloud.write("\(slot)\(Self.fileSuffix)", data)
+        if let png = try? Data(contentsOf: thumbnailURL(slot)) {
+            cloud.write("\(slot).png", png)
+        } else {
+            cloud.delete("\(slot).png")
+        }
+    }
+
+    // MARK: Cloud
+
+    /// Brings this machine's slots and the cloud's up to date with each other: for a slot on
+    /// both sides the one saved later (`savedAt`) wins; a slot on one side only is copied to the
+    /// other. A damaged cloud copy is never downloaded (listed in `problems`); a damaged local
+    /// one loses to a good cloud copy. Nothing happens without an enabled `cloud`.
+    @discardableResult
+    public func syncCloud() -> SaveCloudSyncReport {
+        var report = SaveCloudSyncReport()
+        guard let cloud, cloud.isEnabled else { return report }
+        let remote = Dictionary(cloud.files().map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+        var slots = Set<String>()
+        for name in remote.keys where name.hasSuffix(Self.fileSuffix) {
+            let slot = String(name.dropLast(Self.fileSuffix.count))
+            if (try? checkName(slot)) != nil { slots.insert(slot) }
+        }
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasSuffix(Self.fileSuffix) {
+            let slot = String(name.dropLast(Self.fileSuffix.count))
+            if (try? checkName(slot)) != nil { slots.insert(slot) }
+        }
+        for slot in slots.sorted() {
+            let name = "\(slot)\(Self.fileSuffix)"
+            let localData = try? Data(contentsOf: file(slot))
+            let local = localData.flatMap { try? decode($0, slot: slot).info }
+            var cloudData: Data?
+            var theirs: SaveSlotInfo?
+            if remote[name] != nil {
+                cloudData = cloud.read(name)
+                theirs = cloudData.flatMap { try? decode($0, slot: slot).info }
+                if theirs == nil { report.problems.append("The cloud copy of '\(slot)' is damaged; kept this machine's") }
+            }
+            switch (local, theirs) {
+            case (nil, nil):
+                continue
+            case (let mine?, let other?) where mine.savedAt == other.savedAt:
+                report.unchanged.append(slot)
+            case (let mine?, let other?) where mine.savedAt > other.savedAt:
+                upload(slot, localData!, into: cloud, report: &report)
+            case (_, _?):
+                // Newer in the cloud, or only there (or damaged here).
+                do {
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    try AtomicFile.write(cloudData!, to: file(slot))
+                    if let png = remote["\(slot).png"] != nil ? cloud.read("\(slot).png") : nil {
+                        try? AtomicFile.write(png, to: thumbnailURL(slot))
+                    } else {
+                        try? FileManager.default.removeItem(at: thumbnailURL(slot))
+                    }
+                    report.downloaded.append(slot)
+                } catch {
+                    report.problems.append("Couldn't write '\(slot)' from the cloud: \(error)")
+                }
+            case (_?, nil):
+                upload(slot, localData!, into: cloud, report: &report)
+            }
+        }
+        if !report.downloaded.isEmpty { UserData.changed() }
+        return report
+    }
+
+    private func upload(_ slot: String, _ data: Data, into cloud: any SaveGameCloud, report: inout SaveCloudSyncReport) {
+        guard cloud.write("\(slot)\(Self.fileSuffix)", data) else {
+            report.problems.append("The cloud refused '\(slot)'")
+            return
+        }
+        if let png = try? Data(contentsOf: thumbnailURL(slot)) { cloud.write("\(slot).png", png) }
+        report.uploaded.append(slot)
     }
 
     /// Reads `slot`. Throws `notFound`, `corrupt` (not JSON, truncated, not a save, damaged
@@ -244,15 +380,21 @@ public final class SaveGames {
         for url in [file(slot), thumbnailURL(slot)] where FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }
+        if let cloud, cloud.isEnabled {
+            cloud.delete("\(slot)\(Self.fileSuffix)")
+            cloud.delete("\(slot).png")
+        }
     }
 
     /// Every slot, newest first; damaged ones are listed with their error rather than skipped.
-    public func list() -> [SaveSlotEntry] {
+    /// System slots (`_achievements`) only with `includeSystemSlots`.
+    public func list(includeSystemSlots: Bool = false) -> [SaveSlotEntry] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        let suffix = ".save.json"
+        let suffix = Self.fileSuffix
         var entries: [(Date, SaveSlotEntry)] = []
         for name in names where name.hasSuffix(suffix) && !name.hasPrefix(".") {
             let slot = String(name.dropLast(suffix.count))
+            if !includeSystemSlots, Self.isSystemSlot(slot) { continue }
             do {
                 let info = try load(slot: slot).info
                 entries.append((info.savedAt, SaveSlotEntry(slot: slot, info: info, error: nil)))
@@ -307,7 +449,8 @@ public final class SaveGames {
         }
     }
 
-    private func file(_ slot: String) -> URL { directory.appendingPathComponent("\(slot).save.json") }
+    static let fileSuffix = ".save.json"
+    private func file(_ slot: String) -> URL { directory.appendingPathComponent("\(slot)\(Self.fileSuffix)") }
     private func thumbnailURL(_ slot: String) -> URL { directory.appendingPathComponent("\(slot).png") }
 }
 

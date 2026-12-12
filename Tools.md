@@ -4006,13 +4006,70 @@ Not done:
   in GameRunner and exported games (the Scene view's simulation works). Editor play mode wires the
   menus but not `loadScene` / `saveGames`: there New Game only closes the menu and the save
   screen lists no slots.
-- Save slot thumbnails, cloud saves and autosave timers; resolution and window mode settings;
+- Save slot thumbnails and autosave timers (cloud saves came with Roadmap 7C); resolution and window mode settings;
   remapping gamepad axes.
 - Captions follow emitters the layer can see (`AudioEmitter` with a `.sfx` clip); sounds played
   straight through `AudioEngine` need `caption(_:)`.
-- GameRunner takes only `runtime.ui` from the project's runtime settings for the layer.
+- GameRunner takes only `runtime.ui` (and, since 7C, `runtime.achievements` and `runtime.steam`) from the project's runtime settings.
 - Subtitles don't wrap per speaker color (the speaker's name is colored, the rest is white) and
   have no positional placement beyond the left / right arrow.
+
+### Achievements, stats and Steam (`Achievements`, `EngineSteam`, Roadmap 7C)
+
+**Achievements and stats** (EngineGameplay, docs/Gameplay.md "Achievements, stats and Steam"),
+independent of any store: defined in a Data Table (`Data/achievements.table`,
+`runtime.achievements.table`; `AchievementTable`: id, name, description, `nameKey` /
+`descriptionKey` for `Localization`, icon, locked icon, hidden, a stat and threshold or a manual
+unlock, Steam name, order; `AchievementTable.validate` for what a plain table can't check).
+`Achievements` keeps unlocks and stat values (`AchievementRecord`), raises unlocked, synced,
+progress and reset events, saves at once on unlock and every `saveInterval` for stats, through
+`SaveGameAchievementStore` (the `_achievements` save slot; slots starting with `_` are system
+slots that `SaveGames.list()` leaves out). `world.achievements` holds it; `ScenePlayback` makes it
+from the project's table and keeps it across scenes; editor play mode keeps it in memory. Visual
+Script: Unlock Achievement, Add to Stat, Set Stat, Get Stat, Achievement Progress, On Achievement
+Unlocked, On Achievement Progress. **Unlock toast**: the `achievementToast` UI Builder preset (or
+`runtime.achievements.toastLayout`), shown one at a time by `GameUILayer.achievementToasts`.
+
+**Cloud saves.** `SaveGames.cloud` (`SaveGameCloud`) mirrors saves and deletes, and `syncCloud()`
+merges both sides at startup (later `savedAt` wins; damaged cloud copies are reported, never
+downloaded; a refused write keeps the local save).
+
+**Steam** (`EngineSteam`, re-exported by `Engine`): `SteamworksBackend` loads the Steamworks
+flat API at run time (dlopen / LoadLibrary; no SDK file in the repository or the build), and
+`Steam` runs it for a game: achievements and stats sync (`SteamAchievements` as an
+`AchievementPlatform`), Steam Cloud behind `SaveGames` (`SteamCloudSaves`), rich presence per scene,
+the overlay's callbacks (the pause menu opens), Steam's shutdown, Steam Input, the Deck's UI scale
+and floating keyboard, and Steam's language as the preferred one. On with `runtime.steam`
+(`enabled`, `appID`, `cloudSaves`, `richPresence`, `pauseOnOverlay`, `restartThroughSteam`,
+`steamInput`); `ScenePlayback.startSteam()` in GamePlayer and GameRunner; `ACRO_FAKE_STEAM=1` uses
+`FakeSteamBackend`, the in-memory backend the tests use.
+
+**Export.** `steam_appid.txt` beside exported executables when Steam is on (development runs);
+`steam.depots` / `game.build {steam: true}` lay out `Build/steam` for `steamcmd` from
+`build.steam` (app and depot IDs, description, branch): `scripts/app_build_<app>.vdf`, a
+`depot_build_<depot>.vdf` per platform, `content/<platform>/` and a README with the command
+(`SteamDepots`, `GameExporter.steamDepotPlan`). The redistributable comes from `STEAMWORKS_SDK`.
+Nothing runs steamcmd or uploads.
+
+**MCP.** `achievements.new`, `achievements.get`, `achievements.unlock`, `achievements.setStat`,
+`achievements.reset`, `steam.depots`; `settings.setProject` takes `runtime.achievements`,
+`runtime.steam` and `build.steam`; `game.build` takes `steam`.
+
+Demo: `Demo --scene steam7c` (samples): coins counted as a stat, unlock toasts, a fake Steam with
+its stored stats, rich presence and cloud files in the status line (`STEAM7C_RATE`,
+`STEAM7C_UNLOCK=<id>`, `STEAM7C_DECK=1`). Tests: `Achievements7CTests`, `SteamExport7CTests`; editor
+`Achievements7CToolsTests`.
+
+Not done:
+- No real Steamworks SDK was available while building it: the flat API calls follow the SDK's
+  headers (1.58+, with fallbacks to older interface versions) but haven't run against the client.
+- Steam Input runs with gamepad emulation; the export doesn't write an action manifest from the
+  keymap, and the game doesn't read Steam Input actions or glyphs.
+- No achievements tab or list screen (players see the Steam overlay's); hidden achievements only
+  matter to tools. Leaderboards, workshop, lobbies (8B), DLC checks and microtransactions are out.
+- macOS depots take the build for this Mac's architecture (no universal binary). On Windows a game
+  module can't call EngineSteam directly (it lives in Engine.dll without exported symbols);
+  `ScenePlayback` drives it.
 
 ## Follow-ups
 

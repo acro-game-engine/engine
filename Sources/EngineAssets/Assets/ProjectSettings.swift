@@ -71,9 +71,13 @@ public struct GameBuildSettings: Equatable, Sendable, Codable {
     public var textures: TextureCookMode?
     /// The engine's package, when it can't be found from the game's package.
     public var enginePackage: String?
+    /// Steam depots (Roadmap 7C): app and depot IDs for the `steamcmd` layout (`SteamBuildSettings`).
+    public var steam: SteamBuildSettings?
 
     public init(scenes: [String]? = nil, include: [String]? = nil, name: String? = nil, output: String? = nil,
-                textureFamily: TextureFamily? = nil, textures: TextureCookMode? = nil, enginePackage: String? = nil) {
+                textureFamily: TextureFamily? = nil, textures: TextureCookMode? = nil, enginePackage: String? = nil,
+                steam: SteamBuildSettings? = nil) {
+        self.steam = steam
         self.scenes = scenes
         self.include = include
         self.name = name

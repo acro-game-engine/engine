@@ -741,6 +741,10 @@ public struct GameExporter: Sendable {
         for region in cook.regionPacks ?? [] {
             try fm.moveItem(at: URL(fileURLWithPath: region.file), to: resources.appendingPathComponent(region.file.pathLastComponent))
         }
+        // Steam (Roadmap 7C): steam_appid.txt for development runs outside Steam (depots leave it out); before signing.
+        if !options.server, let file = try Self.writeSteamAppID(runtime: options.cook.runtime, executable: executableURL) {
+            progress?("Wrote \(file.lastPathComponent) (development runs; depots leave it out)")
+        }
         if makesAppBundle {
             // Ad-hoc signature over the whole bundle (the linker signed only the executable).
             _ = GameModuleBuilder.run(["codesign", "--force", "--sign", "-", app.path], in: options.output)

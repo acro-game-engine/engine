@@ -2024,3 +2024,129 @@ loaded, modifiers, chords, the wheel, contexts, rebinding with cancel, timeout, 
 action bar labels and presses, the screens with mouse, keyboard and gamepad; `ui5c…` hold or
 toggle, timing, one-handed layouts, saving them per player), `KeybindToolsTests`
 (the MCP tools), `WebInputMappingTests` (browser shortcuts, side buttons).
+
+## Achievements, stats and Steam (Roadmap 7C)
+
+Achievements and stats are the engine's own: they work without any store front, and Steam
+(EngineSteam) is one optional place they sync to.
+
+### The achievements table
+
+A Data Table, `Data/achievements.table` by default (`runtime.achievements.table` in Project.json;
+`achievements.new` writes one with three examples, `AchievementTable.starter`). One row per
+achievement, the row id is its id; every column is optional:
+
+| column | type | |
+|---|---|---|
+| `name`, `description` | text | shown when there is no localization key |
+| `nameKey`, `descriptionKey` | text | `Localization` keys (`.strings` tables), which win over the text |
+| `icon`, `lockedIcon` | asset | images; the toast shows `icon` |
+| `hidden` | bool | lists hide it until it unlocks |
+| `stat`, `threshold` | text, number | the stat that unlocks it at the threshold; no stat: a manual unlock |
+| `statType` | enum `int`, `float` | how Steam keeps the stat |
+| `steamName` | text | its Steam API name (default: the id) |
+| `order` | number | list order |
+
+`AchievementTable.validate` adds the checks a plain table can't make: a stat without a threshold
+above 0, a threshold without a stat, a Steam name used twice or with characters Steam refuses
+(letters, digits and `_` only), a row with no name, and keys no `.strings` file has.
+
+### Code and Visual Script
+
+```swift
+let achievements = Achievements(definitions: try assets.achievementDefinitions())
+achievements.store = SaveGameAchievementStore(saves: saves)   // the `_achievements` save slot
+try achievements.load()
+world.achievements = achievements                             // nodes, the toast, tools
+achievements.addStat("coins")            // unlocks "collector" at its threshold
+achievements.unlock("foundSecretRoom")   // a manual one
+achievements.progress("collector")       // unlocked, current / threshold, fraction
+achievements.onEvent { event in … }      // unlocked, synced, progress, reset
+```
+
+Unlocks save at once; stat changes at most every `saveInterval` seconds (`update(dt:)`, or
+`flush()`). Stat achievements raise `progress` events (and Steam's progress popup) as the stat
+passes `progressSteps` (a quarter, half and three quarters). `reset(_:stats:)` locks them again
+for debug menus. `ScenePlayback` (GameRunner and exported games) makes the object from the
+project's table on the first scene, keeps it across scenes and saves it in `saveGames`; editor play
+mode keeps it in memory.
+
+Visual Script nodes (category Achievements): Unlock Achievement, Add to Stat, Set Stat, Get Stat,
+Achievement Progress, and the events On Achievement Unlocked and On Achievement Progress (config
+`id`; empty: any).
+
+### Saving: the `_achievements` slot
+
+The record (`AchievementRecord`: unlock dates and stat values) is a `SaveGame` in the slot
+`_achievements`. Slots whose names start with `_` are system slots: `SaveGames.list()` (what load
+menus show) leaves them out (`list(includeSystemSlots: true)` has them).
+
+### Cloud saves
+
+`SaveGames.cloud` (a `SaveGameCloud`: Steam Cloud through `SteamCloudSaves`, or a test double)
+mirrors every save and delete as the same files (`<slot>.save.json`, `<slot>.png`), and
+`syncCloud()` brings both sides up to date at startup: the copy saved later (`savedAt`) wins, a slot
+one side lacks goes to the other, a damaged cloud copy is never downloaded (it's reported and
+replaced), a write the cloud refuses (quota, offline) leaves the local save standing. The
+achievement record is a slot, so it goes to the cloud too.
+
+### The unlock toast
+
+The game UI layer shows a toast for every achievement unlocked in this run, one after another
+(`GameUILayer.achievementToasts`): the `achievementToast` UI Builder preset (top right: the icon,
+"Achievement Unlocked", the name and description; it slides in and fades out) in the project's UI
+style, or the project's own layout (`runtime.achievements.toastLayout`; `uiLayout.new {preset:
+"achievementToast"}` makes an editable copy) reading `achievement.title` (localized by the key
+`achievement.unlocked`), `achievement.id`, `.name`, `.description`, `.icon` and `.hasIcon`.
+`toastSeconds` (default 4) and `toasts: false` (when the store's overlay shows its own) tune it.
+Unlocks taken over from Steam at start don't toast.
+
+### Steam (EngineSteam)
+
+Turned on by `runtime.steam` in Project.json:
+
+```json
+"runtime": {"steam": {"enabled": true, "appID": 1000, "cloudSaves": true, "richPresence": true,
+                      "pauseOnOverlay": true, "restartThroughSteam": false, "steamInput": true}}
+```
+
+(`appID` here and in the engine's tests is a placeholder: use the project's own from the Steamworks
+partner site.) Nothing links the Steamworks SDK: `SteamworksBackend` loads its redistributable at
+run time (`steam_api64.dll`, `libsteam_api.dylib`, `libsteam_api.so`: `$ACRO_STEAM_API`, beside the
+executable, a macOS app's `Frameworks` folder, then the system's search) and calls its flat C API
+with manual callback dispatch. Without the library, or with Steam not running, `startSteam()` logs
+why and the game runs without it. `ACRO_FAKE_STEAM=1` runs the in-memory `FakeSteamBackend`
+instead, to try a game's Steam features without the client.
+
+`ScenePlayback.startSteam()` (GamePlayer and GameRunner call it; servers don't) and then, on the
+first scene: cloud saves (`Steam.connect(saves)`: `SaveGames.cloud`, then `syncCloud()`), Steam
+Input, achievements and stats (`Steam.connect(achievements)`: `SteamAchievements` as an
+`AchievementPlatform`; at connect, achievements unlocked on Steam unlock here and ours go up, each
+stat takes the larger value; unlocks are stored at once, stats every `commitInterval`, 30 s),
+rich presence per scene (`scene` and `status` from the scene's name, `steam_display` =
+`#Status_Playing` for a rich presence localization file), the pause menu when the overlay opens,
+and quitting when Steam shuts down. Quit commits stats and shuts the API down.
+
+**Steam Deck and Steam Input.** Controllers reach the game through Steam Input as XInput gamepads
+with the player's Steam layouts applied, which the engine's gamepad input reads; `startInput`
+takes a game's own action manifest. `Steam.isSteamDeck`, `recommendedUIScale` (1.25 on a Deck, so
+text stays legible at 1280x800), `showKeyboard` (the floating keyboard over a text field on a Deck
+or in Big Picture) and `deckProfile` hold the Deck Verified defaults; Steam's game language becomes
+the player's preferred language (`ACRO_LANGUAGE`) unless set.
+
+**Testing.** Everything above the backend talks to the `SteamBackend` protocol; `FakeSteamBackend`
+keeps achievements, stats (with what reached the "server" on `storeStats`), a cloud with a quota,
+rich presence and queued callbacks (`post(.overlay(active: true))`) in memory, and records every call.
+
+### Steam depots (export)
+
+`build.steam` in Project.json (`appID`, `depots` per platform `windows` / `macos` / `linux`,
+`description`, `branch`, `output`) and `steam.depots` (or `game.build {steam: true}` after an
+export) lay the exported builds out for `steamcmd` under `Build/steam`:
+`scripts/app_build_<app>.vdf`, `scripts/depot_build_<depot>.vdf` (a recursive file mapping,
+excluding `steam_appid.txt` and debug symbols), `content/<platform>/` (a copy of
+`Build/<platform>-<arch>/`) and `README.txt` with the command. The redistributable is copied in
+from `STEAMWORKS_SDK` when set. Exported builds of projects with Steam on carry `steam_appid.txt`
+beside the executable for development runs. Nothing runs `steamcmd` or uploads.
+
+Tests: `Achievements7CTests` and `SteamExport7CTests`; editor `Achievements7CToolsTests`.

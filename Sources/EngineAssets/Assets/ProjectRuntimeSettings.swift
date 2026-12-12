@@ -19,7 +19,9 @@ import EngineScene
 //                "backend" : "metal", "minWidth" : 640, "minHeight" : 360 },
 //   "physics" : { "gravity" : [0, -9.81, 0], "fixedTimestep" : 0.016666 },
 //   "network" : { "serverURL" : "wss://play.example.com:7778" },
-//   "ui" : { "theme" : "game", "colors" : { "accent" : "#4FB0FF" }, "fontSize" : 18 }
+//   "ui" : { "theme" : "game", "colors" : { "accent" : "#4FB0FF" }, "fontSize" : 18 },
+//   "achievements" : { "table" : "Data/achievements.table" },
+//   "steam" : { "enabled" : true, "appID" : 0 }
 // }
 // ```
 //
@@ -146,17 +148,25 @@ public struct ProjectRuntimeSettings: Equatable, Sendable, Codable {
     /// The project's UI style (Roadmap 5C): the theme and colors the built-in menus and settings
     /// screens use, and that new layouts from the menu presets start with.
     public var ui: UIBuildStyle?
+    /// Achievements (Roadmap 7C): the Data Table and the unlock toast (AchievementTable.swift).
+    public var achievements: AchievementSettings?
+    /// Steam integration (Roadmap 7C, EngineSteam): off unless `steam.enabled`.
+    public var steam: SteamRuntimeSettings?
 
-    public init(window: Window? = nil, physics: Physics? = nil, network: Network? = nil, ui: UIBuildStyle? = nil) {
+    public init(window: Window? = nil, physics: Physics? = nil, network: Network? = nil, ui: UIBuildStyle? = nil,
+                achievements: AchievementSettings? = nil, steam: SteamRuntimeSettings? = nil) {
         self.window = window
         self.physics = physics
         self.network = network
         self.ui = ui
+        self.achievements = achievements
+        self.steam = steam
     }
 
     /// Whether nothing is set (then `Project.json` leaves `runtime` out).
     public var isEmpty: Bool {
         (window?.isEmpty ?? true) && (physics?.isEmpty ?? true) && (network?.isEmpty ?? true) && (ui?.isEmpty ?? true)
+            && (achievements?.isEmpty ?? true) && (steam?.isEmpty ?? true)
     }
 
     /// The allowed window sizes and fixed timesteps.
@@ -209,6 +219,9 @@ public struct ProjectRuntimeSettings: Equatable, Sendable, Codable {
             if UIBuild.hexColor(color) == nil { return "runtime.ui.colors.\(name): '\(color)' isn't #RRGGBB or #RRGGBBAA" }
         }
         if let size = ui?.fontSize, !(size.isFinite && (8...48).contains(size)) { return "runtime.ui.fontSize must be 8...48" }
+        if let seconds = achievements?.toastSeconds, !(seconds.isFinite && (0.5...30).contains(seconds)) {
+            return "runtime.achievements.toastSeconds must be 0.5...30"
+        }
         if let url = network?.serverURL, !url.isEmpty, !(url.hasPrefix("ws://") || url.hasPrefix("wss://") || url.contains(":")) {
             return "runtime.network.serverURL '\(url)' isn't a server address (ws://host:7778, wss://host:7778 or host:7777)"
         }

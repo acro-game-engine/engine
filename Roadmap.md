@@ -19,8 +19,8 @@ rendering feature edits `EngineRendering` and the shaders.
 Waves are ordered by importance and by what they need: a wave only builds on earlier waves. The
 first wave left is the most important, and later waves are progressively less. Waves 1 to 3 have
 shipped (editor camera, IK and ragdolls, agent playtesting; fur and hair, physics v2, navigation
-mesh and crowds; lighting probes, interaction and damage, camera rigs), and so have 5A (water)
-and 5C (game UI and accessibility kit; what it left is in Tools.md).
+mesh and crowds; lighting probes, interaction and damage, camera rigs), and so have 5A (water),
+5C (game UI and accessibility kit; what it left is in Tools.md) and 7C (Steam and achievements; Tools.md lists what's left).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -165,17 +165,6 @@ Lane: NPC AI. Touches the behavior system and a new `.brain` tab in `EditorBuild
 - **Utility AI and GOAP:** scored-action and goal-planning brains as alternatives to behavior
   trees, which can call behavior tree subtrees. Uses a `.brain` file, a builder tab and a live
   debugger showing scores and plans.
-
-### 7C. Steam and achievements
-
-Lane: platform. Touches the export pipeline (`EditorBuildGame.swift`, packaging), a new Steam
-wrapper module, and `SaveGames.swift`.
-
-- **Steam integration:** achievements, stats, cloud saves backed by `SaveGame`, rich presence, a
-  Steam Deck input profile and verified-friendly defaults, and an export step that builds depots.
-- **Achievements:** engine-side achievements and stats, defined in a Data Table and saved through
-  `SaveGame`. Synced to Steam when Steam integration is enabled, and shown in a default `.ui`
-  toast.
 
 ## Wave 8: better lighting, online play, faces
 

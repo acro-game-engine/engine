@@ -150,6 +150,8 @@ public final class GameUILayer {
     public var loadedSave: SaveGame?
     /// Where the menus draw (above HUDs, below the settings at 900 and keybinds at 1000).
     public var menuOrder = 800
+    /// The achievement-unlocked toasts for `world.achievements` (Roadmap 7C, AchievementToasts.swift).
+    public private(set) lazy var achievementToasts = AchievementToasts(layer: self)
 
     /// Shows the main menu (the `mainMenu` preset, or `menus.mainMenuLayout`) with focus.
     @discardableResult
@@ -517,6 +519,7 @@ public final class GameUILayer {
         }
         updateGameplayHUD()
         updateSubtitles()
+        achievementToasts.update(achievements: world.achievements, dt: Double(world.time.unscaledDelta))
     }
 
     /// Shows subtitles (timelines, subtitle conversations, in the player's language) and sound

@@ -16,3 +16,4 @@
 @_exported import EngineViewport
 @_exported import EngineKit
 @_exported import EngineGameUI
+@_exported import EngineSteam
