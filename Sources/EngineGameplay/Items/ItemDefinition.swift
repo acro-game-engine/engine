@@ -43,6 +43,9 @@ public enum ItemSlot: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// Whether an item in it is held: a `weapon` on it fires (one hand, main hand, off hand, two hand, ranged).
+    public var holdsWeapon: Bool { [.oneHand, .mainHand, .offHand, .twoHand, .ranged].contains(self) }
+
     /// The bone its visual hangs on by default (humanoid Character Builder bones).
     public var defaultBone: String {
         switch self {
@@ -179,12 +182,16 @@ public struct ItemDefinition: Codable, Equatable, Sendable {
     /// covers, the skinned shell over them, hiding hair, dye channels, per-race visuals, sheath.
     /// Not in `init`'s parameters: set it after.
     public var look = ItemLook()
+    /// A `.weapon` it fires while equipped in a hand or ranged slot (Roadmap 6B, Weapons/): the
+    /// wielder's `Weapon` component uses it when it names no weapon of its own.
+    public var weapon: String
 
     public init(id: String, name: String = "", description: String = "", icon: String = "", quality: ItemQuality = .common,
                 stackSize: Int = 1, slot: ItemSlot = .none, stats: [ItemStat] = [], useAbility: String = "", consumeOnUse: Bool = true,
                 bind: ItemBind = .none, unique: Bool = false, durability: Int = 0, sellPrice: Int = 0, level: Int = 0, classes: [String] = [],
-                requires: String = "", bagSlots: Int = 0, visual: String = "", bone: String = "", weight: Double = 0) {
+                requires: String = "", bagSlots: Int = 0, visual: String = "", bone: String = "", weight: Double = 0, weapon: String = "") {
         self.id = id
+        self.weapon = weapon
         self.weight = weight
         self.name = name
         self.description = description
@@ -209,7 +216,7 @@ public struct ItemDefinition: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, description, icon, quality, stackSize, slot, stats, useAbility, consumeOnUse, bind, unique, durability, sellPrice
-        case level, classes, requires, bagSlots, visual, bone, look, weight
+        case level, classes, requires, bagSlots, visual, bone, look, weight, weapon
     }
 
     public init(from decoder: any Decoder) throws {
@@ -220,7 +227,8 @@ public struct ItemDefinition: Codable, Equatable, Sendable {
                   consumeOnUse: try c.value(.consumeOnUse, d.consumeOnUse), bind: try c.value(.bind, d.bind), unique: try c.value(.unique, d.unique),
                   durability: try c.value(.durability, d.durability), sellPrice: try c.value(.sellPrice, d.sellPrice), level: try c.value(.level, d.level),
                   classes: try c.value(.classes, d.classes), requires: try c.value(.requires, d.requires), bagSlots: try c.value(.bagSlots, d.bagSlots),
-                  visual: try c.value(.visual, d.visual), bone: try c.value(.bone, d.bone), weight: try c.value(.weight, d.weight))
+                  visual: try c.value(.visual, d.visual), bone: try c.value(.bone, d.bone), weight: try c.value(.weight, d.weight),
+                  weapon: try c.value(.weapon, d.weapon))
         look = try c.value(.look, ItemLook())
     }
 
@@ -251,6 +259,9 @@ public struct ItemDefinition: Codable, Equatable, Sendable {
         if !visual.isEmpty, !isEquippable { result.append("it has a visual but can't be equipped") }
         if look != ItemLook(), !isEquippable { result.append("it has a look (covers, shell, dye, visuals, sheath) but can't be equipped") }
         if isEquippable { result += look.problems(slot: slot) }
+        if !weapon.isEmpty, !slot.holdsWeapon {
+            result.append("it names a weapon but its slot (\(slot == .none ? "none" : slot.rawValue)) isn't a hand or ranged slot")
+        }
         return result
     }
 }

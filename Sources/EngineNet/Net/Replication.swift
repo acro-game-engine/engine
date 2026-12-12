@@ -320,6 +320,9 @@ public final class NetServer {
     private var events: [NetServerEvent] = []
     private var nextSendTime: Double?
     private var now: Double = 0
+    /// The latest time passed to `update(time:)`: the clock snapshots carry (clients' `renderTime`
+    /// is in it, so a server can rewind to what a client saw: weapons' lag compensation).
+    public var time: Double { now }
     private let secret: UInt64
     private let challengeKey = NetRandom.bytes(32)
     private var limiter = NetHandshakeLimiter(limit: NetRateLimit(perSecond: 10, burst: 20))

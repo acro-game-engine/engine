@@ -20,8 +20,8 @@ Waves are ordered by importance and by what they need: a wave only builds on ear
 first wave left is the most important, and later waves are progressively less. Waves 1 to 3 have
 shipped (editor camera, IK and ragdolls, agent playtesting; fur and hair, physics v2, navigation
 mesh and crowds; lighting probes, interaction and damage, camera rigs), and so have 5A (water),
-5B (items, inventory and crafting), 5C (game UI and accessibility kit; what it left is in Tools.md)
-and 6A (cloth).
+5B (items, inventory and crafting), 5C (game UI and accessibility kit; what it left is in Tools.md),
+6A (cloth) and 6B (weapons and projectiles, abilities, stats).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -83,25 +83,7 @@ All of Wave 5 has shipped: what its tasks left is in Tools.md.
 
 ## Wave 6: cloth, combat depth and performance tools
 
-### 6B. Weapons and abilities
-
-Lane: gameplay. Touches gameplay components in `EngineScene` and new `.weapon` and `.ability`
-tabs.
-
-- **Weapons and projectiles:** a `.weapon` builder with fire modes, rate, recoil and spread
-  patterns, hitscan or physics projectiles (using continuous collision), ammo, and
-  VFX/sound/IK-aim hooks. Weapons are inventory items.
-- **Abilities and status effects (done, ACRO_NEEDS 8):** `.ability` / `.aura` files with costs,
-  cooldowns, charges, GCD categories, cast times, channels, targeting, requirements, effects,
-  ranks and auras (stacking, refresh, dispel types, stat modifiers, crowd control with diminishing
-  returns); casting with cast bars, pushback, interrupts and movement cancelling; pets; a combat
-  log; server-authoritative with client prediction of the cast start and GCD; the Ability tab,
-  `ability.*` / `aura.*` tools and Visual Script nodes. See docs/Gameplay.md.
-- **Stats and resources (done, ACRO_NEEDS 7):** `Attributes` with stats from a stat table,
-  modifiers by source (add, percent, multiply, override), derived stats by formula, resource pools
-  with regen and spend / gain, `Health` from stats, replicated server-authoritatively (owner-only
-  `Attributes`, everyone's `VisibleStats`), `attributes.*` tools. See docs/Gameplay.md. Ability
-  costs and buff modifiers should use it.
+All of Wave 6 has shipped: what its tasks left is in Tools.md.
 
 ## Wave 7: scale, smarter NPCs, shipping on Steam
 

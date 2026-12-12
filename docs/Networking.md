@@ -1157,7 +1157,8 @@ without a `TimeOfDay` one. Both are made by the gameplay bundle (`NetGameplaySer
 
 Hosts don't wire those servers one by one. `NetGameplayServer(messages:world:stores:configuration:)`
 makes the ones its configuration names (`NetGameplayServices`: abilities, targeting, inventory,
-loot, vendors, quests, social; all by default), chains the item servers to the inventory server, puts the
+loot, vendors, quests, social, timeOfDay, weather, weapons (Gameplay.md "Weapons and projectiles": lag-compensated
+hitscan); all by default), chains the item servers to the inventory server, puts the
 stores on the world (`NetGameplayStores.memory()`: one `MemoryGameStore` for all of them, `.saveGames(_:slot:)`;
 `social` for mail, guilds and friends), makes the social hub (or joins `Configuration.socialBus` as
 `socialNode`, with `socialSettings`; the hub's faction languages come from the world's faction

@@ -5,7 +5,7 @@
 Gameplay building blocks that live in `EngineScene/Gameplay` (components and world API) and
 `Engine/Gameplay` (the play-mode systems `world.addGameplay` installs). Damage, hitboxes and
 interaction are described in [Tools.md](../Tools.md) ("Combat and interaction"); this page covers
-stats, abilities, targeting, threat and combat state, items, loot and vendors, MMO NPC behavior (aggro, leash, spawners, encounters), quests with per-player phasing, the HUD that shows them (HUD bindings), its minimap and world map, and the keybinds that drive it (Keybinds, at the end).
+stats, abilities, weapons and projectiles, targeting, threat and combat state, items, loot and vendors, MMO NPC behavior (aggro, leash, spawners, encounters), quests with per-player phasing, the HUD that shows them (HUD bindings), its minimap and world map, and the keybinds that drive it (Keybinds, at the end).
 
 stats, abilities, targeting, threat and combat state, items, loot and vendors, MMO NPC behavior (aggro, leash, spawners, encounters), quests with per-player phasing, social services (chat, friends, groups, guilds, mail) and the HUD that shows them (HUD bindings, at the end).
 
@@ -429,6 +429,146 @@ for the tab and [MCPTools.md](https://github.com/acro-game-engine/editor/blob/ma
 Visual Script nodes: Cast Ability, Cancel Cast, Interrupt Cast, Apply Aura, Remove Aura, Get Cast
 Bar, Get Cooldown, Has Aura, Get Crowd Control, and the events On Cast Start, On Cast End, On Aura
 Applied, On Aura Removed, On Combat Log.
+
+## Weapons and projectiles (Roadmap 6B)
+
+Weapons are data too: a `.weapon` file says how a gun, bow or launcher fires, kicks, scatters and
+reloads, what it shoots and which effects it plays. Damage goes through the same
+`World.applyDamage` as melee hitboxes and abilities' effects, so `Health` resistances, teams,
+invulnerability, hit effects, ragdolls and the combat log need nothing new. Sources:
+`EngineGameplay/Weapons/` (`WeaponDefinition.swift` the format and examples, `WeaponRuntime.swift`
+the deterministic handling, `WeaponWorld.swift` the component and world API),
+`EngineAssets/Assets/WeaponImporter.swift`, the play-mode system `EngineKit/Gameplay/WeaponSystem.swift`,
+`EngineNet/Net/WeaponNet.swift`, Visual Script nodes in `EngineKit/VisualScript/VisualScriptWeaponNodes.swift`.
+Tests: `Weapons6BTests` (engine), `Weapons6BToolsTests` (editor).
+
+### The `.weapon` file
+
+Every key is optional; files list what differs from the defaults.
+
+```json
+{
+  "name": "Assault Rifle",
+  "fireMode": "auto",
+  "fireRate": 600,
+  "damage": {"amount": 22, "falloffStart": 30, "falloffEnd": 70, "falloffMin": 0.6},
+  "recoil": {"pattern": [[1.0, 0], [1.1, 0.15], [1.2, 0.25], [1.0, -0.2]], "loop": 2, "horizontal": 0.12, "recovery": 9},
+  "spread": {"base": 0.4, "perShot": 0.22, "max": 3.5, "recovery": 6},
+  "ammo": {"magazine": 30, "item": "rifleRounds", "reloadTime": 2.1},
+  "effects": {"muzzle": "VFX/MuzzleFlash.vfx", "tracer": "VFX/Tracer.vfx", "impact": "VFX/Sparks.vfx", "fire": "Sounds/Rifle.sfx"},
+  "aim": {"ik": "Aim", "bones": ["spine", "chest", "upperArm.R"]}
+}
+```
+
+- **Fire modes**: `semi` (one shot per press, at most `fireRate`), `burst` (`burst.count` rounds
+  `burst.interval` apart per press; `fireRate` spaces the bursts), `auto` (at `fireRate` while
+  held; more than one shot in a long frame keeps the leftover time, so the rate doesn't depend on
+  the frame rate), `charge` (charges while held over `charge.time`, fires on release; below
+  `charge.minimum` nothing fires; damage scales up to `charge.damage` times, projectile speed from
+  `charge.minSpeed` times).
+- **Delivery**: `hitscan` (a ray per pellet, `range` long) or `projectile` (`projectile.speed`,
+  `gravity` times the world's, `radius`, `mass`, `lifetime`, a `prefab` drawn on the round,
+  `explosionRadius` for splash that falls off with distance, `continuous`). `pellets` per shot.
+- **Recoil**: angles in degrees, x up and y right. `pattern` is the kick of the 1st, 2nd, 3rd...
+  shot of a string, the last `loop` entries repeating past its end; `vertical` and a seeded random
+  ± `horizontal` are added to every shot, all times `scale`. The aim settles back at `recovery`
+  degrees a second once `recoveryDelay` passed, and a string starts over after `resetTime` without
+  a shot.
+- **Spread**: a cone (half angle) starting at `base`, growing `perShot`, capped at `max`, shrinking
+  `recovery` a second once `recoil.recoveryDelay` passed without a shot; times `aiming` while aiming down sights and `moving` while moving. Pellets
+  land at seeded uniform points in the cone, or at `pattern`'s fixed offsets (scaled with the cone).
+- **Ammo**: `magazine` (0: no magazine, shots come straight from the reserve), `perShot`, `item`
+  (the reserve is that item in the wielder's bags, so a wielder without an `Inventory` has none
+  and can't reload: clear `item` for NPCs and demos; empty: `Weapon.reserve`, -1 endless),
+  `reloadTime`, `reloadStyle` (`magazine`, or `single`: a round per `reloadTime`, and a press with
+  a round in stops the reload), `autoReload`, `startLoaded`.
+- **Damage**: `amount` per pellet, a damage `type`, `knockback`, and linear falloff from
+  `falloffStart` to `falloffEnd` meters down to `falloffMin` times.
+- **Hooks**: `effects` (VFX are `.vfx` files or prefabs, sounds `.sfx` or audio files):
+  `muzzle`, `tracer`, `impact`, `fire`, `reload`, `empty`, `charge`, the `muzzleBone` shots and the
+  muzzle effect come from (an entity of that name under the wielder, such as a socket on the
+  weapon's visual; else the aim's origin) and `lifetime`. `aim`: the IK node (`ik`, an `aim`
+  node on the wielder's `Animator`, made from `bones` when the Animator has none of that name), its
+  `weight` and the `distance` ahead its target goes.
+- `seed` mixes into each wielder's seed.
+
+### Determinism
+
+`WeaponRuntime` is one wielder's handling as a value stepped by time: trigger, cooldowns, bursts,
+charge, magazine and reloads, recoil and spread. It has no world access, so a server, a
+predicting client and tests run the same code. A shot's random parts come from a hash
+(SplitMix64) of the runtime's seed, the shot's number and the pellet, not from a running
+generator: the same seed and the same presses give the same shots. A wielder's seed mixes the
+weapon's, the component's, the entity's id (the same on a server and its clients) and the item
+instance.
+
+### Wielders, items and ammo
+
+A `Weapon` component makes an entity a wielder: `weapon` (a `.weapon` path; empty: the weapon of
+the item equipped in `slot`, else in mainHand, ranged, offHand), `reserve`, `aimHeight`,
+`playerInput`, `useCamera`, `seed`. Item tables have a `weapon` column (`ItemDefinition.weapon`;
+warned when the item's slot isn't a hand or ranged slot or the file isn't a `.weapon`), so a
+weapon is an inventory item: equip it and the wielder fires it, its visual hangs on the hand bone
+like any equipment, and each item instance keeps the rounds in its magazine while another weapon is
+out. Reloads take the `ammo.item` from the bags (`World.takeItems`).
+
+### Code
+
+```swift
+world.weapons.register(WeaponExamples.assaultRifle, as: "Weapons/Rifle.weapon")   // or read from files
+world.add(Weapon(weapon: "Weapons/Rifle.weapon", playerInput: true), to: player)
+world.aimWeapon(npc, origin: eye, direction: target - eye)
+world.setTrigger(true, for: npc)                     // fires as its mode says while the "weapons" system runs
+let result = world.fireWeapon(npc)                   // or one shot now: hits, failure (cooldown, reloading, empty)
+world.reloadWeapon(npc)
+let status = world.weaponStatus(of: player)          // loaded / magazine, reserve, reloading, charge, spread, recoil
+for event in world.weapons.events(after: last) { … } // fired, hit, impact, projectileLaunched, empty, reloadStarted, reloaded…
+```
+
+The play-mode "weapons" system (`WeaponSystem`, `world.gameplay?.weapons`) reads the `fire`,
+`aimDownSights` and `reload` actions for `playerInput` wielders (aiming from `aimHeight` above
+them through what the camera's center looks at), calls `updateWeapons`, resolves hitscan against
+hurtboxes (head shots by multiplier) and a physics raycast (bodies of units with hurtboxes are
+skipped so the hurtboxes decide), launches projectiles as dynamic sphere bodies with
+`RigidBody.continuous` (a fast round is swept each step and stops at the first wall instead of
+tunneling) and reports what they hit, plays the effects hooks and points the aim IK node.
+
+### Networking
+
+Server-authoritative over the typed message path (`NetGameplayServices.weapons`,
+`NetWeaponServer` / `NetWeaponClient`, made by `NetGameplayServer` / `NetGameplayClient`). The
+client world is a mirror (`weapons.isAuthority = false`): its own player's runtime runs locally, so
+ammo, recoil, spread and the **muzzle effects are predicted** (they play in the frame of the
+press); it resolves no hits and launches nothing. Each shot goes out as `WeaponFireRequest`
+(origin, the aim with recoil, charge, and the client's view time `NetClient.renderTime`). The
+server checks it (a weapon, the cooldown within `cooldownTolerance` for jitter, ammo, an origin
+within `originTolerance` of the player) and fires it with `fireWeapon`; **hitscan is lag
+compensated**: the server records every enabled hurtbox each update for `historyLength` seconds and
+tests the shot against them as they were at the client's view time (blended between the two
+recorded ticks around it, at most `maxRewind` = 0.5 s back). It replies `WeaponFireReply` (accepted,
+or the failure with the server's magazine and shot count, which a refused client adopts) and sends
+every shot, hit, impact, projectile and reload to the clients the shooter is relevant to as
+`WeaponEventsMessage`; a client skips its own player's shots and reloads, which it already showed.
+Reloads a client starts go up as `WeaponReloadRequest`. Health replicates as usual.
+
+`Weapons6BTests.netFiring6B…` runs a server and client in process with 100 ms latency each way: the
+shot and the magazine change on the client at once; the server rewinds about 0.24 s to where the
+client saw a target strafing at 8 m/s and hits; with the rewind off the same aim misses; a shot
+from far from the player is refused and the client's magazine follows the server's.
+
+Not done: projectiles aren't rewound (they fly in the server's present) and clients don't predict
+projectiles in flight, only the shot that launched them.
+
+### Tools, tab and Visual Script
+
+`weapon.new` (from `weapon.examples`), `weapon.get`, `weapon.set`, `weapon.edit`, `weapon.open`,
+`weapon.preview` (the recoil path and spread of a simulated string of shots) and the Weapon tab; see
+[Builders.md](https://github.com/acro-game-engine/editor/blob/main/docs/Builders.md) and
+[MCPTools.md](https://github.com/acro-game-engine/editor/blob/main/docs/MCPTools.md).
+
+Visual Script nodes: Set Trigger, Fire Weapon, Aim Weapon, Reload Weapon, Set Weapon, Get Weapon,
+and the events On Weapon Fired, On Weapon Hit (on the shooter and the victim) and On Weapon
+Reloaded.
 
 ## Targeting, threat and combat state (ACRO_NEEDS 9)
 

@@ -27,11 +27,14 @@ public final class GameplaySystems {
     public let combat: CombatSystem
     public let interaction: InteractionSystem
     public let feel: GameFeel
+    /// Weapons: player input, shots, projectiles, effects and aim IK (WeaponSystem.swift, Roadmap 6B).
+    public let weapons: WeaponSystem
 
-    init(combat: CombatSystem, interaction: InteractionSystem, feel: GameFeel) {
+    init(combat: CombatSystem, interaction: InteractionSystem, feel: GameFeel, weapons: WeaponSystem) {
         self.combat = combat
         self.interaction = interaction
         self.feel = feel
+        self.weapons = weapons
     }
 
     /// The "attributes" system: stats, modifiers and resource pools (EngineScene/Gameplay/Attributes.swift).
@@ -70,7 +73,7 @@ public final class GameplaySystems {
     /// The system names `addGameplay` adds.
     public static let systemNames = [attributesSystemName, abilitiesSystemName, targetingSystemName, mobsSystemName, itemsSystemName, lootSystemName,
                                      questsSystemName, mapSystemName, InteractionSystem.systemName,
-                                     InteractionSystem.devicesSystemName, CombatSystem.systemName, GameFeel.systemName]
+                                     InteractionSystem.devicesSystemName, WeaponSystem.systemName, CombatSystem.systemName, GameFeel.systemName]
 }
 
 extension GameplaySystems {
@@ -114,7 +117,9 @@ extension World {
     /// Adds the gameplay systems: "mobs" (`.update`, after "targeting": MMO NPC aggro, leash,
     /// evade, fleeing, spawners and encounter areas), "attributes" (`.update`: recomputes changed stats, regenerates
     /// resource pools, stat tables read from `assets`), "abilities" (`.update`: casts, cooldowns,
-    /// projectiles, auras and pets; `.ability` / `.aura` files read from `assets`), "items" (`.update`:
+    /// projectiles, auras and pets; `.ability` / `.aura` files read from `assets`), "weapons" (`.update`:
+    /// player fire / reload / aim input, shots, physics projectiles with continuous collision, muzzle, tracer and
+    /// impact effects, aim IK; `.weapon` files read from `assets`), "items" (`.update`:
     /// item tables read from `assets`, equipment stats and visuals), "interaction" and "interaction.devices" (`.update`: focus,
     /// prompts and uses from `input`; doors, levers and lids swinging), "combat" and "gameFeel"
     /// (`.lateUpdate`, after animation and ragdoll poses: hitboxes against hurtboxes, hit
@@ -127,8 +132,11 @@ extension World {
         GameplayComponents.register()
         let feel = GameFeel()
         let systems = GameplaySystems(combat: CombatSystem(feel: feel, assets: assets, physics: physics, startingAfter: combat.lastSequence),
-                                      interaction: InteractionSystem(input: input), feel: feel)
+                                      interaction: InteractionSystem(input: input), feel: feel,
+                                      weapons: WeaponSystem(input: input, assets: assets, physics: physics, startingAfter: weapons.lastSequence))
         useStatTables(from: assets)
+        useWeapons(from: assets)
+        systems.weapons.install(on: self)
         useAbilities(from: assets)
         useFactions(from: assets)
         useLineOfSight(physics)
@@ -160,6 +168,7 @@ extension World {
         addSystem(GameplaySystems.mapSystemName, stage: .update) { world in world.updateMapDiscovery() }
         addSystem(InteractionSystem.systemName, stage: .update) { world in systems.interaction.update(world) }
         addSystem(InteractionSystem.devicesSystemName, stage: .update) { world in systems.interaction.updateDevices(world) }
+        addSystem(WeaponSystem.systemName, stage: .update) { world in systems.weapons.update(world) }
         addSystem(CombatSystem.systemName, stage: .lateUpdate) { world in systems.combat.update(world) }
         addSystem(GameFeel.systemName, stage: .lateUpdate) { world in systems.feel.update(world) }
         GameplayAttachment.set(systems, for: self)
@@ -171,6 +180,7 @@ extension World {
         if let systems = gameplay {
             systems.interaction.reset(self)
             systems.feel.reset(self)
+            systems.weapons.reset(self)
         }
         for name in GameplaySystems.systemNames { removeSystem(named: name) }
         removeSystem(named: World.appearanceSystemName)
