@@ -581,11 +581,11 @@ public final class UIBuildView: Widget {
             widget = stack
         case .label:
             if spec.shadow {
-                let label = IconLabel(spec.text, fontSize: fontSize, name: spec.id)
+                let label = IconLabel(spec.localizedText(), fontSize: fontSize, name: spec.id)
                 label.color = textColor
                 widget = label
             } else {
-                let label = Label(spec.text, name: spec.id)
+                let label = Label(spec.localizedText(), name: spec.id)
                 label.color = textColor
                 label.fontSize = fontSize
                 label.wraps = spec.wrap
@@ -602,7 +602,7 @@ public final class UIBuildView: Widget {
             image.tint = textColor ?? .white
             widget = image
         case .button:
-            let button = Button(spec.text, role: spec.primary ? .primary : .normal, name: spec.id)
+            let button = Button(spec.localizedText(), role: spec.primary ? .primary : .normal, name: spec.id)
             button.action = { [unowned self] in
                 if let current = build.widget(spec.id) { send(current) }
             }
@@ -640,7 +640,7 @@ public final class UIBuildView: Widget {
             if spec.width == nil { slider.style.minWidth = 160 * layoutScale }
             widget = slider
         case .toggle:
-            let toggle = Checkbox(spec.text, isOn: spec.on, kind: spec.toggleStyle == .switch ? .toggleSwitch : .checkbox, name: spec.id)
+            let toggle = Checkbox(spec.localizedText(), isOn: spec.on, kind: spec.toggleStyle == .switch ? .toggleSwitch : .checkbox, name: spec.id)
             toggle.onChange = { [unowned self] on in inputChanged(spec.id, to: .bool(on), sends: true) }
             if textColor != nil || fontSize != nil {
                 var style = UIWidgetStyle()
@@ -701,7 +701,8 @@ public final class UIBuildView: Widget {
                 var maximum = Double(spec.max)
                 if !spec.maxBind.isEmpty, let bound = UIBuild.number(UIBuild.lookup(spec.maxBind, in: values)), bound > 0 { maximum = bound }
                 bar.value = maximum > 0 ? Float(raw / maximum) : 0
-                bar.text = spec.text.isEmpty ? nil : UIBuild.fill(spec.text, values: values)
+                let barText = spec.localizedText()
+                bar.text = barText.isEmpty ? nil : UIBuild.fill(barText, values: values)
             case .image:
                 guard let image = widget as? UIBuildImage else { continue }
                 if !spec.bind.isEmpty, case .string(let path)? = UIBuild.lookup(spec.bind, in: values) { image.path = path } else { image.path = spec.image }
@@ -709,7 +710,7 @@ public final class UIBuildView: Widget {
                 if !spec.bind.isEmpty, let number = UIBuild.number(values[spec.bind]) { (widget as? Slider)?.setValue(Float(number)) }
             case .toggle:
                 guard let toggle = widget as? Checkbox else { continue }
-                toggle.title = UIBuild.fill(spec.text, values: values)
+                toggle.title = UIBuild.fill(spec.localizedText(), values: values)
                 if !spec.bind.isEmpty, values[spec.bind] != nil { toggle.isOn = UIBuild.truthy(values[spec.bind]) }
             case .textField:
                 guard let field = widget as? TextField, !spec.bind.isEmpty, let value = values[spec.bind] else { continue }
@@ -728,6 +729,8 @@ public final class UIBuildView: Widget {
     }
 
     private var appliedUserScale: Float = 1
+    /// The `Localization.current.revision` the text was last shown for.
+    private var appliedLocalization = Localization.current.revision
 
     /// Links focusable widgets for the arrow keys / D-pad: the layout's `navigation` order
     /// (through the widgets showing now, wrapping), then each widget's own `navUp`… overrides.
@@ -757,11 +760,13 @@ public final class UIBuildView: Widget {
         }
     }
 
-    /// A label's or button's text: its `{key}` placeholders filled, else the bound value, else the text as written.
+    /// A label's or button's text (in the player's language when it has a `textKey`): its
+    /// `{key}` placeholders filled, else the bound value, else the text as written.
     static func text(of spec: UIBuildWidget, values: [String: JSONValue]) -> String {
-        if !UIBuild.placeholders(in: spec.text).isEmpty { return UIBuild.fill(spec.text, values: values) }
-        if !spec.bind.isEmpty { return UIBuild.lookup(spec.bind, in: values).map(UIBuild.display) ?? spec.text }
-        return spec.text
+        let text = spec.localizedText()
+        if !UIBuild.placeholders(in: text).isEmpty { return UIBuild.fill(text, values: values) }
+        if !spec.bind.isEmpty { return UIBuild.lookup(spec.bind, in: values).map(UIBuild.display) ?? text }
+        return text
     }
 
     // MARK: Widget
@@ -844,6 +849,12 @@ public final class UIBuildView: Widget {
     }
 
     public override func draw(_ list: UIDrawList, theme: UITheme) {
+        if appliedLocalization != Localization.current.revision {
+            // The language (or the string tables) changed: show the text again.
+            appliedLocalization = Localization.current.revision
+            applyValues()
+            setNeedsLayout()
+        }
         if let context {
             if let last = lastTime { advance(by: context.time - last) }
             lastTime = isAnimating ? context.time : nil

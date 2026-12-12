@@ -20,15 +20,17 @@ public enum KeybindGlyphStyle: String, Hashable, Sendable, CaseIterable, Codable
 
 /// How a binding is written for players: long ("Shift + 1", "Left Mouse + Right Mouse",
 /// "LB + X") for the settings screen, short ("S1", "C-2", "A-F", "M4", "MwU", "LB+X") for
-/// action bar corners. English by default; `strings` replaces any name for another language
-/// (fill it from the game's localization table: keys are "key.space", "mouse.left",
-/// "wheel.up", "pad.south.xbox" / "pad.south", "axis.leftTrigger+", "mod.shift", and
-/// "short.…" for short forms, e.g. "short.mod.shift" = "U" in German).
+/// action bar corners. English by default; `strings`, then `Localization.current` (the game's
+/// `.strings` tables), replace any name for another language. Keys are "key.space",
+/// "mouse.left", "wheel.up", "pad.south.xbox" / "pad.south", "axis.leftTrigger+", "mod.shift",
+/// and "short.…" for short forms, e.g. "short.mod.shift" = "U" in German.
 public enum KeybindNames {
     /// Replacement names (see the type's notes). Set at startup; read on the main actor.
     nonisolated(unsafe) public static var strings: [String: String] = [:]
 
-    private static func lookup(_ key: String, _ english: String) -> String { strings[key] ?? english }
+    private static func lookup(_ key: String, _ english: String) -> String {
+        strings[key] ?? Localization.current.text(key) ?? english
+    }
 
     // MARK: Whole bindings
 

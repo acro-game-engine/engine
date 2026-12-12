@@ -17,7 +17,10 @@ import EngineScene
 /// positioning) is out of scope. A scalar the font lacks is looked up in its `fallbacks` (in
 /// order; `TextLayout` records which font each glyph came from), else renders as `.notdef`.
 /// `bundledUI()` gets the platform's fallbacks for CJK, Hangul, Hebrew, Arabic, symbols and
-/// emoji (`Font.systemFallbackPaths`), loaded the first time a scalar needs them. Color emoji
+/// emoji (`Font.systemFallbackPaths`), loaded the first time a scalar needs them. The current
+/// language's fallback fonts (`Localization.current.fallbackFonts`, from the `.strings` files'
+/// `fonts`) are searched before the others, so Japanese text takes Japanese glyph shapes for
+/// the Han characters Chinese shares; they follow the language as it changes. Color emoji
 /// come from `sbix` PNG bitmaps (Apple Color Emoji); other color formats (COLR, CBDT) show their
 /// outline glyphs when the font has them. Right-to-left runs can be shown in visual order with
 /// `TextLayout`'s `rightToLeft` (no full bidi algorithm).
@@ -77,12 +80,52 @@ public final class Font {
     /// `TextLayout` stores which one each glyph came from (`PositionedGlyph.fallback`).
     public var fallbacks: [Font] {
         get { loadFallbacksIfNeeded(); return loadedFallbacks }
-        set { loadedFallbacks = newValue; pendingFallbackPaths = []; fallbackCache.removeAll() }
+        set {
+            loadedFallbacks = newValue
+            pendingFallbackPaths = []
+            fallbackCache.removeAll()
+            languageFontIndex = [:]
+            languageRevision = nil
+        }
     }
     private var loadedFallbacks: [Font] = []
     /// Font files loaded as fallbacks the first time a scalar is missing.
     private var pendingFallbackPaths: [(path: String, index: Int)] = []
     private var fallbackCache: [UInt32: UInt8] = [:]
+    /// The language fonts loaded so far: file path → index in `loadedFallbacks` (they are
+    /// appended, never removed, so glyphs laid out earlier keep pointing at the right font).
+    private var languageFontIndex: [String: Int] = [:]
+    /// The fallbacks searched first for the current language (indices in `loadedFallbacks`).
+    private var preferredFallbacks: [Int] = []
+    /// The `Localization.current.revision` `preferredFallbacks` was worked out for.
+    private var languageRevision: Int?
+    /// Whose language picks the preferred fallbacks (nil: `Localization.current`).
+    public var localization: Localization? { didSet { languageRevision = nil } }
+
+    /// The fallback fonts of the current language (and of the languages it falls back to),
+    /// loaded the first time they are needed.
+    private func syncLanguageFallbacks() {
+        let localization = self.localization ?? Localization.current
+        guard languageRevision != localization.revision else { return }
+        languageRevision = localization.revision
+        var preferred: [Int] = []
+        #if !os(WASI)
+        for language in localization.fallbackChain(for: localization.language) {
+            for path in localization.fallbackFonts[language] ?? [] {
+                var index = languageFontIndex[path]
+                if index == nil, loadedFallbacks.count < 254, FileManager.default.fileExists(atPath: path),
+                   let font = try? Font(contentsOf: URL(fileURLWithPath: path)), !font.hasCFFOutlines {
+                    loadedFallbacks.append(font)
+                    index = loadedFallbacks.count - 1
+                    languageFontIndex[path] = index
+                }
+                if let index, !preferred.contains(index) { preferred.append(index) }
+            }
+        }
+        #endif
+        if preferred != preferredFallbacks { fallbackCache.removeAll() }
+        preferredFallbacks = preferred
+    }
 
     /// Adds font files to load as fallbacks the first time a scalar needs them (missing files are skipped).
     public func addLazyFallbacks(_ paths: [(path: String, index: Int)]) {
@@ -118,11 +161,14 @@ public final class Font {
     public func glyphWithFallback(for scalar: Unicode.Scalar) -> (glyph: Glyph, fallback: UInt8) {
         let own = glyph(for: scalar)
         if own != 0 || scalar.value < 0x80 { return (own, 0) }
+        syncLanguageFallbacks()
         if let cached = fallbackCache[scalar.value] {
             return cached == 0 ? (0, 0) : (resolve(cached).glyph(for: scalar), cached)
         }
         loadFallbacksIfNeeded()
-        for (k, font) in loadedFallbacks.enumerated() {
+        let order = preferredFallbacks + loadedFallbacks.indices.filter { !preferredFallbacks.contains($0) }
+        for k in order {
+            let font = loadedFallbacks[k]
             let g = font.glyph(for: scalar)
             if g != 0, font.hasOutline(g) || font.hasColorBitmap(g) {
                 fallbackCache[scalar.value] = UInt8(k + 1)

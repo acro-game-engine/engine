@@ -3774,6 +3774,60 @@ Gaps (honest):
 - No GPU-side breakdown inside a pass (no per-draw timing), and no CPU timeline merged into the
   panel (the debug overlay's `ProfilerTimeline` stays separate).
 
+### Localization and the Strings Builder (`.strings`, `Localization.current`, Roadmap 4C)
+
+A `.strings` file is a string table: `baseLanguage` (default "en"), `languages`, `fonts` (a fallback
+font per language, a path under `Assets/`) and `strings`, each `{key, comment, values}` where a
+value is text or plural forms (`{"one": "{count} item", "other": "{count} items"}`). Text uses
+`{name}` placeholders. `StringTable` (EngineAssets) decodes, edits (`StringTableEdit`), checks
+(`validate`: bad language codes, duplicate keys, plural forms a language lacks or doesn't use,
+placeholders a translation drops or adds, untranslated strings per language, missing fonts) and
+converts to CSV (`StringTableCSV`, RFC 4180 quoting: commas, quotes and newlines in cells; plurals
+as `key#one` rows; merge or replace on import, new language columns are added).
+
+At runtime `Localization.current` (EngineCore) holds every table merged. `text(key, count:,
+arguments:)` looks a key up in the language's fallback chain (`pt-BR` → `pt` → the base language),
+picks the plural form with the CLDR rules (`PluralRules`: 19 rule families; unlisted languages use one/other,
+operands n/i/v/f/t so "1.0" is plural in English), and fills placeholders. `setLanguage` switches at
+runtime and notifies listeners (`onChange`); with no language set, the system's preferred language
+is matched (`ACRO_LANGUAGE` overrides; the web uses "en"). Strings `add`ed from code sit in their own
+source and win over files, which reload on import. `World.addLocalizationSystem` (added by scene
+playback and the editor's play mode) loads the tables and follows reimports; `KeybindNames` looks
+its key names up there too.
+
+Builder hooks: Dialogue lines' and options' `key` show the key's text (DialogueRunner uses
+`Localization.current` when no `localize` closure is set); UI Builder widgets take a `textKey`
+(labels, buttons, bars, toggles; `{value}` placeholders in the translation still bind, and the view
+redraws when the language changes); Timeline has a `subtitle` track kind (`text`, `key`, `speaker`,
+`duration`; `TimelinePlayer.subtitle`, shown by `GameUILayer` at the bottom of the screen unless
+the player turned subtitles off). The Dialogue, UI and Timeline checkers warn "localization: …" for
+keys no table has and keys untranslated into a table's languages, only when the project has a
+string table.
+
+Fonts: `Font.localization` (default `.current`) puts the current language's fallback fonts (from
+the tables' `fonts`, its whole fallback chain) ahead of the bundled fallbacks, so a Japanese font
+draws kanji the main font lacks in Japanese while Chinese keeps its own. Fonts are appended, never
+removed, so glyph atlas pages stay valid across switches. `TextImage` (EngineText) draws text into
+an `Image` on the CPU from the SDF atlas, for previews without a GPU.
+
+Editor: the Strings tab (a row per key with a cell per language, untranslated cells marked, plural
+forms, filter and Untranslated toggle, languages and fonts, the preview language, CSV import and
+export, problems) and tools `strings.new`, `get`, `set`, `edit`, `open`, `preview` (a PNG of the
+table as each language draws), `export`, `import`, `language` (what play mode and previews show),
+`check` (keys used by every `.dialogue`, `.ui` and `.timeline` against the tables: missing,
+untranslated, unused) and `examples`. Tests: `LocalizationPluralTests`, `LocalizationLookupTests`,
+`StringTableTests`, `StringTableAssetTests`, `LocalizationFontTests`, plus cases in `DialogueTests`,
+`TimelineTests`, `UIBuildTests`; editor `StringsToolsTests`.
+
+Gaps (honest):
+- No complex text shaping or bidi: Arabic and Indic scripts draw as unjoined glyphs, and right to
+  left text draws left to right.
+- Language fonts aren't cooked into asset packs (`fontFileURL` is nil in a pack), so cooked games
+  use the bundled fallbacks only.
+- A dialogue line already on screen keeps its text when the language changes (the next line is
+  translated); UI layouts and subtitles update at once.
+- No number, date or list formatting per language; `{count}` is written as the number.
+
 ## Follow-ups
 
 Connections between builders: all of the 0.15.0 list is done in 0.16.0 (`.sprite` tile sets,

@@ -79,6 +79,31 @@ private let hud = """
         #expect(UIBuild.number(.string(" 4 ")) == 4)
     }
 
+    @MainActor @Test func textKeysShowTheLocalizedTextAndAreChecked() throws {
+        let build = try decode(#"{"widgets": [{"id": "play", "type": "button", "text": "Play", "textKey": "loc4c.ui.play"}, {"id": "hp", "type": "label", "text": "HP {hp}", "textKey": "loc4c.ui.hp"}]}"#)
+        #expect(build.widgets[0].textKey == "loc4c.ui.play")
+        #expect(try decode(String(decoding: build.fileData(), as: UTF8.self)) == build)
+        #expect(build.localizationKeys == ["loc4c.ui.play", "loc4c.ui.hp"])
+        let loc = Localization(baseLanguage: "en", language: "de")
+        #expect(build.widgets[0].localizedText(loc) == "Play")
+        loc.add(["loc4c.ui.play": "Spielen"], language: "de")
+        #expect(build.widgets[0].localizedText(loc) == "Spielen")
+        // The view shows the game's strings (a key only this test uses, removed after).
+        let current = Localization.current
+        current.add(["loc4c.ui.hp": .text("LP {hp}")], language: current.language, source: "loc4c.uiTest")
+        defer { current.removeAll(source: "loc4c.uiTest") }
+        #expect(UIBuildView.text(of: build.widgets[1], values: ["hp": .int(9)]) == "LP 9")
+        #expect(UIBuildView.text(of: build.widgets[0], values: [:]) == "Play")
+
+        let project = try makeProject()
+        defer { try? FileManager.default.removeItem(at: project.root) }
+        let assets = AssetDatabase(project: project)
+        assets.refresh()
+        try assets.createStringTable(StringTable(baseLanguage: "en", languages: ["en"], strings: [
+            StringTableEntry(key: "loc4c.ui.play", texts: ["en": "Play"])]), at: "ui.strings")
+        #expect(assets.uiBuildIssues(build).map(\.description) == ["localization: no string table has the key 'loc4c.ui.hp' (the text written here shows)"])
+    }
+
     @Test func keysAndEvents() throws {
         let build = try decode(hud)
         #expect(build.valueKeys == ["alive", "health", "score"])

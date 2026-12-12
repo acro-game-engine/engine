@@ -94,6 +94,11 @@ public final class GameUILayer {
     public private(set) var settingsScreen: GameSettingsScreen?
     /// Where the settings screen saves (nil: not saved).
     public var settingsStore: SettingsStore<GameSettings>?
+    /// Whether the subtitles of playing timelines (subtitle tracks) show at the bottom of the
+    /// screen. They also hide while the player's saved settings turn Subtitles off.
+    public var showsSubtitles = true
+    /// The label showing a timeline's subtitle, while one shows (`TimelinePlayer.subtitle`).
+    public private(set) var subtitleLabel: Label?
 
     /// Loads the player's keybind overrides from this device's user data folder (`KeybindStore`)
     /// and saves their changes there from now on.
@@ -354,6 +359,39 @@ public final class GameUILayer {
             keybindActions?.update()
         }
         updateGameplayHUD()
+        updateSubtitles()
+    }
+
+    /// Shows the first playing timeline's subtitle (in the player's language) at the bottom of the screen.
+    func updateSubtitles() {
+        guard let world else { return }
+        let line = showsSubtitles && settingsStore?.values.subtitles != false ? world.timelineSubtitles().first?.line : nil
+        guard let line, !line.isEmpty else {
+            if let label = subtitleLabel {
+                remove(label)
+                subtitleLabel = nil
+            }
+            return
+        }
+        let label: Label
+        if let shown = subtitleLabel {
+            label = shown
+        } else {
+            label = Label(line, name: "timelineSubtitle")
+            label.wraps = true
+            label.alignment = .center
+            label.isHitTestable = false
+            label.fontSize = 22
+            label.color = UIColor(1, 1, 1, 1)
+            label.background = UIColor(0, 0, 0, 0.55)
+            label.cornerRadius = 6
+            label.padding = EdgeInsets(top: 6, left: 14, bottom: 6, right: 14)
+            label.style.maxWidth = 900
+            label.style.position = .absolute(UIAnchor.bottom.anchors(offset: Vec2(0, 48)))
+            subtitleLabel = label
+            add(label, order: 90)
+        }
+        if label.text != line { label.text = line }
     }
 
     /// Renders the live top-down view the minimap shows where no zone map is baked (ACRO_NEEDS

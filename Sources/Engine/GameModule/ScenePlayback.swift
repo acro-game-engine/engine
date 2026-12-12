@@ -139,6 +139,8 @@ public final class ScenePlayback {
 
     private func addSystems() {
         runtime.apply(to: world)
+        // Localization: the project's `.strings` files in `Localization.current`, reloaded as they change.
+        world.addLocalizationSystem(assets: assets)
         if world.needsPhysics {
             let physics = PhysicsWorld()
             runtime.apply(to: physics)
@@ -215,6 +217,7 @@ public final class ScenePlayback {
         spatialAudio?.remove()
         spatialAudio = nil
         world.removeDialogueSystem()
+        world.removeLocalizationSystem()
         world.removeGameUI()
         gameUI = nil
         timelines?.remove()
