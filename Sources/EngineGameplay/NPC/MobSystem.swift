@@ -157,11 +157,16 @@ extension World {
             }
         }()
         var best: (Entity, Float)?
+        // Roadmap 7B: with `usePerception`, only what its Perception is aware of (no all-around sight test).
+        let perceived: (state: PerceptionState?, threshold: Float)? = behavior.usePerception
+            ? get(Perception.self, for: mob).map { (get(PerceptionState.self, for: mob), $0.awareThreshold) } : nil
         for (unit, isPlayer) in list where unit != mob {
             guard isPlayer || behavior.aggroOnNPCs, reaction(mob, unit) == .hostile, !isEvading(unit), isVisible(mob, toPlayer: unit) else { continue }
             let d = length(abilityPosition(unit) - here)
             guard d <= aggroRadius(of: mob, against: unit), d < (best?.1 ?? .infinity) else { continue }
-            if behavior.lineOfSight, !hasLineOfSight(mob, unit) { continue }
+            if let perceived {
+                guard let state = perceived.state, state.awareness(of: unit) >= perceived.threshold || state.awareness(of: damageable(unit) ?? unit) >= perceived.threshold else { continue }
+            } else if behavior.lineOfSight, !hasLineOfSight(mob, unit) { continue }
             best = (unit, d)
         }
         return best?.0

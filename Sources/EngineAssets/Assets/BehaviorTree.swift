@@ -97,15 +97,15 @@ public enum BehaviorNodeKind: String, Codable, CaseIterable, Sendable {
     // Decorators.
     case invert, `repeat`, cooldown, succeed
     // Conditions.
-    case canSeeTarget, withinRange, healthBelow, checkBlackboard
+    case canSeeTarget, withinRange, healthBelow, checkBlackboard, perceive
     // Actions.
-    case moveTo, patrol, chase, flee, attack, wait, playAnimation, setBlackboard, custom
+    case moveTo, patrol, chase, flee, attack, wait, playAnimation, setBlackboard, search, custom
 
     public var category: BehaviorNodeCategory {
         switch self {
         case .sequence, .selector, .parallel: .composite
         case .invert, .repeat, .cooldown, .succeed: .decorator
-        case .canSeeTarget, .withinRange, .healthBelow, .checkBlackboard: .condition
+        case .canSeeTarget, .withinRange, .healthBelow, .checkBlackboard, .perceive: .condition
         default: .action
         }
     }
@@ -126,6 +126,7 @@ public enum BehaviorNodeKind: String, Codable, CaseIterable, Sendable {
         case .withinRange: "The target is within range meters."
         case .healthBelow: "The blackboard number at key (default health) is below value."
         case .checkBlackboard: "Compares the blackboard value at key with value (op: == != < <= > >= set unset)."
+        case .perceive: "The entity's Perception is aware of something (level aware, alert or any; through sense any, sight or hearing). Writes what it is to key and where to positionKey."
         case .moveTo: "Walks to position (or the vector or entity at key) and succeeds on arrival."
         case .patrol: "Walks the points in order, waiting at each; loops forever (running) unless loop is off."
         case .chase: "Walks toward the target; succeeds within stopDistance, fails if it gets farther than giveUpDistance (0: never) or there is no target."
@@ -134,6 +135,7 @@ public enum BehaviorNodeKind: String, Codable, CaseIterable, Sendable {
         case .wait: "Waits seconds (plus up to randomness more), then succeeds."
         case .playAnimation: "Plays an Animator state or SpriteAnimator clip named animation; with duration, runs that long first."
         case .setBlackboard: "Sets the blackboard value at key to value, then succeeds."
+        case .search: "Walks to random reachable spots within radius of the position (or entity) at key, pausing at each, for seconds; then succeeds (fails without a position)."
         case .custom: "Runs the leaf game code registered with BehaviorTreeLeaves.register(leaf); its other parameters are passed along."
         }
     }
@@ -159,6 +161,12 @@ public enum BehaviorNodeKind: String, Codable, CaseIterable, Sendable {
                     BehaviorParamSpec("lineOfSight", .bool, true, "With physics, a collider between the eyes and the target blocks the view"),
                     BehaviorParamSpec("eyeHeight", .number, 1, "Height of the eyes above the entity's origin")]
         case .withinRange: return [target, BehaviorParamSpec("range", .number, 2, "Meters")]
+        case .perceive:
+            return [BehaviorParamSpec("level", .choice, "aware", "How sure: aware (awareThreshold), alert (alertThreshold) or any memory", options: ["aware", "alert", "any"]),
+                    BehaviorParamSpec("sense", .choice, "any", "Through which sense it was last sensed", options: ["any", "sight", "hearing"]),
+                    BehaviorParamSpec("seen", .bool, false, "Only what is in sight right now"),
+                    BehaviorParamSpec("key", .key, "perceivedTarget", "Blackboard key the stimulus's entity is written to (removed for a sound with no source)"),
+                    BehaviorParamSpec("positionKey", .key, "lastKnownPosition", "Blackboard key its last known position is written to")]
         case .healthBelow:
             return [BehaviorParamSpec("key", .key, "health", "Blackboard number to test"),
                     BehaviorParamSpec("value", .number, 30, "Threshold")]
@@ -198,6 +206,12 @@ public enum BehaviorNodeKind: String, Codable, CaseIterable, Sendable {
         case .setBlackboard:
             return [BehaviorParamSpec("key", .key, "", "Blackboard key"),
                     BehaviorParamSpec("value", .text, .null, "New value (number, bool, text, [x, y, z]; null removes it)")]
+        case .search:
+            return [BehaviorParamSpec("key", .key, "lastKnownPosition", "Blackboard key holding the spot (vector or entity) to search around"),
+                    BehaviorParamSpec("radius", .number, 6, "Meters around the spot"),
+                    BehaviorParamSpec("seconds", .number, 10, "How long to search"),
+                    BehaviorParamSpec("pause", .number, 1, "Seconds to look around at each spot"),
+                    speed, BehaviorParamSpec("arriveDistance", .number, 0.5, "Meters from a spot that count as arrived")]
         case .custom:
             return [BehaviorParamSpec("leaf", .text, "", "Name the game registered the leaf under")]
         }

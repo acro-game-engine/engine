@@ -65,7 +65,8 @@ public struct MobBehavior: Component, Equatable, Sendable {
          "fleeTime": FieldHints(range: 0...60, step: 0.5, tooltip: "Seconds it runs before turning back"),
          "fleeHelpRadius": FieldHints(range: 0...100, step: 0.5, tooltip: "Friendly mobs this close join the fight when it flees"),
          "patrolPath": FieldHints(tooltip: "A .path (Path Builder spline) or registered route it walks while idle"),
-         "patrolWait": FieldHints(range: 0...60, step: 0.5, tooltip: "Seconds it pauses at each of the path's control points")]
+         "patrolWait": FieldHints(range: 0...60, step: 0.5, tooltip: "Seconds it pauses at each of the path's control points"),
+         "usePerception": FieldHints(tooltip: "With a Perception component: pulls only units it has seen or heard (its sight cone and memory), instead of a line-of-sight check all around")]
     }
 
     public var aggressive: Bool
@@ -88,12 +89,16 @@ public struct MobBehavior: Component, Equatable, Sendable {
     public var fleeHelpRadius: Float
     public var patrolPath: String
     public var patrolWait: Float
+    /// Aggro through `Perception` (Roadmap 7B): with a `Perception` component the mob pulls only
+    /// units its perception is aware of (`awareThreshold`; seen in its cone or heard), still
+    /// within the aggro radius, instead of testing line of sight all around. Off by default.
+    public var usePerception: Bool
 
     public init(aggressive: Bool = true, aggroRadius: Float = 10, aggroPerLevel: Float = 1, aggroMin: Float = 5, aggroMax: Float = 30,
                 lineOfSight: Bool = true, aggroOnNPCs: Bool = false, level: Int = 0, group: String = "", assistRadius: Float = 0,
                 leashDistance: Float = 60, leashTime: Float = 15, evadeSpeed: Float = 0, evadeTimeout: Float = 10,
                 fleeChance: Float = 0, fleeHealth: Float = 0.2, fleeTime: Float = 5, fleeHelpRadius: Float = 15,
-                patrolPath: String = "", patrolWait: Float = 2) {
+                patrolPath: String = "", patrolWait: Float = 2, usePerception: Bool = false) {
         self.aggressive = aggressive
         self.aggroRadius = aggroRadius
         self.aggroPerLevel = aggroPerLevel
@@ -114,11 +119,12 @@ public struct MobBehavior: Component, Equatable, Sendable {
         self.fleeHelpRadius = fleeHelpRadius
         self.patrolPath = patrolPath
         self.patrolWait = patrolWait
+        self.usePerception = usePerception
     }
 
     private enum CodingKeys: String, CodingKey {
         case aggressive, aggroRadius, aggroPerLevel, aggroMin, aggroMax, lineOfSight, aggroOnNPCs, level, group, assistRadius
-        case leashDistance, leashTime, evadeSpeed, evadeTimeout, fleeChance, fleeHealth, fleeTime, fleeHelpRadius, patrolPath, patrolWait
+        case leashDistance, leashTime, evadeSpeed, evadeTimeout, fleeChance, fleeHealth, fleeTime, fleeHelpRadius, patrolPath, patrolWait, usePerception
     }
 
     public init(from decoder: any Decoder) throws {
@@ -143,7 +149,8 @@ public struct MobBehavior: Component, Equatable, Sendable {
                   fleeTime: try c.decodeIfPresent(Float.self, forKey: .fleeTime) ?? d.fleeTime,
                   fleeHelpRadius: try c.decodeIfPresent(Float.self, forKey: .fleeHelpRadius) ?? d.fleeHelpRadius,
                   patrolPath: try c.decodeIfPresent(String.self, forKey: .patrolPath) ?? d.patrolPath,
-                  patrolWait: try c.decodeIfPresent(Float.self, forKey: .patrolWait) ?? d.patrolWait)
+                  patrolWait: try c.decodeIfPresent(Float.self, forKey: .patrolWait) ?? d.patrolWait,
+                  usePerception: try c.decodeIfPresent(Bool.self, forKey: .usePerception) ?? d.usePerception)
     }
 
     /// The aggro radius against a unit `levelDifference` levels above the mob (negative: below).
