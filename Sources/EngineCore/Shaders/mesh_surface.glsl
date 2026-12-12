@@ -36,6 +36,11 @@
 // between the outer and inner cone, times its shadow if it has one (shadows.glsl). Without
 // lights the loop is skipped entirely.
 //
+// Screen-space lighting (screen_space.glsl; SceneRenderer+ScreenSpace.swift, `PostProcessSettings`
+// ambientOcclusion, screenSpaceGI, screenSpaceReflections): the main view's ambient light, after
+// the probes, takes the screen-space ambient occlusion, indirect light and reflections when the
+// frame has them (frame.screenSpace.x set).
+//
 // Shadows (shadows.glsl): the directional light's cascades and a few point / spot lights'
 // maps, all in one shadow atlas. The sun's shadow also multiplies in the main view's screen-space
 // contact shadow (contact_shadows.glsl) when the frame has one.
@@ -95,6 +100,10 @@ layout(set = 0, binding = 0, std140) uniform Frame {
     // Light probes (probes.glsl): x reflection probes, y irradiance volumes, z 1 for the
     // irradiance-only debug view. Zeros without probes.
     vec4 probes;
+    // Screen-space lighting (screen_space.glsl): x texels per row (0: off), y rows, z log2 of pixels
+    // per texel, w the effects; params: y indirect light intensity, z reflection intensity, w max roughness.
+    vec4 screenSpace;
+    vec4 screenSpaceParams;
 #ifdef WEATHER_SURFACE
     // Weather (weather_surface.glsl), must match `SceneRenderer.FrameUniforms`.
     mat4 weatherMap;              // world -> the precipitation occlusion map (xy 0-1, z depth)
@@ -246,6 +255,7 @@ vec2 motionVector(vec4 current, vec4 previous) {
 
 #include "shadows.glsl"
 #include "contact_shadows.glsl"
+#include "screen_space.glsl"
 #include "environment.glsl"
 #include "probes.glsl"
 #ifdef WEATHER_SURFACE
@@ -749,16 +759,22 @@ void main() {
         float ndotl = dot(n, l);
         vec3 diffuse = max(ndotl, 0.0) * light;
         vec3 specular = pow(max(dot(n, h), 0.0), material.params.w) * material.params.z * step(0.0, ndotl) * light;
-        vec3 ambient = (frame.environment.x > 0.5 ? environmentIrradiance(n) : hemisphere(n)) * ao;
-        color = albedo * (ambient + diffuse * shadow) + specular * shadow;
+        vec3 skyIrradiance = frame.environment.x > 0.5 ? environmentIrradiance(n) : hemisphere(n);
+        color = albedo * (skyIrradiance * ao + diffuse * shadow) + specular * shadow;
+        vec3 ambientIrradiance = skyIrradiance;
         // Probes: the volumes' light instead of the sky's (added as a difference, so scenes
         // without probes compile and shade exactly as before).
 #ifdef LIGHT_PROBES
         if (frame.probes.y > 0.5) {
-            vec3 sky = frame.environment.x > 0.5 ? environmentIrradiance(n) : hemisphere(n);
-            color += albedo * (probeIrradiance(sky, vWorldPos, n, v) - sky) * ao;
+            ambientIrradiance = probeIrradiance(skyIrradiance, vWorldPos, n, v);
+            color += albedo * (ambientIrradiance - skyIrradiance) * ao;
         }
 #endif
+        // Screen-space occlusion and indirect light, added as the difference they make.
+        ScreenSpaceLight screenSpace;
+        if (screenSpaceLight(vWorldPos, screenSpace)) {
+            color += albedo * (screenSpaceIrradiance(screenSpace, ambientIrradiance, albedo) - ambientIrradiance) * ao;
+        }
         if (frame.clusterGrid.w > 0.5) {
             uvec2 cell = clusterLights();
             for (uint i = cell.x; i < cell.x + cell.y; i++) {
@@ -850,6 +866,7 @@ void main() {
         vec3 specularAmbient = f0 * dfg.x + dfg.y;
         vec3 ambient = ((vec3(1.0) - specularAmbient) * diffuseColor * irradiance + specularAmbient * reflected) * ao;
         color = direct + ambient;
+        vec3 ambientIrradiance = irradiance, ambientReflected = reflected;
         // Probes: the volumes' light and the reflection probes' reflection instead of the sky's,
         // added as the difference they make (so scenes without probes shade exactly as before).
 #ifdef LIGHT_PROBES
@@ -863,8 +880,18 @@ void main() {
                 if (material.flags.w > 0.5 && frame.reflectionExtra.z > 0.5) probeRefl = planarReflected(probeRefl, n, ng, roughness);
             }
             color += ((vec3(1.0) - specularAmbient) * diffuseColor * (probeIrr - irradiance) + specularAmbient * (probeRefl - reflected)) * ao;
+            ambientIrradiance = probeIrr;
+            ambientReflected = probeRefl;
         }
 #endif
+        // Screen-space occlusion, indirect light and reflections, added as the difference they make.
+        ScreenSpaceLight screenSpace;
+        if (screenSpaceLight(vWorldPos, screenSpace)) {
+            vec3 ssIrradiance = screenSpaceIrradiance(screenSpace, ambientIrradiance, diffuseColor);
+            vec3 ssReflected = screenSpaceReflection(screenSpace, ambientReflected, reflect(-v, sn), roughness);
+            color += ((vec3(1.0) - specularAmbient) * diffuseColor * (ssIrradiance - ambientIrradiance)
+                      + specularAmbient * (ssReflected - ambientReflected)) * ao;
+        }
         if (frame.clusterGrid.w > 0.5) {
             uvec2 cell = clusterLights();
             for (uint i = cell.x; i < cell.x + cell.y; i++) {

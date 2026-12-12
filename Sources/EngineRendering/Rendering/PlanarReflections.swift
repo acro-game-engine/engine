@@ -279,6 +279,7 @@ extension SceneRenderer {
         uniforms.cameraPos = Vec4(pass.eye, base.cameraPos.w)  // w: the height fog base height
         uniforms.reflectionParams = .zero
         uniforms.reflectionExtra = Vec4(0, 0, 0, 1)
+        uniforms.screenSpace = .zero  // the main view's record doesn't fit this view
         uniforms.viewDepth = .zero
         uniforms.clusterScale = .zero
         uniforms.clusterGrid = .zero

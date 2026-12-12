@@ -1,0 +1,59 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Screen-space reflections (SSR, SceneRenderer+ScreenSpace.swift): per texel, the mirror ray of
+// the view direction about the (depth-rebuilt) normal is marched through the depth buffer up to
+// `trace.y` meters (`trace.x` evenly spaced samples, shifted by noise, then a binary search of the
+// crossing); where it hits a surface facing it, the reflection is that surface's color in last
+// frame's lit image (reprojected). The confidence fades toward the image's edges, the ray's far
+// end and surfaces seen edge-on, and is 0 for a miss: there the lit shaders keep the reflection
+// probes' (or the sky's) reflection. Writes raw planes 3 (color, RGB9E5) and 4 (confidence).
+// screen_space_reflect_blur.comp then makes the sharp and the blurred levels the lit shaders mix
+// by roughness.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "screen_space_common.glsl"
+
+layout(set = 2, binding = 9) uniform texture2D historyImage;
+layout(set = 2, binding = 17) uniform sampler pointSampler;
+layout(set = 2, binding = 24, std430) readonly buffer Geometry {
+    uint words[];
+} geometry;
+layout(set = 2, binding = 25, std430) buffer Raw {
+    uint words[];
+} raw;
+
+#include "screen_space_trace.glsl"
+
+void main() {
+    ivec2 m = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 grid = ivec2(pc.grid.xy);
+    if (m.x >= grid.x || m.y >= grid.y) return;
+    int index = texelIndex(m);
+    int count = texelCount();
+    float d = geometryDepth(index);
+    raw.words[3 * count + index] = 0u;
+    raw.words[4 * count + index] = 0u;
+    if (d <= 0.0 || pc.gi.w < 0.5) return;
+    vec3 p = viewPosition(texelNDC(m), d);
+    vec3 n = geometryNormal(index);
+    vec3 v = normalize(-p);
+    float facing = dot(n, v);
+    if (facing <= 0.0) return;
+    vec3 dir = reflect(-v, n);
+    float travel;
+    ivec2 hit = traceRay(p + n * (0.002 * d), dir, pc.trace.y, int(pc.trace.x), 1.0, noise(vec2(m), 3.0), pc.trace.z, true, travel);
+    if (hit.x < 0) return;
+    int hitIndex = texelIndex(hit);
+    if (dot(geometryNormal(hitIndex), dir) > 0.1) return;  // its back: what the ray really meets isn't on screen
+    vec3 world = (pc.inverseView * vec4(viewPosition(texelNDC(hit), geometryDepth(hitIndex)), 1.0)).xyz;
+    vec3 uv = previousUV(world);
+    vec2 edge = min(uv.xy, 1.0 - uv.xy);
+    float confidence = uv.z * smoothstep(0.0, 0.06, min(edge.x, edge.y));
+    // Fade out over the ray's last quarter, and toward glancing hits on the hit surface.
+    confidence *= 1.0 - smoothstep(0.75, 1.0, travel);
+    if (confidence <= 0.0) return;
+    raw.words[3 * count + index] = packRGB9E5(historyColor(historyImage, pointSampler, uv.xy * pc.history.xy));
+    raw.words[4 * count + index] = floatBitsToUint(confidence);
+}

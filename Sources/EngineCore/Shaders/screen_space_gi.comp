@@ -1,0 +1,90 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Screen-space indirect diffuse light (SSGI, SceneRenderer+ScreenSpace.swift): one bounce of
+// light from what is on screen. Per texel, `gi.x` rays in cosine-weighted directions around the
+// normal (new ones every frame) are marched through the depth buffer up to `gi.z` meters
+// (`gi.y` samples, denser near the start, so creases find their walls); where a ray hits a
+// surface facing it, the light it carries is that surface's color in last frame's lit image (the
+// history image, found by reprojecting the hit). The mean over the rays (cosine-weighted
+// sampling makes it irradiance / pi, the lit shaders' ambient unit) goes to raw plane 1; the
+// fraction of rays that missed, left the screen or found no history goes to plane 2: the lit
+// shaders give that share to the light probes (or the sky), so off-screen light still arrives.
+// Denoised and accumulated over frames by screen_space_denoise.comp. Because last frame's image
+// already holds last frame's indirect light, further bounces build up over frames.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "screen_space_common.glsl"
+
+layout(set = 2, binding = 9) uniform texture2D historyImage;
+layout(set = 2, binding = 17) uniform sampler pointSampler;
+layout(set = 2, binding = 24, std430) readonly buffer Geometry {
+    uint words[];
+} geometry;
+layout(set = 2, binding = 25, std430) buffer Raw {
+    uint words[];
+} raw;
+
+#include "screen_space_trace.glsl"
+
+void main() {
+    ivec2 m = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 grid = ivec2(pc.grid.xy);
+    if (m.x >= grid.x || m.y >= grid.y) return;
+    int index = texelIndex(m);
+    int count = texelCount();
+    float d = geometryDepth(index);
+    if (d <= 0.0 || pc.gi.w < 0.5) {
+        raw.words[count + index] = 0u;
+        raw.words[2 * count + index] = floatBitsToUint(1.0);
+        return;
+    }
+    vec3 p = viewPosition(texelNDC(m), d);
+    vec3 n = geometryNormal(index);
+    // Start a little off the surface, so rays don't hit the texel's own depth step.
+    vec3 origin = p + n * (0.002 * d);
+    vec3 t = normalize(abs(n.y) < 0.99 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
+    vec3 b = cross(n, t);
+    int rays = int(pc.gi.x), steps = int(pc.gi.y);
+    vec3 sum = vec3(0.0);
+    float missed = 0.0;
+    for (int r = 0; r < rays; r++) {
+        // Two decorrelated noise values per ray (the second shifted by the golden ratio).
+        float u1 = fract(noise(vec2(m), 2.0 + float(r)) + 0.618034 * float(r));
+        float u2 = fract(noise(vec2(m.yx) + 37.0, 5.0 + float(r)) + 0.754878 * float(r));
+        float phi = 2.0 * PI * u1;
+        float sinTheta = sqrt(u2), cosTheta = sqrt(1.0 - u2);
+        vec3 dir = normalize(t * (cos(phi) * sinTheta) + b * (sin(phi) * sinTheta) + n * cosTheta);
+        float travel;
+        float jitter = noise(vec2(m), 9.0 + float(r));
+        ivec2 hit = traceRay(origin, dir, pc.gi.z, steps, 1.6, jitter, 0.12, false, travel);
+        if (hit.x < 0) {
+            missed += 1.0;
+            continue;
+        }
+        int hitIndex = texelIndex(hit);
+        // A surface seen from behind (the ray passed behind a thin object): no light from it.
+        if (dot(geometryNormal(hitIndex), dir) > 0.2) {
+            missed += 1.0;
+            continue;
+        }
+        vec3 world = (pc.inverseView * vec4(viewPosition(texelNDC(hit), geometryDepth(hitIndex)), 1.0)).xyz;
+        vec3 uv = previousUV(world);
+        // Off last frame's image: the probes take over, fading in near its edges.
+        vec2 edge = min(uv.xy, 1.0 - uv.xy);
+        float inside = uv.z * smoothstep(0.0, 0.03, min(edge.x, edge.y));
+        if (inside <= 0.0) {
+            missed += 1.0;
+            continue;
+        }
+        // Bright hits seen by few rays (a sunlit patch, a highlight) are fireflies the denoiser can't
+        // spread: each sample's brightest channel is limited to 4 (the lit image's HDR units).
+        vec3 c = historyColor(historyImage, pointSampler, uv.xy * pc.history.xy);
+        sum += c * (min(1.0, 4.0 / max(max(c.r, max(c.g, c.b)), 1e-4)) * inside);
+        missed += 1.0 - inside;
+    }
+    float inverse = 1.0 / float(max(rays, 1));
+    raw.words[count + index] = packRGB9E5(sum * inverse);
+    raw.words[2 * count + index] = floatBitsToUint(missed * inverse);
+}

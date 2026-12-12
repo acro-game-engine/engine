@@ -50,6 +50,21 @@ extension PostProcessSettings {
         if lutIntensity < 0 || lutIntensity > 1 { out.append("lutIntensity \(lutIntensity) is outside 0...1") }
         if maxBlur < 0 || maxBlur > 10 { out.append("maxBlur \(maxBlur) is outside 0...10 (% of the height)") }
         if colorblindStrength < 0 || colorblindStrength > 1 { out.append("colorblindStrength \(colorblindStrength) is outside 0...1") }
+        if ambientOcclusionIntensity < 0 || ambientOcclusionIntensity > 4 {
+            out.append("ambientOcclusionIntensity \(ambientOcclusionIntensity) is outside 0...4")
+        }
+        if ambientOcclusionRadius <= 0 || ambientOcclusionRadius > 5 { out.append("ambientOcclusionRadius \(ambientOcclusionRadius) m is outside 0...5") }
+        if screenSpaceGIIntensity < 0 || screenSpaceGIIntensity > 2 { out.append("screenSpaceGIIntensity \(screenSpaceGIIntensity) is outside 0...2") }
+        if screenSpaceGIDistance <= 0 || screenSpaceGIDistance > 50 { out.append("screenSpaceGIDistance \(screenSpaceGIDistance) m is outside 0...50") }
+        if screenSpaceReflectionsIntensity < 0 || screenSpaceReflectionsIntensity > 1 {
+            out.append("screenSpaceReflectionsIntensity \(screenSpaceReflectionsIntensity) is outside 0...1")
+        }
+        if screenSpaceReflectionsMaxRoughness <= 0 || screenSpaceReflectionsMaxRoughness > 1 {
+            out.append("screenSpaceReflectionsMaxRoughness \(screenSpaceReflectionsMaxRoughness) is outside 0...1")
+        }
+        if screenSpaceReflectionsDistance <= 0 || screenSpaceReflectionsDistance > 200 {
+            out.append("screenSpaceReflectionsDistance \(screenSpaceReflectionsDistance) m is outside 0...200")
+        }
         return out
     }
 
@@ -90,6 +105,23 @@ extension PostProcessSettings {
         r.focalLength = depthOfField && other.depthOfField ? mix(focalLength, other.focalLength)
             : (depthOfField ? focalLength : other.focalLength)
         r.maxBlur = mix(depthOfField ? maxBlur : 0, other.depthOfField ? other.maxBlur : 0)
+        // Screen-space lighting stays on while either side has it, fading with its intensity (an
+        // effect only one side has blends from intensity 0); radius, distances and roughness mix.
+        func effect(_ on: Bool, _ otherOn: Bool, _ value: Float, _ otherValue: Float) -> Float {
+            mix(on ? value : 0, otherOn ? otherValue : 0)
+        }
+        r.ambientOcclusion = ambientOcclusion || other.ambientOcclusion
+        r.ambientOcclusionIntensity = effect(ambientOcclusion, other.ambientOcclusion, ambientOcclusionIntensity,
+                                             other.ambientOcclusionIntensity)
+        r.ambientOcclusionRadius = mix(ambientOcclusionRadius, other.ambientOcclusionRadius)
+        r.screenSpaceGI = screenSpaceGI || other.screenSpaceGI
+        r.screenSpaceGIIntensity = effect(screenSpaceGI, other.screenSpaceGI, screenSpaceGIIntensity, other.screenSpaceGIIntensity)
+        r.screenSpaceGIDistance = mix(screenSpaceGIDistance, other.screenSpaceGIDistance)
+        r.screenSpaceReflections = screenSpaceReflections || other.screenSpaceReflections
+        r.screenSpaceReflectionsIntensity = effect(screenSpaceReflections, other.screenSpaceReflections,
+                                                   screenSpaceReflectionsIntensity, other.screenSpaceReflectionsIntensity)
+        r.screenSpaceReflectionsMaxRoughness = mix(screenSpaceReflectionsMaxRoughness, other.screenSpaceReflectionsMaxRoughness)
+        r.screenSpaceReflectionsDistance = mix(screenSpaceReflectionsDistance, other.screenSpaceReflectionsDistance)
         // The color vision filter switches at a half like the tonemapper; the same one fades its strength.
         if colorblind == other.colorblind && colorblindSimulate == other.colorblindSimulate {
             r.colorblindStrength = mix(colorblindStrength, other.colorblindStrength)

@@ -85,6 +85,64 @@ public enum RenderQuality: String, Sendable, CaseIterable {
     /// Whether post-processing bloom runs (`PostProcessSettings.bloom`); off on low.
     public var bloom: Bool { self != .low }
 
+    /// Horizon-search directions per pixel of `SceneRenderer`'s screen-space ambient occlusion
+    /// (GTAO, `PostProcessSettings.ambientOcclusion`); 0 turns it off. Off on low, 2 / 3 / 4 on
+    /// medium / high / ultra (the directions turn every frame and are averaged over frames).
+    public var ambientOcclusionSlices: Int {
+        switch self {
+        case .low: 0
+        case .medium: 2
+        case .high: 3
+        case .ultra: 4
+        }
+    }
+
+    /// Depth samples per direction and side of the ambient occlusion's horizon search.
+    public var ambientOcclusionSteps: Int {
+        switch self {
+        case .low: 0
+        case .medium: 4
+        case .high: 6
+        case .ultra: 8
+        }
+    }
+
+    /// Rays per pixel of the screen-space indirect diffuse light (`PostProcessSettings.screenSpaceGI`);
+    /// 0 turns it off. Off on low, 1 / 2 / 3 on medium / high / ultra (accumulated over frames).
+    public var screenSpaceGIRays: Int {
+        switch self {
+        case .low: 0
+        case .medium: 1
+        case .high: 2
+        case .ultra: 3
+        }
+    }
+
+    /// Depth samples along each indirect diffuse ray.
+    public var screenSpaceGISteps: Int {
+        switch self {
+        case .low: 0
+        case .medium: 12
+        case .high: 16
+        case .ultra: 24
+        }
+    }
+
+    /// Depth samples along each screen-space reflection ray (`PostProcessSettings.screenSpaceReflections`,
+    /// then a binary search of the hit); 0 turns them off. Off on low, 24 / 32 / 48 on medium / high / ultra.
+    public var screenSpaceReflectionSteps: Int {
+        switch self {
+        case .low: 0
+        case .medium: 24
+        case .high: 32
+        case .ultra: 48
+        }
+    }
+
+    /// Whether the screen-space lighting effects trace one pixel of each 2x2 (upsampled by depth in
+    /// the lit shaders): below ultra.
+    public var screenSpaceHalfResolution: Bool { self != .ultra }
+
     /// What `SceneRenderer` multiplies the draw distances of `DrawDistanceSettings` by: 0.5 on low
     /// (the web player on integrated graphics), 0.75 on medium, 1 on high, 1.5 on ultra.
     public var drawDistanceScale: Float {

@@ -44,7 +44,7 @@ extension SceneRenderer {
     func renderDepthOfFieldDepth(frame: Frame) {
         guard let setup = depthOfField.setup, let postProcessor = depthOfField.postProcessor else { return }
         let texture: GPUTexture
-        if let shared = particleDepth?.texture ?? volumetric.depth ?? contactShadows.depth {
+        if let shared = particleDepth?.texture ?? volumetric.depth ?? contactShadows.depth ?? screenSpace.depth {
             texture = shared
         } else {
             guard let own = depthTexture(&particleDepthTexture, size: setup.size) else { return }

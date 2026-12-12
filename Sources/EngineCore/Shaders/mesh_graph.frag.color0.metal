@@ -1,6 +1,6 @@
 // Generated from mesh_graph.frag by Scripts/compile-shaders.sh — do not edit.
 // Edit the GLSL and rerun the script (needs glslc and spirv-cross).
-// spirv-fnv1a64: 93c2519b46c99bab
+// spirv-fnv1a64: b6b0430aaa1423cf
 // glsl-fnv1a64: cdc6289118c22086
 
 #pragma clang diagnostic ignored "-Wmissing-prototypes"
@@ -81,6 +81,17 @@ static inline depthcube_array<T> spvDepthCast(texturecube_array<T> t)
     return reinterpret_cast<thread const depthcube_array<T> &>(t);
 }
 
+struct ScreenSpaceLight
+{
+    float ao;
+    float3 bent;
+    float3 indirect;
+    float fallback;
+    float3 sharp;
+    float3 blurred;
+    float2 confidence;
+};
+
 struct MaterialGraphValues
 {
     float4 values[1];
@@ -123,9 +134,16 @@ struct Frame
     float4 reflectionParams;
     float4 reflectionExtra;
     float4 probes;
+    float4 screenSpace;
+    float4 screenSpaceParams;
 };
 
 struct ContactShadowMask
+{
+    uint words[1];
+};
+
+struct ScreenSpaceRecord
 {
     uint words[1];
 };
@@ -177,11 +195,11 @@ struct ProbeData
     uint4 words[1];
 };
 
-constant spvUnsafeArray<float3, 4> _916 = spvUnsafeArray<float3, 4>({ float3(1.0, 0.449999988079071044921875, 0.449999988079071044921875), float3(0.449999988079071044921875, 1.0, 0.449999988079071044921875), float3(0.5, 0.60000002384185791015625, 1.0), float3(1.0, 1.0, 0.4000000059604644775390625) });
-constant spvUnsafeArray<float3, 6> _1233 = spvUnsafeArray<float3, 6>({ float3(0.0, 0.0, 1.0), float3(0.0, 0.0, -1.0), float3(-1.0, 0.0, 0.0), float3(-1.0, 0.0, 0.0), float3(-1.0, 0.0, 0.0), float3(1.0, 0.0, 0.0) });
-constant spvUnsafeArray<float3, 6> _1242 = spvUnsafeArray<float3, 6>({ float3(0.0, 1.0, 0.0), float3(0.0, 1.0, 0.0), float3(0.0, 0.0, -1.0), float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float3(0.0, 1.0, 0.0) });
-constant spvUnsafeArray<int4, 6> _1852 = spvUnsafeArray<int4, 6>({ int4(0, 0, 512, 256), int4(0, 256, 256, 128), int4(256, 256, 128, 64), int4(384, 256, 64, 32), int4(448, 256, 32, 16), int4(480, 256, 16, 8) });
-constant spvUnsafeArray<int3, 6> _3246 = spvUnsafeArray<int3, 6>({ int3(0, 256, 128), int3(32768, 128, 64), int3(40960, 64, 32), int3(43008, 32, 16), int3(43520, 16, 8), int3(43648, 8, 4) });
+constant spvUnsafeArray<float3, 4> _952 = spvUnsafeArray<float3, 4>({ float3(1.0, 0.449999988079071044921875, 0.449999988079071044921875), float3(0.449999988079071044921875, 1.0, 0.449999988079071044921875), float3(0.5, 0.60000002384185791015625, 1.0), float3(1.0, 1.0, 0.4000000059604644775390625) });
+constant spvUnsafeArray<float3, 6> _1269 = spvUnsafeArray<float3, 6>({ float3(0.0, 0.0, 1.0), float3(0.0, 0.0, -1.0), float3(-1.0, 0.0, 0.0), float3(-1.0, 0.0, 0.0), float3(-1.0, 0.0, 0.0), float3(1.0, 0.0, 0.0) });
+constant spvUnsafeArray<float3, 6> _1278 = spvUnsafeArray<float3, 6>({ float3(0.0, 1.0, 0.0), float3(0.0, 1.0, 0.0), float3(0.0, 0.0, -1.0), float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), float3(0.0, 1.0, 0.0) });
+constant spvUnsafeArray<int4, 6> _2436 = spvUnsafeArray<int4, 6>({ int4(0, 0, 512, 256), int4(0, 256, 256, 128), int4(256, 256, 128, 64), int4(384, 256, 64, 32), int4(448, 256, 32, 16), int4(480, 256, 16, 8) });
+constant spvUnsafeArray<int3, 6> _3903 = spvUnsafeArray<int3, 6>({ int3(0, 256, 128), int3(32768, 128, 64), int3(40960, 64, 32), int3(43008, 32, 16), int3(43520, 16, 8), int3(43648, 8, 4) });
 
 struct fragment_main_out
 {
@@ -260,8 +278,8 @@ float shadowDisk(thread const float2& uv, thread const float& ref, thread const 
         float2 o = rot * sqrt(r2);
         float w = 1.0 - (0.5 * r2);
         float2 tap = fast::clamp(uv + (o * scale), bounds.xy, bounds.zw);
-        float3 _601 = float3(tap, ref);
-        sum += (w * spvDepthCast(shadowMap).sample_compare(shadowMapSmplr, _601.xy, _601.z));
+        float3 _637 = float3(tap, ref);
+        sum += (w * spvDepthCast(shadowMap).sample_compare(shadowMapSmplr, _637.xy, _637.z));
         total += w;
         rot = float2((rot.x * (-0.7373688220977783203125)) - (rot.y * 0.675490319728851318359375), (rot.x * 0.675490319728851318359375) + (rot.y * (-0.7373688220977783203125)));
     }
@@ -275,8 +293,8 @@ float shadowPCF(thread const float2& uv, thread const float& ref, thread const f
     int radius = int(frame.shadowAtlas.z);
     if (radius <= 0)
     {
-        float3 _347 = float3(fast::clamp(uv, bounds.xy, bounds.zw), ref);
-        return spvDepthCast(shadowMap).sample_compare(shadowMapSmplr, _347.xy, _347.z);
+        float3 _383 = float3(fast::clamp(uv, bounds.xy, bounds.zw), ref);
+        return spvDepthCast(shadowMap).sample_compare(shadowMapSmplr, _383.xy, _383.z);
     }
     float2 p = uv / texel;
     float2 base = floor(p + float2(0.5));
@@ -312,8 +330,8 @@ float shadowPCF(thread const float2& uv, thread const float& ref, thread const f
         for (int i = 0; i < n; i++)
         {
             float2 tap = fast::clamp(base + (float2(o[i].x, o[j].y) * texel), bounds.xy, bounds.zw);
-            float3 _500 = float3(tap, ref);
-            sum += ((w[i].x * w[j].y) * spvDepthCast(shadowMap).sample_compare(shadowMapSmplr, _500.xy, _500.z));
+            float3 _536 = float3(tap, ref);
+            sum += ((w[i].x * w[j].y) * spvDepthCast(shadowMap).sample_compare(shadowMapSmplr, _536.xy, _536.z));
         }
     }
     return sum * norm;
@@ -354,35 +372,35 @@ static inline __attribute__((always_inline))
 float cascadeShadowSoft(thread const int& c, thread const float3& p, thread const float& radius, constant Frame& frame, texture2d<float> shadowMap, sampler shadowMapSmplr, thread float4& gl_FragCoord)
 {
     float3 local = (frame.cascadeMatrices[c] * float4(p, 1.0)).xyz;
-    bool _762 = local.x < 0.0;
-    bool _769;
-    if (!_762)
+    bool _798 = local.x < 0.0;
+    bool _805;
+    if (!_798)
     {
-        _769 = local.x > 1.0;
+        _805 = local.x > 1.0;
     }
     else
     {
-        _769 = _762;
+        _805 = _798;
     }
-    bool _776;
-    if (!_769)
+    bool _812;
+    if (!_805)
     {
-        _776 = local.y < 0.0;
+        _812 = local.y < 0.0;
     }
     else
     {
-        _776 = _769;
+        _812 = _805;
     }
-    bool _783;
-    if (!_776)
+    bool _819;
+    if (!_812)
     {
-        _783 = local.y > 1.0;
+        _819 = local.y > 1.0;
     }
     else
     {
-        _783 = _776;
+        _819 = _812;
     }
-    if (_783)
+    if (_819)
     {
         return 1.0;
     }
@@ -404,17 +422,17 @@ float directionalShadow(thread const float3& p, thread const float3& ng, thread 
     int c = 0;
     for (;;)
     {
-        bool _848 = c < (count - 1);
-        bool _857;
-        if (_848)
+        bool _884 = c < (count - 1);
+        bool _893;
+        if (_884)
         {
-            _857 = depth > frame.cascadeSplits[c];
+            _893 = depth > frame.cascadeSplits[c];
         }
         else
         {
-            _857 = _848;
+            _893 = _884;
         }
-        if (_857)
+        if (_893)
         {
             c++;
             continue;
@@ -436,7 +454,7 @@ float directionalShadow(thread const float3& p, thread const float3& ng, thread 
     float3 param_2 = p + (ng * (frame.cascadeNormalOffsets[c] * (1.0 + (r * grazing))));
     float param_3 = r;
     float s = cascadeShadowSoft(param_1, param_2, param_3, frame, shadowMap, shadowMapSmplr, gl_FragCoord);
-    float3 t = _916[c];
+    float3 t = _952[c];
     float start = frame.cascadeBlendStarts[c];
     if (depth > start)
     {
@@ -449,7 +467,7 @@ float directionalShadow(thread const float3& p, thread const float3& ng, thread 
             float3 param_6 = p + (ng * (frame.cascadeNormalOffsets[c + 1] * (1.0 + (r1 * grazing))));
             float param_7 = r1;
             s = mix(s, cascadeShadowSoft(param_5, param_6, param_7, frame, shadowMap, shadowMapSmplr, gl_FragCoord), f);
-            t = mix(t, _916[c + 1], float3(f));
+            t = mix(t, _952[c + 1], float3(f));
         }
         else
         {
@@ -487,26 +505,26 @@ float contactShadow(thread const float3& p, thread const float3& n, thread const
         for (int x = -1; x <= 1; x++)
         {
             int2 q = base + int2(x, y);
-            bool _1398 = q.x < 0;
-            bool _1405;
-            if (!_1398)
+            bool _1434 = q.x < 0;
+            bool _1441;
+            if (!_1434)
             {
-                _1405 = q.y < 0;
+                _1441 = q.y < 0;
             }
             else
             {
-                _1405 = _1398;
+                _1441 = _1434;
             }
-            bool _1413;
-            if (!_1405)
+            bool _1449;
+            if (!_1441)
             {
-                _1413 = q.x >= width;
+                _1449 = q.x >= width;
             }
             else
             {
-                _1413 = _1405;
+                _1449 = _1441;
             }
-            if (_1413)
+            if (_1449)
             {
                 continue;
             }
@@ -527,16 +545,16 @@ float contactShadow(thread const float3& p, thread const float3& n, thread const
             total += weight;
         }
     }
-    float _1492;
+    float _1528;
     if (total > 0.0)
     {
-        _1492 = sum / (255.0 * total);
+        _1528 = sum / (255.0 * total);
     }
     else
     {
-        _1492 = nearestValue / 255.0;
+        _1528 = nearestValue / 255.0;
     }
-    float visibility = _1492;
+    float visibility = _1528;
     return mix(1.0, visibility, facing);
 }
 
@@ -581,6 +599,169 @@ static inline __attribute__((always_inline))
 float3 hemisphere(thread const float3& d, constant Frame& frame)
 {
     return mix(frame.groundColor.xyz, frame.skyColor.xyz, float3((d.y * 0.5) + 0.5)) * frame.skyColor.w;
+}
+
+static inline __attribute__((always_inline))
+int screenSpaceEffects(constant Frame& frame)
+{
+    return int(frame.screenSpace.w + 0.5);
+}
+
+static inline __attribute__((always_inline))
+float3 screenSpaceOctDecode(thread const float2& p)
+{
+    float3 n = float3(p, (1.0 - abs(p.x)) - abs(p.y));
+    if (n.z < 0.0)
+    {
+        float3 _1562 = n;
+        float _1568 = n.x;
+        float _1572 = n.y;
+        float2 _1576 = (float2(1.0) - abs(_1562.yx)) * float2((_1568 >= 0.0) ? 1.0 : (-1.0), (_1572 >= 0.0) ? 1.0 : (-1.0));
+        n.x = _1576.x;
+        n.y = _1576.y;
+    }
+    return fast::normalize(n);
+}
+
+static inline __attribute__((always_inline))
+float3 screenSpaceRGB9E5(thread const uint& v)
+{
+    float scale = exp2(float((int(v >> uint(27)) - 15) - 9));
+    return float3(float(v & 511u), float((v >> uint(9)) & 511u), float((v >> uint(18)) & 511u)) * scale;
+}
+
+static inline __attribute__((always_inline))
+bool screenSpaceLight(thread const float3& p, thread ScreenSpaceLight& s, constant Frame& frame, thread float4& gl_FragCoord, const device ScreenSpaceRecord& screenSpaceRecord)
+{
+    s.ao = 1.0;
+    s.bent = float3(0.0, 1.0, 0.0);
+    s.indirect = float3(0.0);
+    s.fallback = 1.0;
+    s.sharp = float3(0.0);
+    s.blurred = float3(0.0);
+    s.confidence = float2(0.0);
+    if (frame.screenSpace.x < 0.5)
+    {
+        return false;
+    }
+    int width = int(frame.screenSpace.x);
+    int height = int(frame.screenSpace.y);
+    int count = width * height;
+    int effects = screenSpaceEffects(frame);
+    float2 at = float2(int2(gl_FragCoord.xy)) / float2(float(1 << int(frame.screenSpace.z)));
+    int2 base = int2(floor(at));
+    float2 f = at - float2(base);
+    float _distance = length(frame.cameraPos.xyz - p);
+    float tolerance = ((0.00999999977648258209228515625 * _distance) + 0.00999999977648258209228515625) + ((1.5 * fwidth(_distance)) * float(1 << int(frame.screenSpace.z)));
+    float total = 0.0;
+    float ao = 0.0;
+    float fallback = 0.0;
+    float3 bent = float3(0.0);
+    float3 indirect = float3(0.0);
+    float3 sharp = float3(0.0);
+    float3 blurred = float3(0.0);
+    float2 confidence = float2(0.0);
+    for (int i = 0; i < 4; i++)
+    {
+        int2 corner = int2(i & 1, i >> 1);
+        int2 q = min((base + corner), int2(width - 1, height - 1));
+        int qi = (q.y * width) + q.x;
+        uint word = screenSpaceRecord.words[qi];
+        if (abs(as_type<float>(word & 4294967040u) - _distance) > tolerance)
+        {
+            continue;
+        }
+        float2 axis = mix(float2(1.0) - f, f, float2(corner));
+        float w = fast::max(axis.x * axis.y, 0.00999999977648258209228515625);
+        total += w;
+        ao += (w * float(word & 255u));
+        if ((effects & 1) != 0)
+        {
+            float2 param = unpack_snorm2x16_to_float(screenSpaceRecord.words[count + qi]);
+            bent += (screenSpaceOctDecode(param) * w);
+        }
+        if ((effects & 2) != 0)
+        {
+            uint param_1 = screenSpaceRecord.words[(2 * count) + qi];
+            indirect += (screenSpaceRGB9E5(param_1) * w);
+            fallback += (w * as_type<float>(screenSpaceRecord.words[(3 * count) + qi]));
+        }
+        if ((effects & 4) != 0)
+        {
+            float2 c = float2(as_type<half2>(screenSpaceRecord.words[(5 * count) + qi]));
+            uint param_2 = screenSpaceRecord.words[(4 * count) + qi];
+            sharp += (screenSpaceRGB9E5(param_2) * (w * c.x));
+            uint param_3 = screenSpaceRecord.words[(6 * count) + qi];
+            blurred += (screenSpaceRGB9E5(param_3) * (w * c.y));
+            confidence += (c * w);
+        }
+    }
+    if (total < 9.9999997473787516355514526367188e-05)
+    {
+        return false;
+    }
+    s.ao = ao / (255.0 * total);
+    if (dot(bent, bent) > 9.9999999392252902907785028219223e-09)
+    {
+        s.bent = fast::normalize(bent);
+    }
+    s.indirect = indirect / float3(total);
+    s.fallback = fallback / total;
+    float3 _1904;
+    if (confidence.x > 9.9999997473787516355514526367188e-06)
+    {
+        _1904 = sharp / float3(confidence.x);
+    }
+    else
+    {
+        _1904 = float3(0.0);
+    }
+    s.sharp = _1904;
+    float3 _1918;
+    if (confidence.y > 9.9999997473787516355514526367188e-06)
+    {
+        _1918 = blurred / float3(confidence.y);
+    }
+    else
+    {
+        _1918 = float3(0.0);
+    }
+    s.blurred = _1918;
+    s.confidence = confidence / float2(total);
+    return true;
+}
+
+static inline __attribute__((always_inline))
+float3 screenSpaceMultiBounce(thread const float& ao, thread const float3& albedo)
+{
+    float3 a = (albedo * 2.040400028228759765625) - float3(0.3323999941349029541015625);
+    float3 b = (albedo * (-4.79510021209716796875)) + float3(0.6417000293731689453125);
+    float3 c = (albedo * 2.755199909210205078125) + float3(0.69029998779296875);
+    return fast::max(float3(ao), ((((a * ao) + b) * ao) + c) * ao);
+}
+
+static inline __attribute__((always_inline))
+float3 screenSpaceIrradiance(thread const ScreenSpaceLight& s, thread const float3& ambient, thread const float3& albedo, constant Frame& frame)
+{
+    int effects = screenSpaceEffects(frame);
+    float3 _1980;
+    if ((effects & 1) != 0)
+    {
+        float param = s.ao;
+        float3 param_1 = albedo;
+        _1980 = screenSpaceMultiBounce(param, param_1);
+    }
+    else
+    {
+        _1980 = float3(1.0);
+    }
+    float3 occlusion = _1980;
+    float3 occluded = ambient * occlusion;
+    if ((effects & 2) == 0)
+    {
+        return occluded;
+    }
+    return mix(occluded, s.indirect + (occluded * s.fallback), float3(frame.screenSpaceParams.y));
 }
 
 static inline __attribute__((always_inline))
@@ -632,44 +813,44 @@ float localShadow(thread const uint& index, thread const float3& p, thread const
             return 1.0;
         }
         float3 local = clip.xyz / float3(clip.w);
-        bool _1071 = local.x < 0.0;
-        bool _1078;
-        if (!_1071)
+        bool _1107 = local.x < 0.0;
+        bool _1114;
+        if (!_1107)
         {
-            _1078 = local.x > 1.0;
+            _1114 = local.x > 1.0;
         }
         else
         {
-            _1078 = _1071;
+            _1114 = _1107;
         }
-        bool _1085;
-        if (!_1078)
+        bool _1121;
+        if (!_1114)
         {
-            _1085 = local.y < 0.0;
+            _1121 = local.y < 0.0;
         }
         else
         {
-            _1085 = _1078;
+            _1121 = _1114;
         }
-        bool _1092;
-        if (!_1085)
+        bool _1128;
+        if (!_1121)
         {
-            _1092 = local.y > 1.0;
+            _1128 = local.y > 1.0;
         }
         else
         {
-            _1092 = _1085;
+            _1128 = _1121;
         }
-        bool _1099;
-        if (!_1092)
+        bool _1135;
+        if (!_1128)
         {
-            _1099 = local.z > 1.0;
+            _1135 = local.z > 1.0;
         }
         else
         {
-            _1099 = _1092;
+            _1135 = _1128;
         }
-        if (_1099)
+        if (_1135)
         {
             return 1.0;
         }
@@ -690,19 +871,19 @@ float localShadow(thread const uint& index, thread const float3& p, thread const
     float texel_1 = position.w * length(p - position.xyz);
     float3 d = ((p + (ng * (texel_1 * frame.shadowLocal.x))) + (l * (texel_1 * frame.shadowLocal.y))) - position.xyz;
     float3 a = abs(d);
-    bool _1178 = a.x >= a.y;
-    bool _1186;
-    if (_1178)
+    bool _1214 = a.x >= a.y;
+    bool _1222;
+    if (_1214)
     {
-        _1186 = a.x >= a.z;
+        _1222 = a.x >= a.z;
     }
     else
     {
-        _1186 = _1178;
+        _1222 = _1214;
     }
     int face;
     float m;
-    if (_1186)
+    if (_1222)
     {
         face = (d.x > 0.0) ? 0 : 1;
         m = a.x;
@@ -724,7 +905,7 @@ float localShadow(thread const uint& index, thread const float3& p, thread const
     {
         return 1.0;
     }
-    float2 st = float2(dot(d, _1233[face]), dot(d, _1242[face])) / float2(m * frame.shadowFaces.z);
+    float2 st = float2(dot(d, _1269[face]), dot(d, _1278[face])) / float2(m * frame.shadowFaces.z);
     float ref = params_1.z + (params_1.w / m);
     if (ref > 1.0)
     {
@@ -792,16 +973,16 @@ float3 sampleEquirect(texture2d<float> image, sampler s, thread const int4& regi
     {
         x0 -= region.z;
     }
-    int _1600;
+    int _2187;
     if ((x0 + 1) == region.z)
     {
-        _1600 = 0;
+        _2187 = 0;
     }
     else
     {
-        _1600 = x0 + 1;
+        _2187 = x0 + 1;
     }
-    int x1 = _1600;
+    int x1 = _2187;
     int y1 = min((y0 + 1), (region.w - 1));
     y0 = max(y0, 0);
     float3 a = image.read(uint2((region.xy + int2(x0, y0))), 0).xyz;
@@ -820,10 +1001,10 @@ float3 environmentRadiance(thread const float3& d, thread const float& roughness
     float2 uv = equirectUV(param_2);
     float level0 = roughness * 5.0;
     int i = min(int(level0), 4);
-    int4 param_3 = _1852[i];
+    int4 param_3 = _2436[i];
     float2 param_4 = uv;
     float3 a = sampleEquirect(environmentAtlas, materialSampler, param_3, param_4);
-    int4 param_5 = _1852[i + 1];
+    int4 param_5 = _2436[i + 1];
     float2 param_6 = uv;
     float3 b = sampleEquirect(environmentAtlas, materialSampler, param_5, param_6);
     return mix(a, b, float3(level0 - float(i))) * frame.environment.y;
@@ -872,6 +1053,27 @@ float3 planarReflected(thread const float3& fallback, thread const float3& n, th
 }
 
 static inline __attribute__((always_inline))
+float3 screenSpaceReflection(thread const ScreenSpaceLight& s, thread const float3& ambient, thread const float3& r, thread const float& roughness, constant Frame& frame)
+{
+    int effects = screenSpaceEffects(frame);
+    float3 fallback = ambient;
+    if ((effects & 1) != 0)
+    {
+        float coneCos = sqrt(fast::clamp(1.0 - s.ao, 0.0, 1.0));
+        fallback *= smoothstep((coneCos - 0.20000000298023223876953125) - roughness, coneCos, dot(s.bent, r));
+    }
+    if ((effects & 4) == 0)
+    {
+        return fallback;
+    }
+    float maxRoughness = fast::max(frame.screenSpaceParams.w, 0.00999999977648258209228515625);
+    float level0 = fast::clamp(roughness / (0.5 * maxRoughness), 0.0, 1.0);
+    float3 traced = mix(s.sharp, s.blurred, float3(level0));
+    float weight = mix(s.confidence.x, s.confidence.y, level0) * (1.0 - smoothstep(0.60000002384185791015625 * maxRoughness, maxRoughness, roughness));
+    return mix(fallback, traced, float3(fast::clamp(weight * frame.screenSpaceParams.z, 0.0, 1.0)));
+}
+
+static inline __attribute__((always_inline))
 float2 motionVector(thread const float4& current, thread const float4& previous)
 {
     if (previous.w <= 0.0)
@@ -881,7 +1083,7 @@ float2 motionVector(thread const float4& current, thread const float4& previous)
     return ((previous.xy / float2(previous.w)) - (current.xy / float2(current.w))) * float2(0.5, -0.5);
 }
 
-fragment fragment_main_out fragment_main(fragment_main_in in [[stage_in]], constant MaterialData& material [[buffer(2)]], constant LightPositions& lightPositions [[buffer(3)]], constant LightColors& lightColors [[buffer(4)]], constant LightDirections& lightDirections [[buffer(5)]], constant LightCells& lightCells [[buffer(6)]], constant LightIndices& lightIndices [[buffer(7)]], constant Frame& frame [[buffer(15)]], constant MaterialGraphPush& graphPush [[buffer(16)]], const device MaterialGraphValues& graphValues [[buffer(20)]], const device ContactShadowMask& contactMask [[buffer(22)]], texture2d<float> shadowMap [[texture(0)]], texture2d<float> baseColorMap [[texture(1)]], texture2d<float> metallicRoughnessMap [[texture(2)]], texture2d<float> normalMap [[texture(3)]], texture2d<float> occlusionMap [[texture(4)]], texture2d<float> emissiveMap [[texture(5)]], texture2d<float> environmentAtlas [[texture(6)]], texture2d<float> brdfTable [[texture(7)]], sampler shadowMapSmplr [[sampler(0)]], sampler materialSampler [[sampler(1)]], sampler brdfSampler [[sampler(7)]], float4 gl_FragCoord [[position]], bool gl_FrontFacing [[front_facing]])
+fragment fragment_main_out fragment_main(fragment_main_in in [[stage_in]], constant MaterialData& material [[buffer(2)]], constant LightPositions& lightPositions [[buffer(3)]], constant LightColors& lightColors [[buffer(4)]], constant LightDirections& lightDirections [[buffer(5)]], constant LightCells& lightCells [[buffer(6)]], constant LightIndices& lightIndices [[buffer(7)]], constant Frame& frame [[buffer(15)]], constant MaterialGraphPush& graphPush [[buffer(16)]], const device MaterialGraphValues& graphValues [[buffer(20)]], const device ContactShadowMask& contactMask [[buffer(22)]], const device ScreenSpaceRecord& screenSpaceRecord [[buffer(24)]], texture2d<float> shadowMap [[texture(0)]], texture2d<float> baseColorMap [[texture(1)]], texture2d<float> metallicRoughnessMap [[texture(2)]], texture2d<float> normalMap [[texture(3)]], texture2d<float> occlusionMap [[texture(4)]], texture2d<float> emissiveMap [[texture(5)]], texture2d<float> environmentAtlas [[texture(6)]], texture2d<float> brdfTable [[texture(7)]], sampler shadowMapSmplr [[sampler(0)]], sampler materialSampler [[sampler(1)]], sampler brdfSampler [[sampler(7)]], float4 gl_FragCoord [[position]], bool gl_FrontFacing [[front_facing]])
 {
     float2 outMotion;
     fragment_main_out out = {};
@@ -911,17 +1113,17 @@ fragment fragment_main_out fragment_main(fragment_main_in in [[stage_in]], const
     }
     float3 n = fast::normalize(in.vNormal);
     float3 gt = in.vTangent.xyz - (n * dot(n, in.vTangent.xyz));
-    bool _2457 = dot(gt, gt) > 9.9999999600419720025001879548654e-13;
-    bool _2464;
-    if (_2457)
+    bool _3038 = dot(gt, gt) > 9.9999999600419720025001879548654e-13;
+    bool _3045;
+    if (_3038)
     {
-        _2464 = dot(gNormalTS, gNormalTS) > 9.9999999600419720025001879548654e-13;
+        _3045 = dot(gNormalTS, gNormalTS) > 9.9999999600419720025001879548654e-13;
     }
     else
     {
-        _2464 = _2457;
+        _3045 = _3038;
     }
-    if (_2464)
+    if (_3045)
     {
         gt = fast::normalize(gt);
         float3 gb = cross(n, gt) * ((in.vTangent.w < 0.0) ? (-1.0) : 1.0);
@@ -929,26 +1131,26 @@ fragment fragment_main_out fragment_main(fragment_main_in in [[stage_in]], const
         n = fast::normalize(((gt * m.x) + (gb * m.y)) + (n * m.z));
     }
     bool pbr = material.emissive.w > 0.5;
-    float _2506;
+    float _3087;
     if (pbr)
     {
-        _2506 = fast::clamp(material.params.z, 0.0, 1.0);
+        _3087 = fast::clamp(material.params.z, 0.0, 1.0);
     }
     else
     {
-        _2506 = 0.0;
+        _3087 = 0.0;
     }
-    float translucency = _2506;
-    bool _2521;
+    float translucency = _3087;
+    bool _3102;
     if (pbr)
     {
-        _2521 = !gl_FrontFacing;
+        _3102 = !gl_FrontFacing;
     }
     else
     {
-        _2521 = pbr;
+        _3102 = pbr;
     }
-    if (_2521 && (translucency <= 0.0))
+    if (_3102 && (translucency <= 0.0))
     {
         n = -n;
     }
@@ -963,9 +1165,9 @@ fragment fragment_main_out fragment_main(fragment_main_in in [[stage_in]], const
         float3 param = in.vWorldPos;
         float3 param_1 = ng;
         float3 param_2;
-        float _2571 = directionalShadow(param, param_1, param_2, frame, shadowMap, shadowMapSmplr, gl_FragCoord);
+        float _3152 = directionalShadow(param, param_1, param_2, frame, shadowMap, shadowMapSmplr, gl_FragCoord);
         float3 cascadeTint = param_2;
-        shadow = _2571;
+        shadow = _3152;
         if (shadow > 0.0)
         {
             float3 param_3 = in.vWorldPos;
@@ -988,38 +1190,50 @@ fragment fragment_main_out fragment_main(fragment_main_in in [[stage_in]], const
         float ndotl = dot(n, l);
         float3 diffuse = light * fast::max(ndotl, 0.0);
         float3 specular = light * ((powr(fast::max(dot(n, h), 0.0), material.params.w) * material.params.z) * step(0.0, ndotl));
-        float3 _2644;
+        float3 _3225;
         if (frame.environment.x > 0.5)
         {
             float3 param_6 = n;
-            _2644 = environmentIrradiance(param_6, materialSampler, frame, environmentAtlas);
+            _3225 = environmentIrradiance(param_6, materialSampler, frame, environmentAtlas);
         }
         else
         {
             float3 param_7 = n;
-            _2644 = hemisphere(param_7, frame);
+            _3225 = hemisphere(param_7, frame);
         }
-        float3 ambient = _2644 * ao;
-        color = (albedo * (ambient + (diffuse * shadow))) + (specular * shadow);
+        float3 skyIrradiance = _3225;
+        color = (albedo * ((skyIrradiance * ao) + (diffuse * shadow))) + (specular * shadow);
+        float3 ambientIrradiance = skyIrradiance;
+        float3 param_8 = in.vWorldPos;
+        ScreenSpaceLight param_9;
+        bool _3256 = screenSpaceLight(param_8, param_9, frame, gl_FragCoord, screenSpaceRecord);
+        ScreenSpaceLight screenSpace = param_9;
+        if (_3256)
+        {
+            ScreenSpaceLight param_10 = screenSpace;
+            float3 param_11 = ambientIrradiance;
+            float3 param_12 = albedo;
+            color += ((albedo * (screenSpaceIrradiance(param_10, param_11, param_12, frame) - ambientIrradiance)) * ao);
+        }
         if (frame.clusterGrid.w > 0.5)
         {
             uint2 cell = clusterLights(frame, gl_FragCoord, in.vWorldPos, lightCells);
-            float3 param_10;
+            float3 param_15;
             for (uint i = cell.x; i < (cell.x + cell.y); i++)
             {
-                uint param_8 = i;
-                uint li = lightIndex(param_8, lightIndices);
-                uint param_9 = li;
-                float3 _2701 = punctualRadiance(param_9, param_10, lightPositions, in.vWorldPos, lightColors, lightDirections);
-                float3 pl = param_10;
-                float3 radiance = _2701;
+                uint param_13 = i;
+                uint li = lightIndex(param_13, lightIndices);
+                uint param_14 = li;
+                float3 _3307 = punctualRadiance(param_14, param_15, lightPositions, in.vWorldPos, lightColors, lightDirections);
+                float3 pl = param_15;
+                float3 radiance = _3307;
                 if (receivesShadows)
                 {
-                    uint param_11 = li;
-                    float3 param_12 = in.vWorldPos;
-                    float3 param_13 = ng;
-                    float3 param_14 = pl;
-                    radiance *= localShadow(param_11, param_12, param_13, param_14, frame, shadowMap, shadowMapSmplr, gl_FragCoord);
+                    uint param_16 = li;
+                    float3 param_17 = in.vWorldPos;
+                    float3 param_18 = ng;
+                    float3 param_19 = pl;
+                    radiance *= localShadow(param_16, param_17, param_18, param_19, frame, shadowMap, shadowMapSmplr, gl_FragCoord);
                 }
                 float pndotl = dot(n, pl);
                 float3 ph = fast::normalize(pl + v);
@@ -1053,15 +1267,15 @@ fragment fragment_main_out fragment_main(fragment_main_in in [[stage_in]], const
             NoV = fast::max(NoV, 0.5);
             VoH = fast::max(VoH, 0.5);
         }
-        float3 param_15 = f0;
-        float param_16 = VoH;
-        float3 F = fresnelSchlick(param_15, param_16);
-        float param_17 = NoH;
-        float param_18 = a;
-        float param_19 = NoV;
-        float param_20 = sNoL;
-        float param_21 = a;
-        float3 specular_1 = (F * (distributionGGX(param_17, param_18) * visibilitySmithGGXCorrelated(param_19, param_20, param_21))) * 3.1415927410125732421875;
+        float3 param_20 = f0;
+        float param_21 = VoH;
+        float3 F = fresnelSchlick(param_20, param_21);
+        float param_22 = NoH;
+        float param_23 = a;
+        float param_24 = NoV;
+        float param_25 = sNoL;
+        float param_26 = a;
+        float3 specular_1 = (F * (distributionGGX(param_22, param_23) * visibilitySmithGGXCorrelated(param_24, param_25, param_26))) * 3.1415927410125732421875;
         float3 direct = (((((float3(1.0) - F) * diffuseColor) * NoL) + (specular_1 * sNoL)) * light) * shadow;
         if (translucency > 0.0)
         {
@@ -1074,78 +1288,97 @@ fragment fragment_main_out fragment_main(fragment_main_in in [[stage_in]], const
         float3 reflected;
         if (frame.environment.x > 0.5)
         {
-            float param_22 = NoV;
-            float param_23 = roughness;
-            dfg = environmentBRDFTable(param_22, param_23, brdfTable, brdfSampler);
-            float3 param_24 = n;
-            irradiance = environmentIrradiance(param_24, materialSampler, frame, environmentAtlas);
-            float3 param_25 = reflect(-v, sn);
-            float param_26 = roughness;
-            reflected = environmentRadiance(param_25, param_26, materialSampler, frame, environmentAtlas);
-        }
-        else
-        {
             float param_27 = NoV;
             float param_28 = roughness;
-            dfg = environmentBRDF(param_27, param_28);
+            dfg = environmentBRDFTable(param_27, param_28, brdfTable, brdfSampler);
             float3 param_29 = n;
-            irradiance = hemisphere(param_29, frame);
+            irradiance = environmentIrradiance(param_29, materialSampler, frame, environmentAtlas);
             float3 param_30 = reflect(-v, sn);
-            reflected = mix(hemisphere(param_30, frame), irradiance, float3(roughness));
-        }
-        bool _2958 = material.flags.w > 0.5;
-        bool _2964;
-        if (_2958)
-        {
-            _2964 = frame.reflectionExtra.z > 0.5;
+            float param_31 = roughness;
+            reflected = environmentRadiance(param_30, param_31, materialSampler, frame, environmentAtlas);
         }
         else
         {
-            _2964 = _2958;
+            float param_32 = NoV;
+            float param_33 = roughness;
+            dfg = environmentBRDF(param_32, param_33);
+            float3 param_34 = n;
+            irradiance = hemisphere(param_34, frame);
+            float3 param_35 = reflect(-v, sn);
+            reflected = mix(hemisphere(param_35, frame), irradiance, float3(roughness));
         }
-        if (_2964)
+        bool _3564 = material.flags.w > 0.5;
+        bool _3570;
+        if (_3564)
         {
-            float3 param_31 = reflected;
-            float3 param_32 = n;
-            float3 param_33 = ng;
-            float param_34 = roughness;
-            reflected = planarReflected(param_31, param_32, param_33, param_34, materialSampler, occlusionMap, frame, in.vWorldPos);
+            _3570 = frame.reflectionExtra.z > 0.5;
+        }
+        else
+        {
+            _3570 = _3564;
+        }
+        if (_3570)
+        {
+            float3 param_36 = reflected;
+            float3 param_37 = n;
+            float3 param_38 = ng;
+            float param_39 = roughness;
+            reflected = planarReflected(param_36, param_37, param_38, param_39, materialSampler, occlusionMap, frame, in.vWorldPos);
         }
         float3 specularAmbient = (f0 * dfg.x) + float3(dfg.y);
-        float3 ambient_1 = ((((float3(1.0) - specularAmbient) * diffuseColor) * irradiance) + (specularAmbient * reflected)) * ao;
-        color = direct + ambient_1;
+        float3 ambient = ((((float3(1.0) - specularAmbient) * diffuseColor) * irradiance) + (specularAmbient * reflected)) * ao;
+        color = direct + ambient;
+        float3 ambientIrradiance_1 = irradiance;
+        float3 ambientReflected = reflected;
+        float3 param_40 = in.vWorldPos;
+        ScreenSpaceLight param_41;
+        bool _3615 = screenSpaceLight(param_40, param_41, frame, gl_FragCoord, screenSpaceRecord);
+        ScreenSpaceLight screenSpace_1 = param_41;
+        if (_3615)
+        {
+            ScreenSpaceLight param_42 = screenSpace_1;
+            float3 param_43 = ambientIrradiance_1;
+            float3 param_44 = diffuseColor;
+            float3 ssIrradiance = screenSpaceIrradiance(param_42, param_43, param_44, frame);
+            ScreenSpaceLight param_45 = screenSpace_1;
+            float3 param_46 = ambientReflected;
+            float3 param_47 = reflect(-v, sn);
+            float param_48 = roughness;
+            float3 ssReflected = screenSpaceReflection(param_45, param_46, param_47, param_48, frame);
+            color += (((((float3(1.0) - specularAmbient) * diffuseColor) * (ssIrradiance - ambientIrradiance_1)) + (specularAmbient * (ssReflected - ambientReflected))) * ao);
+        }
         if (frame.clusterGrid.w > 0.5)
         {
             uint2 cell_1 = clusterLights(frame, gl_FragCoord, in.vWorldPos, lightCells);
-            float3 param_37;
+            float3 param_51;
             for (uint i_1 = cell_1.x; i_1 < (cell_1.x + cell_1.y); i_1++)
             {
-                uint param_35 = i_1;
-                uint li_1 = lightIndex(param_35, lightIndices);
-                uint param_36 = li_1;
-                float3 _3032 = punctualRadiance(param_36, param_37, lightPositions, in.vWorldPos, lightColors, lightDirections);
-                float3 pl_1 = param_37;
-                float3 radiance_1 = _3032;
+                uint param_49 = i_1;
+                uint li_1 = lightIndex(param_49, lightIndices);
+                uint param_50 = li_1;
+                float3 _3689 = punctualRadiance(param_50, param_51, lightPositions, in.vWorldPos, lightColors, lightDirections);
+                float3 pl_1 = param_51;
+                float3 radiance_1 = _3689;
                 if (receivesShadows)
                 {
-                    uint param_38 = li_1;
-                    float3 param_39 = in.vWorldPos;
-                    float3 param_40 = ng;
-                    float3 param_41 = pl_1;
-                    radiance_1 *= localShadow(param_38, param_39, param_40, param_41, frame, shadowMap, shadowMapSmplr, gl_FragCoord);
+                    uint param_52 = li_1;
+                    float3 param_53 = in.vWorldPos;
+                    float3 param_54 = ng;
+                    float3 param_55 = pl_1;
+                    radiance_1 *= localShadow(param_52, param_53, param_54, param_55, frame, shadowMap, shadowMapSmplr, gl_FragCoord);
                 }
                 float3 ph_1 = fast::normalize(pl_1 + v);
                 float pNoL = fast::clamp(dot(n, pl_1), 0.0, 1.0);
                 float pNoH = fast::clamp(dot(n, ph_1), 0.0, 1.0);
-                float3 param_42 = f0;
-                float param_43 = fast::clamp(dot(v, ph_1), 0.0, 1.0);
-                float3 pF = fresnelSchlick(param_42, param_43);
-                float param_44 = pNoH;
-                float param_45 = a;
-                float param_46 = NoV;
-                float param_47 = pNoL;
-                float param_48 = a;
-                float3 pSpecular = (pF * (distributionGGX(param_44, param_45) * visibilitySmithGGXCorrelated(param_46, param_47, param_48))) * 3.1415927410125732421875;
+                float3 param_56 = f0;
+                float param_57 = fast::clamp(dot(v, ph_1), 0.0, 1.0);
+                float3 pF = fresnelSchlick(param_56, param_57);
+                float param_58 = pNoH;
+                float param_59 = a;
+                float param_60 = NoV;
+                float param_61 = pNoL;
+                float param_62 = a;
+                float3 pSpecular = (pF * (distributionGGX(param_58, param_59) * visibilitySmithGGXCorrelated(param_60, param_61, param_62))) * 3.1415927410125732421875;
                 color += (((((float3(1.0) - pF) * diffuseColor) + pSpecular) * pNoL) * radiance_1);
             }
         }
@@ -1159,16 +1392,16 @@ fragment fragment_main_out fragment_main(fragment_main_in in [[stage_in]], const
         float k = frame.groundColor.w;
         float3 toEye = in.vWorldPos - frame.cameraPos.xyz;
         float x = k * toEye.y;
-        float _3155;
+        float _3812;
         if (abs(x) < 9.9999997473787516355514526367188e-05)
         {
-            _3155 = 1.0 - (0.5 * x);
+            _3812 = 1.0 - (0.5 * x);
         }
         else
         {
-            _3155 = (1.0 - exp(fast::min(-x, 60.0))) / x;
+            _3812 = (1.0 - exp(fast::min(-x, 60.0))) / x;
         }
-        float span = _3155;
+        float span = _3812;
         float atEye = frame.fogColor.w * exp(fast::min((-k) * (frame.cameraPos.y - frame.cameraPos.w), 30.0));
         fog = 1.0 - exp(((-dist) * atEye) * span);
     }
@@ -1178,9 +1411,9 @@ fragment fragment_main_out fragment_main(fragment_main_in in [[stage_in]], const
         rgb /= (float3(1.0) + rgb);
     }
     out.outColor = float4(rgb, opacity);
-    float4 param_49 = in.vCurrentClip;
-    float4 param_50 = in.vPreviousClip;
-    outMotion = motionVector(param_49, param_50);
+    float4 param_63 = in.vCurrentClip;
+    float4 param_64 = in.vPreviousClip;
+    outMotion = motionVector(param_63, param_64);
     return out;
 }
 

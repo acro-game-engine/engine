@@ -1,0 +1,118 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Screen-space reflections, the levels the lit shaders mix by roughness (SceneRenderer+ScreenSpace.swift,
+// after screen_space_reflect.comp and screen_space_denoise.comp). Run twice:
+// - `info.x` 0: the sharp level, a 3x3 depth- and normal-aware average of the raw reflections
+//   weighted by their confidence (smooths the march's dither), into record planes 4 and 5 (low
+//   half: its confidence); and the rows of the blurred level, a Gaussian `info.y` texels wide
+//   with the same weights, into raw planes 1 and 2 (premultiplied color, confidence; the indirect
+//   light's raw planes are free by now).
+// - `info.x` 1: the columns of the blurred level, into record planes 6 and 5 (high half).
+// Premultiplied by confidence, so misses don't darken the blur, they lower its confidence (the
+// probes' reflection fills in).
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "screen_space_common.glsl"
+
+layout(set = 2, binding = 24, std430) readonly buffer Geometry {
+    uint words[];
+} geometry;
+layout(set = 2, binding = 25, std430) buffer Raw {
+    uint words[];
+} raw;
+layout(set = 2, binding = 26, std430) buffer Record {
+    uint words[];
+} record;
+
+layout(push_constant) uniform Push {
+    ivec4 info;  // x: 0 the sharp level and the blur's rows, 1 its columns; y: blur radius in texels
+} push;
+
+#include "screen_space_trace.glsl"
+
+void main() {
+    ivec2 m = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 grid = ivec2(pc.grid.xy);
+    if (m.x >= grid.x || m.y >= grid.y) return;
+    int index = texelIndex(m);
+    int count = texelCount();
+    float d = geometryDepth(index);
+    bool columns = push.info.x == 1;
+    if (d <= 0.0) {
+        if (columns) {
+            record.words[5 * count + index] = 0u;
+            record.words[6 * count + index] = 0u;
+        } else {
+            record.words[4 * count + index] = 0u;
+            raw.words[count + index] = 0u;
+            raw.words[2 * count + index] = 0u;
+        }
+        return;
+    }
+    vec3 n = geometryNormal(index);
+    vec3 p = viewPosition(texelNDC(m), d);
+    float tolerance = 0.02 * d + 0.01;  // from the center's plane
+    int radius = max(push.info.y, 1);
+    float sigma = float(radius) * 0.5;
+
+    if (!columns) {
+        // The sharp level.
+        vec3 sharp = vec3(0.0);
+        float sharpConfidence = 0.0, sharpTotal = 0.0;
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                ivec2 q = m + ivec2(x, y);
+                if (q.x < 0 || q.y < 0 || q.x >= grid.x || q.y >= grid.y) continue;
+                int qi = texelIndex(q);
+                float qd = geometryDepth(qi);
+                if (qd <= 0.0 || abs(dot(n, viewPosition(texelNDC(q), qd) - p)) > tolerance || dot(geometryNormal(qi), n) < 0.9) continue;
+                float w = (x == 0 && y == 0) ? 2.0 : 1.0;
+                float c = uintBitsToFloat(raw.words[4 * count + qi]);
+                sharp += w * c * unpackRGB9E5(raw.words[3 * count + qi]);
+                sharpConfidence += w * c;
+                sharpTotal += w;
+            }
+        }
+        record.words[4 * count + index] = packRGB9E5(sharpConfidence > 1e-4 ? sharp / sharpConfidence : vec3(0.0));
+        record.words[5 * count + index] = packHalf2x16(vec2(sharpTotal > 0.0 ? sharpConfidence / sharpTotal : 0.0, 0.0));
+    }
+
+    vec3 color = vec3(0.0);
+    float confidence = 0.0, total = 0.0;
+    ivec2 step = columns ? ivec2(0, 1) : ivec2(1, 0);
+    // Offsets 0, ±1, ±3, ±5, ... up to the radius: half the taps, and neighboring texels still
+    // share most of theirs (even offsets only would split the image into two interleaved grids).
+    int half_ = radius / 2;
+    for (int k = -half_; k <= half_; k++) {
+        int i = k == 0 ? 0 : (k > 0 ? 2 * k - 1 : 2 * k + 1);
+        ivec2 q = m + step * i;
+        if (q.x < 0 || q.y < 0 || q.x >= grid.x || q.y >= grid.y) continue;
+        int qi = texelIndex(q);
+        float qd = geometryDepth(qi);
+        if (qd <= 0.0 || abs(dot(n, viewPosition(texelNDC(q), qd) - p)) > tolerance || dot(geometryNormal(qi), n) < 0.8) continue;
+        float w = exp(-0.5 * float(i * i) / (sigma * sigma));
+        if (columns) {
+            color += w * unpackRGB9E5(raw.words[count + qi]);
+            confidence += w * uintBitsToFloat(raw.words[2 * count + qi]);
+        } else {
+            float c = uintBitsToFloat(raw.words[4 * count + qi]);
+            color += w * c * unpackRGB9E5(raw.words[3 * count + qi]);
+            confidence += w * c;
+        }
+        total += w;
+    }
+    if (total > 0.0) {
+        color /= total;
+        confidence /= total;
+    }
+    if (columns) {
+        float sharpConfidence = unpackHalf2x16(record.words[5 * count + index]).x;
+        record.words[6 * count + index] = packRGB9E5(confidence > 1e-4 ? color / confidence : vec3(0.0));
+        record.words[5 * count + index] = packHalf2x16(vec2(sharpConfidence, confidence));
+    } else {
+        raw.words[count + index] = packRGB9E5(color);
+        raw.words[2 * count + index] = floatBitsToUint(confidence);
+    }
+}
