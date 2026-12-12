@@ -19,7 +19,7 @@ rendering feature edits `EngineRendering` and the shaders.
 Waves are ordered by importance and by what they need: a wave only builds on earlier waves. The
 first wave left is the most important, and later waves are progressively less. Waves 1 to 3 have
 shipped (editor camera, IK and ragdolls, agent playtesting; fur and hair, physics v2, navigation
-mesh and crowds; lighting probes, interaction and damage, camera rigs).
+mesh and crowds; lighting probes, interaction and damage, camera rigs), and so has 5A (water).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -76,18 +76,6 @@ when the language changes, number and date formatting per language, and complex 
 (Arabic, Hebrew, Indic scripts draw unjoined, left to right).
 
 ## Wave 5: water, items and a shippable game UI
-
-### 5A. Water
-
-Lane: rendering. Touches `EngineRendering`, buoyancy in `EnginePhysics`, and Terrain and Path
-builder hooks.
-
-- **Water surface component:** Gerstner/FFT waves, refraction, depth color, screen-space
-  reflections falling back to probes, and shoreline foam from scene depth.
-- **Buoyancy:** physics bodies float using sample points, with drag.
-- **Builder:** a `.water` file and tab, plus Terrain and Path hooks (rivers along a path, lakes
-  filled to a height).
-- **Demo scene:** `water`.
 
 ### 5B. Items, inventory and crafting
 

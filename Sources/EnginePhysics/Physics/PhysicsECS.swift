@@ -44,6 +44,7 @@ extension World {
         addSystem("physics", stage: .fixedUpdate) { world in
             if world.time.fixedStepsThisFrame == 1 { physics.clearEvents() }
             Profiler.scope("physics sync in") { physics.syncFromWorld(world, dt: world.time.delta) }
+            physics.applyBuoyancy(in: world, dt: world.time.delta)
             physics.step(world.time.delta)
             Profiler.scope("physics sync out") { physics.syncToWorld(world) }
         }

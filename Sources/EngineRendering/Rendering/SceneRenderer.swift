@@ -339,6 +339,8 @@ public final class SceneRenderer {
     let contactShadows = ContactShadowState()
     /// The frame's weather (SceneRenderer+Weather.swift).
     let weatherState = WeatherRenderState()
+    /// The frame's water (SceneRenderer+Water.swift).
+    let waterState = WaterRenderState()
     /// The camera depth prepass's pipelines (`DepthVariant.prepass`), created on first use.
     private var prepassPipelines: [PrepassKey: RenderPipeline] = [:]
     /// Masked material graphs' depth-only pipelines (mesh_graph_depth), created on first use.
@@ -776,6 +778,7 @@ public final class SceneRenderer {
         prepareWorldText(world: world)
         prepareVolumetricFog(environment: environment, engine: engine, size: size)
         prepareAerialPerspective(engine: engine, viewProjection: jittered, eye: eye, reversedZ: camera.reversedZ, size: size)
+        prepareWater(world: world, engine: engine, viewProjection: jittered, eye: eye, reversedZ: camera.reversedZ, size: size)
         prepareWeatherScreen(engine: engine, viewProjection: jittered, eye: eye, reversedZ: camera.reversedZ, size: size,
                              environment: environment)
         prepareDepthOfField(engine: engine, projection: camera.projection(aspect: engine.aspectRatio), viewProjection: jittered,
@@ -922,6 +925,7 @@ public final class SceneRenderer {
         renderAtmosphereDepth(frame: frame)
         renderWeatherOcclusion(frame: frame)
         renderWeatherDepth(frame: frame)
+        renderWater(frame: frame)
         renderDepthOfFieldDepth(frame: frame)
         renderSubsurfaceDepth(frame: frame)
         renderGPUCulling(frame: frame, sharedDepth: contactShadows.depth.flatMap { depth in
@@ -975,7 +979,8 @@ public final class SceneRenderer {
         subsurface.encodes = subsurface.setup != nil
         defer { subsurface.encodes = false }
         draw(pass, list: list, uniforms: uniforms, instances: uploaded, reversedZ: reversedZ, lights: clusters.isEmpty ? nil : lightData,
-             sky: skyView, particleDepth: particleDepth, reflection: reflections.mainTexture, gpuCulled: true)
+             sky: skyView, particleDepth: particleDepth, reflection: reflections.mainTexture, gpuCulled: true,
+             water: waterState.post ? nil : waterState.mainUniforms)
         if let debugDraw, let debugView { drawDebug(debugDraw, in: pass, view: debugView) }
     }
 
@@ -1028,6 +1033,7 @@ public final class SceneRenderer {
         renderShadowAtlas(light.shadows, frame: frame)
         prepareWeatherOcclusion(eye: viewsEye)
         renderWeatherOcclusion(frame: frame)
+        gatherWater(world: world, eye: viewsEye, frustum: nil)
         prepareParticles(world: world, cameraPosition: shadowFocus?.eye ?? Vec3(focus.view.inverse.c3.x, focus.view.inverse.c3.y,
                                                                                 focus.view.inverse.c3.z))
         prepareWorldText(world: world)
@@ -1062,9 +1068,11 @@ public final class SceneRenderer {
                                                     size: (target.width, target.height), frame: frame)
         let reflection = renderViewReflection(view, uniforms: &uniforms, size: (target.width, target.height), shadows: views.light.shadows,
                                               frame: frame)
+        let water = waterState.draws.isEmpty ? nil
+            : waterUniforms(viewProjection: viewProj, eye: eye, reversedZ: view.reversedZ, size: (target.width, target.height))
         frame.renderPass(into: target, clearColor: view.clearColor, clearDepth: view.reversedZ ? 0 : 1) { pass in
             draw(pass, list: viewList, uniforms: uniforms, instances: instances, reversedZ: view.reversedZ, lights: lights,
-                 sky: (view.view, view.projection), particleDepth: particleDepth, reflection: reflection)
+                 sky: (view.view, view.projection), particleDepth: particleDepth, reflection: reflection, water: water)
             if let debugDraw {
                 drawDebug(debugDraw, in: pass, view: DebugView(
                     view: view.view, projection: view.projection, viewportSize: (target.width, target.height),
@@ -1382,11 +1390,12 @@ public final class SceneRenderer {
 
     /// Opaque batches, then the sky (seen from `sky`'s view and projection, if the environment
     /// has one), then transparent batches back to front.
-    /// `reflection` is the planar reflection image receivers sample; `drawsParticles: false` leaves the particles out.
+    /// `reflection` is the planar reflection image receivers sample; `drawsParticles: false` leaves the particles out (and the
+    /// water); `water` draws the water in this pass with those uniforms (SceneRenderer+Water.swift).
     func draw(_ pass: RenderPass, list: RenderList, uniforms: FrameUniforms, instances uploaded: TransientBuffer?,
               reversedZ: Bool, lights: LightClusters.GPUData?, sky: (view: Mat4, projection: Mat4)?,
               particleDepth: ParticleSceneDepth?, reflection: GPUTexture? = nil, drawsParticles: Bool = true,
-              encodesSky: Bool = false, gpuCulled: Bool = false) {
+              encodesSky: Bool = false, gpuCulled: Bool = false, water: [Vec4]? = nil) {
         pass.setUniforms(uniforms)
         pass.setTexture(shadowMap)
         bindLights(lights, in: pass)
@@ -1449,6 +1458,8 @@ public final class SceneRenderer {
             }
         }
         guard drawsParticles else { return }
+        // Water in the scene pass (the views, or a host without post-processing): after the glass, before particles.
+        drawWaterForward(in: pass, uniforms: water, reversedZ: reversedZ)
         if particles?.hasLitEmitters == true {
             // Lit particles are lit per vertex: the vertex stage reads what the meshes' fragments did.
             bindLights(lights, in: pass, stage: .vertex)

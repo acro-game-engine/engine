@@ -1,0 +1,70 @@
+#version 300 es
+// Generated from water.vert by Scripts/compile-shaders.sh — do not edit.
+// Edit the GLSL and rerun the script (needs glslc and spirv-cross).
+// spirv-fnv1a64: 114739a3fcf72615
+// glsl-fnv1a64: bfe1ca5fcf63be14
+// acro-ubo acro_vs_u2_2 2 2
+// acro-ubo acro_vs_push -1 -1
+
+struct _26
+{
+    vec4 _m0;
+    vec4 _m1;
+    vec4 _m2;
+    vec4 _m3;
+    vec4 _m4;
+    vec4 _m5;
+    vec4 _m6;
+    vec4 _m7;
+};
+
+layout(std140) uniform acro_vs_u2_2
+{
+    mat4 _m0;
+    mat4 _m1;
+    vec4 _m2;
+    vec4 _m3;
+    _26 _m4[4];
+    vec4 _m5[64];
+} _34;
+
+layout(std140) uniform acro_vs_push
+{
+    mat4 _m0;
+    vec4 _m1;
+} _133;
+
+layout(location = 0) in vec3 _143;
+out vec3 acro_v0;
+out vec4 acro_v1;
+layout(location = 1) in vec4 _175;
+flat out int acro_v2;
+
+void main()
+{
+    int _137 = int(_133._m1.x);
+    vec4 _150 = _133._m0 * vec4(_143, 1.0);
+    vec2 _157 = _150.xz;
+    int _220 = int(_34._m4[_137]._m0.y);
+    int _224 = int(_34._m4[_137]._m0.z);
+    vec3 _303;
+    _303 = vec3(0.0);
+    for (int _302 = 0; _302 < _224; )
+    {
+        int _234 = (_220 + _302) * 2;
+        int _241 = _234 + 1;
+        float _258 = ((_34._m5[_234].z * dot(_34._m5[_234].xy, _157)) - (_34._m5[_234].w * _34._m3.x)) + _34._m5[_241].z;
+        vec2 _272 = _303.xz + ((_34._m5[_234].xy * _34._m5[_241].y) * cos(_258));
+        _303 = vec3(_272.x, _303.y + (_34._m5[_241].x * sin(_258)), _272.y);
+        _302++;
+        continue;
+    }
+    vec3 _166 = _150.xyz + _303;
+    acro_v0 = _166;
+    acro_v1 = vec4(_150.xz, _175.xy);
+    acro_v2 = _137;
+    gl_Position = _34._m0 * vec4(_166, 1.0);
+    gl_Position.y = -gl_Position.y;
+    gl_Position.z = 2.0 * gl_Position.z - gl_Position.w;
+}
+

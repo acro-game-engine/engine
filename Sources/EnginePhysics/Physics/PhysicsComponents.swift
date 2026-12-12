@@ -159,6 +159,6 @@ extension PhysicsWorld {
     /// Registers the physics components with `ComponentRegistry` (done by `addPhysics`, and
     /// needed before loading scene files that use them into a world that hasn't seen them).
     public static func registerComponents() {
-        ComponentRegistry.register(RigidBody.self, Collider.self, Joint.self, CharacterController.self, Ragdoll.self, PhysicsSurface.self)
+        ComponentRegistry.register(RigidBody.self, Collider.self, Joint.self, CharacterController.self, Ragdoll.self, PhysicsSurface.self, Buoyancy.self)
     }
 }
