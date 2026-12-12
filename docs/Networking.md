@@ -106,7 +106,7 @@ So cross-platform lockstep / rollback would need: engine-owned implementations o
 transcendental used by simulation code (or fixed-point math), a pinned toolchain, FMA contraction
 explicitly controlled, and a desync detector (hash the world state every N ticks and compare).
 That is real work, and it constrains game code forever. Rollback for a fighting-style game *on
-one platform* (all peers the same build and architecture) is feasible later.
+one platform* (all peers the same build and architecture) is built: see "Rollback netcode (Roadmap 10C)".
 
 ### Relay vs peer-to-peer
 
@@ -1279,6 +1279,115 @@ members see `.left(.disconnected)`); the Steam lobby backend hasn't run against 
 (no SDK here), and Steam Networking Sockets / Steam Datagram Relay aren't used as a transport;
 no skill-based matchmaking for session games (the MMO queues are in docs/Server.md "Instances").
 
+## Rollback netcode (Roadmap 10C)
+
+For fighting and action games with a few players and frame-exact inputs: every peer runs the whole
+simulation and only inputs cross the network (GGPO style). Code: EngineScene
+`World+Deterministic.swift` and `WorldStateHash.swift`, EnginePhysics `PhysicsRollback.swift`,
+EngineNet `Rollback/`. Demo: `Demo --scene rollback10c` (samples). Tests: `Rollback10CTests`;
+editor `Rollback10CToolsTests`.
+
+**Deterministic fixed-step mode** (`world.enterDeterministicMode(seed:)`). `.fixedUpdate` runs only
+through `world.advanceTick()`, one tick of `fixedTimestep`, never from `update(dt:)`: no wall-clock
+time, frame rate, `timeScale` or hit stop reaches the simulation. `update(dt:)` still runs the
+per-frame stages for presentation, with `time.alpha` as the session sets it (so physics
+interpolation draws between ticks). The tick is `world.currentTick`; simulated time is
+`time.fixedElapsed`; random numbers come from `world.random` (`DeterministicRandom`, SplitMix64:
+the same sequence on every platform and Swift version), whose state is part of the snapshot.
+Visual Script's Random nodes use it in this mode.
+
+**Snapshots** (`world.rollbackSnapshot()`, `world.restore(rollback:)`). A copy of every component
+store (no encoding), the hierarchy, entity slots and generations, `random`, the tick, and every
+state registered with `world.addRollbackState(_:named:)`: `addPhysics` / `addPhysics2D` register
+their physics worlds (bodies, contacts with warm-start impulses, joints, the broadphase tree, ragdoll
+rigs, the ECS sync bookkeeping), and `addVisualScripts` the graphs' variables, node states and
+timers. Unlike the editor's play-mode `restore(_:)`, a rollback restore puts generations back
+exactly, so a resimulation hands out the same entity handles (entities spawned and despawned
+during the rolled-back ticks come back identical). Frame time (`time.elapsed`, `time.frame`) is
+presentation and isn't rolled back.
+
+**Which systems are rollback-safe** (`world.rollbackReport()`, MCP `rollback.report`):
+
+| System / state | Under rollback |
+|---|---|
+| `physics.restore`, `character`, `physics` (3D physics, `CharacterController`), `physics2d.restore`, `physics2d` | safe: the physics world is rollback state, the controller's state is in its component |
+| Transforms, hierarchy, every component, `world.random` | safe: in the snapshot (`GlobalTransform` is derived per frame: simulation code reads `Transform`) |
+| `vscript.fixedUpdate` | safe for On Fixed Update logic in variables and components; latent nodes in flight (Delay, Wait Until, Move To) aren't saved |
+| `ragdoll` | **unsafe**, left out of ticks: it follows the animated pose written in `.lateUpdate` (frame-rate dependent). Keep ragdolls cosmetic |
+| Game `.fixedUpdate` systems | **unknown** until marked (`markRollbackSafe` / `markRollbackUnsafe`; unsafe ones are left out of ticks); check them with a sync test |
+| `.update`, `.lateUpdate`, `.renderPrep` systems (animation, AI, behavior trees, gameplay systems, audio, VFX) | **presentation**: run once per frame, never resimulated. They may read the simulation but mustn't write what it reads (a sync test catches one that does) |
+| `builtin.spin`, `builtin.pathFollower`, `builtin.fieldAnimator` and other per-frame movers | presentation that writes `Transform`: keep them off simulated entities (a sync test reports them) |
+| Gameplay services with state outside components (abilities, weapons, inventory, quests, behavior trees, NPC brains, animation players' internal clocks) | not rollback state: drive rollback game logic from components in `.fixedUpdate` instead |
+
+**Effects that don't double-fire.** Simulation code asks for sounds and particles with
+`world.emitEffect(name, entity:, position:, value:)` (Visual Script: Emit Effect). In deterministic
+mode they fire at the next `update(dt:)` through `world.onEffect`, once: a resimulated tick that
+emits the same effect (same tick, name and entity) doesn't fire it again, and one a rollback took
+back goes to `world.onEffectCancelled` (stop the sound). `world.isResimulating` tells other code.
+
+**The session** (`RollbackSession<Input>`, any `NetTransport`: `LoopbackNetwork`, `UDPTransport`,
+8B's `PunchTransport`). Players are `[RollbackPlayer]` (`.local`, `.remote(PeerID)`), the same list
+and order on every peer; 2-4 players over a full mesh (up to 8 are accepted; several local players
+can share a machine). The game declares its input type (`RollbackInput`: a neutral `init()`, a
+fixed `byteCount`, `write(to:)` / `init(bytes:)`; `PadInput` is 16 buttons and a stick in 4 bytes)
+and reads `session.input(of: player)` in `.fixedUpdate`.
+
+```swift
+let session = RollbackSession<PadInput>(world: world, players: [.local, .remote(peer)], transport: udp,
+                                        settings: RollbackSettings(inputDelay: 2, maxPrediction: 8, seed: 42))
+world.addSystem("fight", stage: .fixedUpdate, before: "physics") { world in
+    for player in 0..<2 { step(world, player, session.input(of: player)) }     // world state, inputs, world.random only
+}
+world.markRollbackSafe("fight")
+// each frame, before world.update(dt:)
+session.setLocalInput(PadInput(stick: stick, pressed: buttons))
+session.update(dt: dt)
+```
+
+- **Input delay**: a local input applies `inputDelay` ticks after the tick it was sampled at (the
+  first `inputDelay` ticks are neutral for everyone). Each packet carries every local input the peer
+  hasn't acknowledged (up to 64 per player), so loss costs only a later confirmation.
+- **Prediction and rollback**: a remote input that hasn't arrived is predicted (the player's last
+  known input repeated). When the real one differs from what a tick used, the next `update`
+  restores the snapshot before that tick and resimulates to the present in the same frame
+  (`stats.rollbacks`, `resimulatedTicks`, `lastRollbackSeconds`). Snapshots of the last
+  `maxPrediction + 2` ticks are kept; the simulation never runs more than `maxPrediction` ticks past
+  the last remote input it has (`stalledFrames`).
+- **Time sync**: each packet carries the sender's tick and frame advantage; a peer running ahead
+  holds back a tick now and then (`timeSyncWaits`) instead of making the other roll back more.
+- **Start and end**: peers exchange hellos until each has answered (`phase` `.synchronizing`, then
+  `.running`); a peer silent for `disconnectTimeout` (5 s) ends the session (`.disconnected`). No
+  reconnection or late join.
+- **Desync checker**: every `hashInterval` ticks (10) the state hash (`world.stateHash()`: every
+  serialized component through its `Codable` encoding, floats bit for bit, dictionary order ignored,
+  plus parents and `random`) of each tick whose inputs everyone has is exchanged. The first
+  mismatch is `session.desync` (`RollbackDesyncReport`: the tick, the last tick that matched, both
+  hashes). With `desyncDebug` each hashed tick also keeps a hash per entity and component; on a
+  mismatch the peer sends its list and the report names the entities and components that differ.
+- **Sync test** (`settings.syncTest = n`, MCP `rollback.syncTest`): no second peer; after every tick
+  the session rolls back `n` ticks and resimulates them, comparing the hashes. Wall-clock time,
+  `Float.random`, counters outside the world and presentation systems writing simulation state show
+  up within a few ticks, with the entities and components.
+- **Lobbies**: `RollbackLobby.players(in:localMemberID:punch:)` turns a started 8B lobby (members in
+  join order, their punch tokens in member data) into the player list over `PunchTransport`, and
+  `RollbackLobby.settings(for:)` derives the match id and seed every member agrees on.
+- **Visual Script** (engine.rollback): Rollback Input (a player's button and stick for the tick),
+  Rollback State (running, tick, confirmed tick, players, local player, resimulating, rollbacks,
+  desync), Emit Effect.
+
+Measured (debug and release numbers in Tools.md "Rollback netcode"): a rollback of 8 ticks (restore, resimulate, snapshot, one
+state hash) takes 0.43-0.46 ms in a release build for the demo's 18 entities and 15 bodies, 0.14 ms for one tick
+(most of it the state hash, 0.13 ms); a snapshot 2-3 µs. Over a simulated 60 ± 30 ms link with 10% loss two peers
+roll back 1-5 ticks about every tenth tick and stay in sync; packets are ~110 bytes.
+
+Not done: cross-platform determinism (the session assumes every peer runs the same build on the
+same architecture: libm differs between platforms, see "Determinism" above; transcendental math in
+simulation code isn't engine-owned yet); spectators, reconnection and late join; disconnect
+handling beyond ending the session (no dropping a player and carrying on); input delay isn't
+negotiated (peers must use the same settings); snapshots copy every component store, which is
+cheap for fighting-game worlds but grows with the world (no per-component opt-out yet);
+presentation smoothing of corrections beyond physics interpolation.
+
 ## Phased plan (suggested cards)
 
 1. **Net: connection layer** - **done (card 662)**: challenge / response handshake, client ids,
@@ -1304,9 +1413,10 @@ no skill-based matchmaking for session games (the MMO queues are in docs/Server.
    on the server or any client), a stats overlay in the editor and `Engine.debugOverlayLines` for games,
    `net.setConditions` / `net.stats` MCP tools, `GameRunner --server` headless over UDP and `--connect`
    (localhost: 22.9 kbit/s for 6 movers, RTT ~20 ms).
-7. **Determinism (only if rollback is wanted)** - engine-owned transcendental math for simulation
-   code, desync hashing, a cross-platform determinism CI job (the fingerprint test on Linux x86_64 /
-   arm64 and macOS).
+7. **Determinism (only if rollback is wanted)** - desync hashing, the deterministic fixed-step mode
+   and rollback on one platform **done (Roadmap 10C)**, see "Rollback netcode"; still to do:
+   engine-owned transcendental math for simulation code and a cross-platform determinism CI job
+   (the fingerprint test on Linux x86_64 / arm64 and macOS).
 8. **Relay / NAT traversal** - **done (Roadmap 8B)**: the rendezvous server with lobbies, hole
    punching and the relay fallback (`RendezvousServer`, `PunchTransport`), Steam lobbies; see
    "Lobbies, NAT punch-through and relays". EOS and Steam's own relays aren't used.

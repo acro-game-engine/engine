@@ -64,12 +64,12 @@ public final class PhysicsWorld2D {
 
     /// Events of the steps since the last `clearEvents()` (`advance(by:)` and the ECS
     /// integration clear them once per frame).
-    public private(set) var events: [PhysicsEvent2D] = []
+    public internal(set) var events: [PhysicsEvent2D] = []
     /// Called for each event at the end of the step that produced it.
     public var onEvent: ((PhysicsEvent2D) -> Void)?
 
     /// Total steps taken.
-    public private(set) var stepCount = 0
+    public internal(set) var stepCount = 0
 
     var bodies: [Body2D] = []
     var freeBodies: [Int] = []

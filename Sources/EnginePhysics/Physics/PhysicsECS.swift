@@ -57,6 +57,8 @@ extension World {
         }
         addRagdollSystems(physics)
         PhysicsAttachment.set(physics, for: self)
+        // Rollback snapshots save and restore the physics world with the components (PhysicsRollback.swift).
+        addRollbackState(physics, named: "physics")
     }
 
     /// The systems `addPhysics` adds ("ragdoll" and "ragdoll.pose" drive `Ragdoll`s, see Ragdoll.swift).
@@ -67,6 +69,7 @@ extension World {
     public func removePhysics() {
         for name in Self.physicsSystemNames { removeSystem(named: name) }
         PhysicsAttachment.set(nil, for: self)
+        removeRollbackState(named: "physics")
     }
 
     /// The physics world `addPhysics` attached (nil after `removePhysics`): engine systems that

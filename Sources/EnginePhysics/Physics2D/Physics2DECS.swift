@@ -58,6 +58,7 @@ extension World {
         addSystem("physics2d.interpolate", stage: .update, after: "physics2d.events") { world in
             physics.applyInterpolation(in: world)
         }
+        addRollbackState(physics, named: "physics2d")
     }
 
     /// The systems `addPhysics2D` adds.
@@ -66,6 +67,7 @@ extension World {
     /// Removes the systems added by `addPhysics2D` (the components stay).
     public func removePhysics2D() {
         for name in Self.physics2DSystemNames { removeSystem(named: name) }
+        removeRollbackState(named: "physics2d")
     }
 }
 

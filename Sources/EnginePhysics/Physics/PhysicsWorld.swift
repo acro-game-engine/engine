@@ -66,12 +66,12 @@ public final class PhysicsWorld {
 
     /// Events of the steps since the last `clearEvents()` (`advance(by:)` and the ECS
     /// integration clear them once per frame).
-    public private(set) var events: [PhysicsEvent] = []
+    public internal(set) var events: [PhysicsEvent] = []
     /// Called for each event at the end of the step that produced it.
     public var onEvent: ((PhysicsEvent) -> Void)?
 
     /// Total steps taken.
-    public private(set) var stepCount = 0
+    public internal(set) var stepCount = 0
 
     var bodies: [Body] = []
     var freeBodies: [Int] = []

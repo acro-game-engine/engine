@@ -278,7 +278,7 @@ final class RagdollRuntime {
     }
 
     var rigs: [Entity: Rig] = [:]
-    private var nextGroup: UInt32 = 0x5244_0000
+    var nextGroup: UInt32 = 0x5244_0000
     /// Problems already logged, by ragdoll entity.
     private var reported: Set<String> = []
 

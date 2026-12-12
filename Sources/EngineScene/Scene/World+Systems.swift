@@ -102,7 +102,9 @@ extension World {
     private func levels(of stage: SystemStage) -> [[Int]] {
         if let cached = levelCache[stage.rawValue] { return cached }
         let list = systems[stage.rawValue]
-        let computed = parallelSystems ? Self.levels(list.map(\.access)) : list.indices.map { [$0] }
+        // Deterministic mode leaves unsafe `.fixedUpdate` systems out (World+Deterministic.swift).
+        let included = list.indices.filter { !isExcludedFromTicks(list[$0].name, stage: stage) }
+        let computed = parallelSystems ? Self.levels(included.map { list[$0].access }).map { $0.map { included[$0] } } : included.map { [$0] }
         levelCache[stage.rawValue] = computed
         return computed
     }
@@ -145,8 +147,15 @@ extension World {
     /// `propagateTransforms()` and `.renderPrep`. `Engine` calls this after `Game.update` when
     /// `engine.world` is set. With a fixed dt (as in screenshot mode) the step sequence is
     /// deterministic. `dt` is scaled by `timeScale` and any hit stop (`time.unscaledDelta` keeps it).
+    ///
+    /// In deterministic mode (`enterDeterministicMode`, Roadmap 10C) it runs no fixed steps
+    /// (`advanceTick()` does), fires pending simulation effects, and runs the other stages.
     public func update(dt realDt: Double) {
         precondition(!isIterating, "World.update can't run inside a query")
+        if deterministic.isEnabled {
+            updatePresentation(dt: realDt)
+            return
+        }
         var scale = timeScale
         if hitStopRemaining > 0 {
             scale *= hitStopScale

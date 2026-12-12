@@ -166,6 +166,12 @@ public final class World {
     /// Real seconds of hit stop left, and the scale it applies (see `hitStop(_:scale:)`).
     public internal(set) var hitStopRemaining: Double = 0
     var hitStopScale: Double = 0
+    /// Deterministic fixed-step mode, rollback state and simulation effects (World+Deterministic.swift).
+    var deterministic = DeterministicState()
+    /// Seeded random numbers for simulation code: the same seed and calls give the same numbers on
+    /// every machine, and rollback snapshots save and restore it (Roadmap 10C). Use it instead of
+    /// `Float.random(in:)` in anything a rollback session resimulates.
+    public var random = DeterministicRandom(seed: 0)
 
     public init() {}
 

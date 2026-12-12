@@ -323,19 +323,24 @@ enum VisualScriptCoreNodes {
                 let delta = arithmetic(b, a, -)
                 c.set("result", arithmetic(a, arithmetic(delta, .float(t), *), +))
             },
-            VSNode.pure("math.randomFloat", "Random Float", "Math", "A random number in `min`...`max`, new each time it is read.",
+            // In deterministic mode (rollback, Roadmap 10C) the random nodes draw from the world's
+            // seeded `world.random`, so resimulations and every peer get the same numbers.
+            VSNode.pure("math.randomFloat", "Random Float", "Math",
+                        "A random number in `min`...`max`, new each time it is read (seeded in deterministic mode).",
                         [VSPin("min", .float), VSPin("max", .float, default: .float(1))], [VSPin("value", .float)]) { c in
                 let low = try c.double("min"), high = try c.double("max")
-                c.set("value", .float(low < high ? Double.random(in: low...high) : low))
+                c.set("value", .float(low < high ? low + (high - low) * unitRandom(c.world) : low))
             },
-            VSNode.pure("math.randomInt", "Random Integer", "Math", "A random whole number in `min`...`max` (inclusive).",
+            VSNode.pure("math.randomInt", "Random Integer", "Math",
+                        "A random whole number in `min`...`max` (inclusive; seeded in deterministic mode).",
                         [VSPin("min", .int), VSPin("max", .int, default: .int(10))], [VSPin("value", .int)]) { c in
                 let low = try c.int("min"), high = try c.int("max")
-                c.set("value", .int(low < high ? Int.random(in: low...high) : low))
+                guard low < high else { return c.set("value", .int(low)) }
+                c.set("value", .int(c.world.isDeterministic ? c.world.random.nextInt(in: low...high) : Int.random(in: low...high)))
             },
-            VSNode.pure("math.randomBool", "Random Bool", "Math", "True with probability `chance` (0...1).",
+            VSNode.pure("math.randomBool", "Random Bool", "Math", "True with probability `chance` (0...1; seeded in deterministic mode).",
                         [VSPin("chance", .float, default: .float(0.5))], [VSPin("value", .bool)]) { c in
-                c.set("value", .bool(Double.random(in: 0..<1) < (try c.double("chance"))))
+                c.set("value", .bool(unitRandom(c.world) < (try c.double("chance"))))
             },
         ]
     }
@@ -711,3 +716,8 @@ enum VisualScriptCoreNodes {
     }
 }
 
+/// A random number in [0, 1): from the world's seeded generator in deterministic mode.
+@MainActor
+func unitRandom(_ world: World) -> Double {
+    world.isDeterministic ? Double(world.random.nextFloat()) : Double.random(in: 0..<1)
+}

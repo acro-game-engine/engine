@@ -129,6 +129,7 @@ enum VisualScriptEngineNodes {
         VisualScriptTimelineNodes.register()
         VisualScriptAchievementNodes.register()
         VisualScriptLobbyNodes.register()
+        VisualScriptRollbackNodes.register()
         VisualScriptBehaviorNodes.register()
         VisualScriptUINodes.register()
         VisualScriptBuilderLinkNodes.register()
