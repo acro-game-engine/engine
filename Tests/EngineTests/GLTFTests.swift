@@ -796,3 +796,95 @@ private func quadGeometryIsUnchanged(_ model: ImportedModel) -> Bool {
         #expect(meanUV.x < 0.5 && meanUV.y < 0.5)
     }
 }
+
+// MARK: Morph targets (Roadmap 8C)
+
+/// A quad with two morph targets ("smile" moves vertex 2 forward and tilts its normal, "jawOpen"
+/// moves vertices 0 and 1 down), default weights 0.25 and 0, and an animation of the weights.
+private func morphQuad(normals: Bool = true) -> GLTFBuilder {
+    var b = GLTFBuilder()
+    var primitive = b.quadPrimitive(normals: normals)
+    var smile: [String: Any] = ["POSITION": b.vec3s([.zero, .zero, Vec3(0, 0, 1), .zero])]
+    if normals { smile["NORMAL"] = b.vec3s([.zero, .zero, Vec3(0, 1, 0), .zero]) }
+    let jaw: [String: Any] = ["POSITION": b.vec3s([Vec3(0, -0.5, 0), Vec3(0, -0.5, 0), .zero, .zero])]
+    primitive["targets"] = [smile, jaw]
+    b.meshes.append(["primitives": [primitive], "name": "Face", "weights": [0.25, 0], "extras": ["targetNames": ["smile", "jawOpen"]]])
+    _ = b.node(["mesh": 0, "name": "FaceNode"])
+    let times = b.floats([0, 1], type: "SCALAR")
+    let values = b.floats([0, 0, 1, 0.5], type: "SCALAR")
+    b.json["animations"] = [["name": "Talk", "samplers": [["input": times, "output": values]],
+                             "channels": [["sampler": 0, "target": ["node": 0, "path": "weights"]]]]]
+    return b
+}
+
+extension GLTFTests {
+    @Test func face8CImportsMorphTargetsNamesWeightsAndWeightChannels() throws {
+        let model = try GLTFReader.read(data: morphQuad().glb())
+        #expect(model.warnings.isEmpty, "\(model.warnings)")
+        #expect(model.meshes[0].morphTargetNames == ["smile", "jawOpen"])
+        #expect(model.meshes[0].weights == [0.25, 0])
+        let geometry = model.meshes[0].primitives[0].geometry
+        let targets = try #require(geometry.morphTargets)
+        #expect(targets.map(\.name) == ["smile", "jawOpen"] && targets.map(\.defaultWeight) == [0.25, 0])
+        // Sparse: only the vertices each target moves.
+        #expect(targets[0].indices == [2] && targets[0].positions == [Vec3(0, 0, 1)] && targets[0].normals == [Vec3(0, 1, 0)])
+        #expect(targets[1].indices == [0, 1] && targets[1].normals == nil, "no NORMAL offsets: normals stay")
+        // The file has no tangents, so none are read.
+        #expect(targets.allSatisfy { $0.tangents == nil })
+
+        // Applying them: smile at 1 moves vertex 2 forward and turns its normal up (renormalized).
+        let morphed = geometry.morphedVertices(weights: [1, 1])
+        #expect(approx(morphed[2].position, Vec3(1, 1, 1)) && approx(morphed[2].normal, normalize(Vec3(0, 1, 1))))
+        #expect(approx(morphed[0].position, Vec3(0, -0.5, 0)) && approx(morphed[3].position, Vec3(0, 1, 0)))
+        // Missing weights use the defaults.
+        #expect(approx(geometry.morphedVertices(weights: [])[2].position, Vec3(1, 1, 0.25)))
+
+        // The weights animation samples both targets by name.
+        let clip = try #require(model.animations.first)
+        let channel = try #require(clip.morphChannels?.first)
+        #expect(clip.channels.isEmpty && clip.duration == 1)
+        #expect(channel.target == 0 && channel.names == ["smile", "jawOpen"])
+        #expect(channel.sample(at: 0.5) == [0.5, 0.25])
+        var weights: [Int: [String: Float]] = [:]
+        clip.sampleMorphWeights(at: 1, weight: 0.5, into: &weights)
+        #expect(weights[0] == ["smile": 0.5, "jawOpen": 0.25])
+    }
+
+    @Test func face8CFlatNormalsKeepEachVertexsOffsets() throws {
+        // Without normals the quad is unwelded (indices 0 1 2 0 2 3): vertices 2 and 4 were vertex 2.
+        let model = try GLTFReader.read(data: morphQuad(normals: false).gltf())
+        let geometry = model.meshes[0].primitives[0].geometry
+        let targets = try #require(geometry.morphTargets)
+        #expect(geometry.vertices.count == 6)
+        #expect(targets[0].indices == [2, 4] && targets[0].normals == nil)
+        #expect(targets[1].indices == [0, 1, 3])
+    }
+
+    @Test func face8CBadMorphDataIsAnError() throws {
+        var b = morphQuad()
+        b.meshes[0]["weights"] = [0.25]
+        #expect(throws: GLTFError.self) { try GLTFReader.read(data: b.glb()) }
+        var c = morphQuad()
+        var primitive = c.meshes[0]["primitives"] as! [[String: Any]]
+        primitive[0]["targets"] = [["POSITION": c.vec3s([.zero, .zero])], ["POSITION": c.vec3s([.zero, .zero])]]
+        c.meshes[0]["primitives"] = primitive
+        #expect(throws: GLTFError.self) { try GLTFReader.read(data: c.glb()) }
+    }
+
+    @MainActor @Test func face8CInstancesGetBlendShapesAndTheCacheKeepsTargets() throws {
+        let model = try GLTFReader.read(data: morphQuad().glb())
+        let world = World()
+        let instance = model.instantiate(in: world, mesh: { _, _ in .cube }, material: { _ in .default })
+        let shapes = try #require(world.get(BlendShapes.self, for: instance.renderers[0]))
+        #expect(shapes.weights == ["smile": 0.25])
+
+        // The import cache (and packs, which store its files) round-trips the targets.
+        var asset = ImportedAsset()
+        asset.add("mesh/Face", name: "Face", .mesh(model.meshes[0].primitives[0].geometry))
+        let (manifest, files) = AssetArtifacts.encode(asset)
+        #expect(manifest.objects[0].morphFile != nil)
+        let decoded = try #require(AssetArtifacts.decode(manifest) { files[$0] })
+        guard case .mesh(let geometry) = decoded.objects[0].value else { Issue.record("not a mesh"); return }
+        #expect(geometry.morphTargets == model.meshes[0].primitives[0].geometry.morphTargets)
+    }
+}

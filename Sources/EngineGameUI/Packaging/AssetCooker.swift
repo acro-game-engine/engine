@@ -671,7 +671,7 @@ public struct CookPlan: Sendable {
     private static func readRaw(_ directory: URL) -> (AssetArtifacts.Manifest, [String: Data])? {
         guard let manifest = AssetArtifacts.readManifest(from: directory) else { return nil }
         var files: [String: Data] = [:]
-        for name in manifest.objects.compactMap(\.file) {
+        for name in manifest.objects.compactMap(\.file) + manifest.objects.compactMap(\.morphFile) {
             guard let data = FileManager.default.contents(atPath: directory.appendingPathComponent(name).path) else { return nil }
             files[name] = data
         }

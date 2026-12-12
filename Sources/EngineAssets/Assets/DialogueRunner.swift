@@ -17,6 +17,8 @@ public struct DialogueLine: Equatable, Sendable {
     public var key: String
     /// Whether the line leads somewhere (false: continuing ends the conversation).
     public var hasNext: Bool
+    /// The line's voice recording (`DialogueNode.audio`: a path under `Assets/` or "asset:<id>"; "" for none).
+    public var audio: String = ""
 }
 
 /// An option the player can pick.
@@ -272,7 +274,8 @@ public final class DialogueRunner {
             switch node.type {
             case .line:
                 let line = DialogueLine(node: node.id, speakerID: node.speaker, speaker: dialogue.speaker(node.speaker),
-                                        text: localized(node.text, key: node.key), key: node.key, hasNext: !node.next.isEmpty)
+                                        text: localized(node.text, key: node.key), key: node.key, hasNext: !node.next.isEmpty,
+                                        audio: node.audio)
                 currentNode = node.id
                 record(.line(line))
                 setState(.line(line))

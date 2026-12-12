@@ -295,7 +295,8 @@ public final class SceneRenderer {
     var runtimeSync: (registry: ObjectIdentifier?, revision: Int, keys: Set<String>) = (nil, 0, [])
     /// The runtime meshes' vertex revision seen, and the vertices to copy into mesh buffers this frame (by mesh id).
     var runtimeVertexSync = 0
-    var pendingVertexUploads: [Int: [MeshVertex]] = [:]
+    /// Runtime meshes whose vertices changed in place, with the span to copy (`uploadRuntimeVertices`).
+    var pendingVertexUploads: [Int: Range<Int>] = [:]
     /// Asset keys registered from `assets`, with the asset revision they were uploaded at.
     var assetKeys: [String: Int] = [:]
     /// Uploaded asset textures by reference text, with their revision.

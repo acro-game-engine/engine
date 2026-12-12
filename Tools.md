@@ -1289,6 +1289,8 @@ files ship as written (they had no data in a pack) with the portraits and `uiLay
 nodes. Still not done: the layout preview draws at about 0.26 scale in a small window;
 `DialogueGraphView` re-lays out node text every frame (about 64 ms in debug); Space and Enter
 reach game input while the box has focus.
+Lip sync (Roadmap 8C): a line node's `audio` names its recording; speaking characters' faces mouth
+the line from the recording or its text ("Faces" below).
 
 ### Timeline Builder (`.timeline`)
 
@@ -1451,8 +1453,9 @@ the humanoid wears its hair on that scalp with colliders refit to the new head (
 neck, shoulders); `FUR_VIEW=face|face3q|faceside|eye|hand|torso|body|body3q|bodyside|bodyback`,
 `FUR_HUMAN_CLIP=walk`, `FUR_TIMING=1` prints the body's build time and triangles, `HUMAN_TIMING=1`
 each piece's. IK and Combat demos use `bodyParts`. Importer version 4.
-Gaps: no finger, toe, jaw, eyelid or eye bones (fingers are shaped, not posable; eyes don't blink or
-look); no blend shapes or facial expressions; clothing is a fixed offset of the body (no cloth
+Gaps: no finger, toe, jaw, eyelid or eye bones (fingers are shaped, not posable; eyes don't
+look); blend shapes, expressions and lip sync came with Roadmap 8C ("Faces" below; the jaw and lids are
+shapes, not bones); clothing is a fixed offset of the body (no cloth
 simulation, folds are procedural sine ripples, sleeves and hems don't swing); the T-shirt, trousers
 and shoes are the only outfit (no `outfit` key, no bare body: skin under clothing isn't meshed);
 `segments` is ignored by the realistic body; the build takes about a second on first use (cached
@@ -3841,6 +3844,82 @@ do); no GPU solver (a few dozen cloths of a few hundred particles each fit the C
 particle against particle only (no continuous collision, so fast thin colliders can pass through); the `mesh`
 shape's importer preview is a panel stand-in; no tearing; colliders other than spheres, capsules and planes (boxes,
 meshes) are ignored; `cloth.preview` isn't covered by tests (it needs the editor window).
+
+### Faces: blend shapes, expressions and lip sync (`BlendShapes`, `Face`, Roadmap 8C)
+
+**Morph targets.** glTF primitives' `targets` import as `MeshGeometry.morphTargets` (`MorphTarget`:
+name, default weight, and sparse POSITION / NORMAL / TANGENT offsets for the vertices it moves), named
+by the mesh's `extras.targetNames` ("target 0"... otherwise), defaulting to `mesh.weights`. The import
+cache and packs keep them (`morph-N.bin` beside the mesh). Animation channels on `weights` become
+`AnimationClip.morphChannels` (`MorphWeightChannel`: one sampler with a value per target, linear, step or
+cubic spline), sampled by name, retargeted and remapped to prefab nodes like the other channels (glTF
+importer version 6). Instances of a model get a `BlendShapes` component on each renderer whose mesh has
+targets.
+
+**Applying them.** `BlendShapes` holds `weights` by target name (saved; missing names use the target's
+default) plus `faceWeights` (written by the face system each frame, added on top, not saved).
+`BlendShapeSystem` (`World.addBlendShapes(assets:)`, in `.renderPrep`, added by scene playback) gives
+each entity its own runtime copy of its mesh (`BlendShapes.morphedMesh`, drawn instead of the asset by
+`RenderList`, after a cloth substitution) and, when the weights change, rebuilds only the vertices the
+changed targets touch (`MorphBlender`: from the base, sum of weighted offsets, normals renormalized,
+tangents' handedness kept) and publishes that vertex span (`RuntimeMeshes.updateVertices(_:key:changed:)`,
+`vertexChangeSpans`). The renderer uploads only the span (`RenderDevice.updateBuffer` at an offset), skinned
+meshes included, so the GPU skins the morphed vertices: **shapes apply before skinning**. Blending is on the
+CPU (the skinning path has no storage buffers to read offsets from on every backend); the same uploads work
+on Metal, Vulkan, WebGPU and WebGL 2, with no shader changes. `World.applyMorphWeights` writes an animator's
+weight channels into the `BlendShapes` of its targets and their children.
+
+**Faces.** The `Face` component (on a character's root; drives every `BlendShapes` under it) has
+`expression` (a preset or one of its own `expressions`), `intensity`, `blendTime`, a held `viseme`,
+`speaker` (the dialogue speaker id it answers to), `autoBlink`, `lipSync`, `lipSyncStrength` and `shapeMap`
+(standard name to the model's own). `FaceSystem` (`World.addFaces(assets:)`, `world.faces`, added by scene
+playback) crossfades expressions (smoothstep; a change mid-fade starts from what shows), blinks every
+2-5.5 s at times seeded by the entity, plays lip-sync tracks, and maps the result onto each mesh's names
+(`FaceShapeMatcher`: exact, the `shapeMap`, case and punctuation-insensitive matches, a namespace prefix
+such as `blendShape1.`, `_L` / `Left` aliases; a viseme with a shape of its own, such as `viseme_aa`, uses
+it). Standard shapes (`FaceShape`, an ARKit subset): eyeBlink, eyeWide, browDown, browInnerUp, browOuterUp
+(left and right), jawOpen, mouthClose, mouthSmile, mouthFrown, mouthStretch (left and right), mouthPucker,
+mouthFunnel, mouthRollLower. Presets (`FaceExpressions.presets`): neutral, smile, happy, frown, sad, angry,
+surprised, blink, wink, browsUp, browsDown, jawOpen, pout. An `.animgraph` state's `expression` (and
+`AnimationState.expression`) sets the face while the state plays.
+
+**Lip sync.** `Viseme` is the Oculus set of 15 (sil, PP, FF, TH, DD, kk, CH, SS, nn, RR, aa, E, I, O, U),
+each composed from the standard shapes (`FaceExpressions.visemes`). `VisemeTrack` (keys, duration,
+crossfade `blend`) samples to viseme weights. `LipSync.track(samples:channelCount:sampleRate:)` analyses a
+recording in 30 windows a second (RMS against the 95th percentile, Goertzel energy in six bands from
+250 Hz to 7 kHz picking open vowels, rounded vowels, front vowels, sibilants, fricatives and closures);
+`LipSync.track(text:duration:start:)` spreads letters and digraphs (th, sh, ch, ee, oo...) over the line
+at 13 sounds a second (or a given duration), with pauses at punctuation. Both are deterministic.
+`DialogueNode.audio` (file key `audio`) names a line's recording; `DialogueLine.audio` carries it.
+`DialoguePlayer.onLine` reports every line; the face system listens to every conversation: the line's
+speaker is the `Face` whose `speaker` matches (else the conversation's own entity's face), the recording
+plays from a "Voice" child `AudioEmitter` and drives the track, or the text does; subtitles last at least
+as long as the voice (`DialoguePlayer.voiceDuration`). `FaceSystem.speak(_:text:)` / `speak(_:track:)` /
+`stopSpeaking` for game code.
+
+**Characters.** Character Builder bodies get a face rig (`CharacterFaceRig`, EngineMeshBuild): every
+standard shape on the realistic head's skin and lips, from landmarks in the head bone's space (lids that
+rotate over the eyeballs, a jaw that turns about its hinge, mouth corners, lips, brows); toy, quadruped,
+bird and blob bodies get eye squash blinks, a jaw, smiles, frowns and brows from their head shape. The
+importer (version 6) puts `BlendShapes` on body parts with targets and `Face(speaker:)` (the file's name)
+on the root.
+
+**Visual Script** (engine.face): Set Expression, Get Expression, Hold Viseme, Speak (Lip Sync), Stop
+Speaking, Is Speaking, Set Blend Shape.
+
+**Editor**: a Face section in the Character Builder (expression and viseme pickers, a line to say, on the
+tab's preview), `BlendShapes` and `Face` in Add Component, and the tools `face.shapes`, `face.set` (one undo
+step) and `face.visemes` (a line's track as a picture).
+
+Tests: `GLTFTests.face8C*`, `SkinningTests.face8C*`, `AnimationGraphTests.face8C*`,
+`CharacterTests.face8C*`, `DialogueTests.face8C*`. Demo scene `face8c`.
+
+Not done: no GPU morph path (blending is on the CPU and uploads a span; heavy faces on many characters
+cost CPU time); the realistic mouth is a closed crease, so jawOpen and the visemes part the lips without a
+mouth cavity, teeth or tongue; no eye look-at or eye bones; audio analysis is per line (not streamed) and
+reads only formats `SoundBuffer` decodes; text lip sync is English-letter based (no phoneme dictionary);
+runtime `CharacterAppearance` characters get the morph targets in their meshes but no `Face`; blink and
+expression times aren't networked.
 
 ### Streamed worlds (`.world`, `WorldStreamer`, region packs, ACRO_NEEDS item 19, Roadmap 10B)
 

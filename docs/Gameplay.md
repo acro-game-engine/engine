@@ -2496,3 +2496,43 @@ from `STEAMWORKS_SDK` when set. Exported builds of projects with Steam on carry 
 beside the executable for development runs. Nothing runs `steamcmd` or uploads.
 
 Tests: `Achievements7CTests` and `SteamExport7CTests`; editor `Achievements7CToolsTests`.
+
+## Talking characters: faces and lip sync (Roadmap 8C)
+
+A character with a `Face` (Character Builder characters have one, with blend shapes on the head) changes
+expression and mouths its dialogue lines. Tools.md "Faces: blend shapes, expressions and lip sync" has the
+details; this is the gameplay side.
+
+**Expressions.** Set `Face.expression` to a preset (neutral, smile, happy, frown, sad, angry, surprised,
+blink, wink, browsUp, browsDown, jawOpen, pout) or a name in the face's own `expressions` (weights by
+standard shape name); `intensity` scales it and `blendTime` is the crossfade. An `.animgraph` state with
+`"expression": "angry"` sets it while that state plays. Faces blink on their own (`autoBlink`).
+
+```swift
+world.modify(Face.self, for: npc) { $0.expression = "surprised"; $0.blendTime = 0.15 }
+```
+
+```json
+{"Name": "Guard", "Face": {"speaker": "guard", "expression": "frown", "expressions": {"smirk": {"mouthSmileLeft": 0.8}}}}
+```
+
+**Lip sync from dialogues.** Give each character's `Face.speaker` the dialogue's speaker id (a
+`.character` instance gets its file name). When a `DialoguePlayer` shows a line, the face with that
+speaker mouths it; with no match, the face on the conversation's own entity (the NPC with the
+`DialoguePlayer`) does. A line node's `audio` (a sound file asset: `.wav`, `.ogg`, `.mp3`...; not a `.sfx`) plays from the
+character and drives the mouth from its loudness and spectrum; without one the mouth follows the text at
+about 13 sounds a second. Both are deterministic, so replays and networked clients that see the same
+line see the same mouth. The subtitle stays up at least as long as the recording.
+
+```json
+{"id": "greet", "kind": "line", "speaker": "guard", "text": "Halt! Who goes there?", "audio": "Audio/Voice/halt.wav", "next": "ask"}
+```
+
+From code: `world.faces?.speak(npc, text: "Over here!")`, `speak(_:track:)` with a `VisemeTrack` from
+`LipSync.track(samples:sampleRate:)`, `stopSpeaking`, `isSpeaking`. Visual Script: Set Expression, Get
+Expression, Hold Viseme, Speak (Lip Sync), Stop Speaking, Is Speaking, Set Blend Shape.
+
+**Other models.** A glTF model's morph targets work when they use ARKit names (`eyeBlinkLeft`, `jawOpen`,
+`mouthSmileLeft`...; loose matches like `Blink_L`, `blendShape1.jawOpen` or `mouthOpen` count) or Oculus
+viseme names (`viseme_aa`); otherwise map them with `Face.shapeMap` (`{"jawOpen": "Mouth_Open"}`). Set any
+target directly with `BlendShapes.weights`.

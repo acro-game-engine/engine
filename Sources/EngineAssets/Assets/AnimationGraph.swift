@@ -150,6 +150,9 @@ public struct AnimationGraphState: Codable, Equatable, Sendable {
     public var loops: Bool
     /// Where the node sits in the graph editor (points).
     public var position: Vec2
+    /// The facial expression the character takes on when the state starts (`Face.expression`:
+    /// smile, frown, surprised, …; nil or "" leaves the face alone).
+    public var expression: String?
 
     public init(name: String, clip: String? = nil, blend: AnimationGraphBlend? = nil, speed: Float = 1, speedParameter: String? = nil,
                 loops: Bool = true, position: Vec2 = .zero, machine: AnimationGraphMachine? = nil) {
@@ -163,7 +166,7 @@ public struct AnimationGraphState: Codable, Equatable, Sendable {
         self.position = position
     }
 
-    private enum CodingKeys: String, CodingKey { case name, clip, blend, machine, speed, speedParameter, loops, position }
+    private enum CodingKeys: String, CodingKey { case name, clip, blend, machine, speed, speedParameter, loops, position, expression }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -175,6 +178,7 @@ public struct AnimationGraphState: Codable, Equatable, Sendable {
         speedParameter = try c.decodeIfPresent(String.self, forKey: .speedParameter)
         loops = try c.decodeIfPresent(Bool.self, forKey: .loops) ?? true
         position = try c.decodeIfPresent(Vec2.self, forKey: .position) ?? .zero
+        expression = try c.decodeIfPresent(String.self, forKey: .expression)
     }
 
     /// Every clip it plays (a sub-state machine's states' too).

@@ -125,6 +125,7 @@ enum VisualScriptEngineNodes {
         VisualScriptCharacterNodes.register()
         VisualScriptCameraNodes.register()
         VisualScriptDialogueNodes.register()
+        VisualScriptFaceNodes.register()
         VisualScriptTimelineNodes.register()
         VisualScriptAchievementNodes.register()
         VisualScriptLobbyNodes.register()

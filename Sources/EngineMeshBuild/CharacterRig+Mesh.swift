@@ -21,13 +21,16 @@ extension CharacterRig {
     /// human (`isRealisticHuman`) has the parts named in `CharacterBodyPart` (skin, lips, nails, body,
     /// legs, accent, shoe.sole, eye.sclera, eye.iris, eye.pupil, eye.cornea; built once per
     /// proportions and cached, `segments` unused); other rigs one part per color region named after
-    /// it. `smooth` blends weights at joints (off: each vertex follows its heaviest bone).
+    /// it. `smooth` blends weights at joints (off: each vertex follows its heaviest bone). The meshes
+    /// of the face carry the face rig's morph targets (`FaceShape.all`, CharacterFaceRig.swift).
     public func bodyParts(segments slices: Int = 12, smooth: Bool = true) -> [CharacterBodyPart] {
         guard isRealisticHuman else {
-            return shapeMeshes(segments: slices, smooth: smooth).map { region, geometry in
+            let parts = shapeMeshes(segments: slices, smooth: smooth).map { region, geometry in
                 CharacterBodyPart(name: region.rawValue, region: region, geometry: geometry,
                                   look: CharacterPartLook(roughness: region == .eyes ? 0.2 : 0.75))
             }
+            // A basic face rig (CharacterFaceRig.swift) on the head's shapes.
+            return faceLandmarks.map { CharacterFaceRig.rigged(parts, landmarks: $0) } ?? parts
         }
         let parts = HumanBodyCache.shared.meshes(for: self).parts
         guard !smooth else { return parts }

@@ -376,3 +376,87 @@ private func locomotion() -> AnimationGraph {
         #expect(animator.currentState == "Idle", "the machine's Any State transition leaves it")
     }
 }
+
+// MARK: Facial expressions (Roadmap 8C)
+
+/// A character with a `Face` and one mesh whose blend shapes use other names than the standard ones.
+@MainActor
+private func faceRig(_ world: World, face: Face = Face(autoBlink: false)) -> (root: Entity, mesh: Entity) {
+    let root = world.spawn(Transform(), Name("Hero"), face)
+    var shapes = BlendShapes()
+    shapes.names = ["Smile_L", "Smile_R", "blendShape1.jawOpen", "eyeBlink_L", "eyeBlink_R", "viseme_O", "browInnerUp"]
+    let mesh = world.spawn(Transform(), Name("Head"), shapes)
+    world.setParent(mesh, to: root)
+    return (root, mesh)
+}
+
+extension AnimationGraphTests {
+    @MainActor @Test func face8CExpressionsCrossfadeAndMatchTheModelsShapeNames() throws {
+        let world = World()
+        let (root, mesh) = faceRig(world)
+        let faces = FaceSystem()
+        faces.update(world, dt: 0)
+        #expect(world.get(BlendShapes.self, for: mesh)?.faceWeights == [:], "neutral shows nothing")
+
+        world.modify(Face.self, for: root) { $0.expression = "smile"; $0.blendTime = 0.4 }
+        faces.update(world, dt: 0.2)
+        // Halfway through the eased fade: half of the preset's 0.9, on the model's own names.
+        var weights = try #require(world.get(BlendShapes.self, for: mesh)?.faceWeights)
+        #expect(abs((weights["Smile_L"] ?? 0) - 0.45) < 1e-4 && abs((weights["Smile_R"] ?? 0) - 0.45) < 1e-4)
+        faces.update(world, dt: 0.2)
+        weights = try #require(world.get(BlendShapes.self, for: mesh)?.faceWeights)
+        #expect(abs((weights["Smile_L"] ?? 0) - 0.9) < 1e-4)
+
+        // Changing mid-fade starts from what shows, so nothing jumps.
+        world.modify(Face.self, for: root) { $0.expression = "surprised"; $0.intensity = 0.5 }
+        faces.update(world, dt: 0.1)
+        weights = try #require(world.get(BlendShapes.self, for: mesh)?.faceWeights)
+        let smile = weights["Smile_L"] ?? 0, brows = weights["browInnerUp"] ?? 0
+        #expect(smile < 0.9 && smile > 0.6 && brows > 0 && brows < 0.5)
+
+        // A viseme the model has its own shape for uses it; others compose from standard shapes.
+        world.modify(Face.self, for: root) { $0.expression = "neutral"; $0.blendTime = 0; $0.viseme = "O" }
+        faces.update(world, dt: 0.1)
+        weights = try #require(world.get(BlendShapes.self, for: mesh)?.faceWeights)
+        #expect(weights == ["viseme_O": 1])
+        world.modify(Face.self, for: root) { $0.viseme = "aa" }
+        faces.update(world, dt: 0.1)
+        #expect(world.get(BlendShapes.self, for: mesh)?.faceWeights == ["blendShape1.jawOpen": 0.7])
+        #expect(faces.weights(of: root) == [FaceShape.jawOpen: 0.7])
+    }
+
+    @MainActor @Test func face8CAnimationStatesSetTheExpressionAndBlinksAreDeterministic() throws {
+        let world = World()
+        let (root, mesh) = faceRig(world, face: Face())
+        var graph = AnimationGraph(states: [AnimationGraphState(name: "Idle", clip: "idle"), AnimationGraphState(name: "Cheer", clip: "idle")])
+        graph.states[1].expression = "happy"
+        let decoded = try AssetJSON.decoder().decode(AnimationGraph.self, from: AssetJSON.encode(graph))
+        #expect(decoded.states[1].expression == "happy" && decoded.stateMachine.states[1].expression == "happy")
+        var animator = Animator(targets: [], restPose: [], stateMachine: decoded.stateMachine)
+        animator.play("Idle", fade: 0)
+        world.add(animator, to: root)
+        let faces = FaceSystem()
+        faces.update(world, dt: 0.1)
+        #expect(world.get(Face.self, for: root)?.expression == "neutral")
+        world.modify(Animator.self, for: root) { $0.play("Cheer", fade: 0) }
+        faces.update(world, dt: 0.1)
+        #expect(world.get(Face.self, for: root)?.expression == "happy")
+
+        // Blinks come at the same times every run (seeded by the entity).
+        func blinkFrames() -> [Int] {
+            let w = World()
+            let (r, m) = faceRig(w, face: Face())
+            _ = r
+            let system = FaceSystem()
+            var frames: [Int] = []
+            for frame in 0..<600 {
+                system.update(w, dt: 1.0 / 60)
+                if (w.get(BlendShapes.self, for: m)?.faceWeights["eyeBlink_L"] ?? 0) > 0.5 { frames.append(frame) }
+            }
+            return frames
+        }
+        let first = blinkFrames()
+        #expect(!first.isEmpty && first == blinkFrames())
+        _ = mesh
+    }
+}

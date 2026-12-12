@@ -66,6 +66,10 @@ public struct ImportedSceneInfo: Sendable, Equatable {
 public struct ImportedMesh: Sendable {
     public var name: String?
     public var primitives: [ImportedPrimitive]
+    /// Its morph targets' names (every primitive has these targets, in this order; empty without any).
+    public var morphTargetNames: [String] = []
+    /// Its default morph target weights (glTF `mesh.weights`), one per name.
+    public var weights: [Float] = []
 
     public init(name: String?, primitives: [ImportedPrimitive]) {
         self.name = name

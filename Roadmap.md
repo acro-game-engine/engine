@@ -23,8 +23,9 @@ mesh and crowds; lighting probes, interaction and damage, camera rigs), and so h
 5B (items, inventory and crafting), 5C (game UI and accessibility kit; what it left is in Tools.md),
 6A (cloth), 6B (weapons and projectiles, abilities, stats), 7A (the job system, parallel physics and
 replication, and the staged scheduler; what it left is in Tools.md), 7B (NPC perception and utility AI),
-7C (Steam and achievements; Tools.md lists what's left) and 8A (screen-space GI, AO and
-reflections; Tools.md lists what's left).
+7C (Steam and achievements; Tools.md lists what's left), 8A (screen-space GI, AO and
+reflections; Tools.md lists what's left) and 8C (facial blend shapes, expressions and lip sync; Tools.md
+"Faces" lists what's left).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -108,13 +109,6 @@ punch-through with the relay fallback, the self-hostable rendezvous server and S
   `ServerHealthEndpoint` and `ServerLog` are compiled for macOS and Linux only (POSIX signals,
   `usleep` / `clock_gettime`, BSD sockets for the health endpoint). Port them (console control
   handler for shutdown, the health endpoint over `NetSocket`), and the Windows server export.
-
-### 8C. Facial blend shapes
-
-Lane: animation. Touches glTF import and skinning in `EngineAssets`, and the Character and
-Dialogue builders.
-
-- glTF morph targets, expression presets, and lip sync driven by Dialogue lines and their audio.
 
 ## Wave 9: weather, the first templates, a shared look
 

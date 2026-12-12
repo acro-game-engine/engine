@@ -462,3 +462,76 @@ private func makeProject() throws -> Project {
                 "the same bones keep their prefab-local ids")
     }
 }
+
+// MARK: Face rig (Roadmap 8C)
+
+extension CharacterTests {
+    @Test func face8CProceduralCharactersHaveAFaceRig() throws {
+        // The realistic human: lids, jaw, mouth and brows on the skin and the lips.
+        let rig = CharacterRig(template: .humanoid)
+        let parts = rig.bodyParts()
+        let skin = try #require(parts.first { $0.name == "skin" }?.geometry)
+        let lips = try #require(parts.first { $0.name == "lips" }?.geometry)
+        let names = Set(skin.morphTargetNames)
+        for name in FaceShape.all { #expect(names.contains(name), "skin has \(name)") }
+        #expect(lips.morphTargetNames.contains(FaceShape.jawOpen) && lips.morphTargetNames.contains(FaceShape.mouthSmileLeft))
+        #expect(parts.first { $0.name == "body" }?.geometry.morphTargets == nil, "the shirt has no face")
+        let landmarks = try #require(FaceLandmarks.human(rig))
+        for target in skin.morphTargets! {
+            #expect(target.isValid(vertexCount: skin.vertices.count), "\(target.name)")
+            // Every shape stays on the head.
+            for index in target.indices { #expect(length(skin.vertices[Int(index)].position - landmarks.center) < landmarks.reach) }
+        }
+        // A blink lowers the left upper lid only; the jaw drops the lower lip.
+        let blink = try #require(skin.morphTargets!.first { $0.name == FaceShape.eyeBlinkLeft })
+        #expect(blink.indices.allSatisfy { skin.vertices[Int($0)].position.x > 0 })
+        #expect(blink.positions.contains { $0.y < -0.004 })
+        let jaw = try #require(lips.morphTargets!.first { $0.name == FaceShape.jawOpen })
+        let lower = zip(jaw.indices, jaw.positions).filter { lips.vertices[Int($0.0)].position.y < landmarks.mouth.y - 0.004 }
+        #expect(!lower.isEmpty && lower.allSatisfy { $0.1.y < 0 })
+        #expect(jaw.indices.allSatisfy { lips.vertices[Int($0)].position.y < landmarks.mouth.y + 0.006 }, "the upper lip stays")
+
+        // Shape templates get blinks (squashed eyes), a jaw and smiles too.
+        for (template, style) in [(CharacterTemplate.humanoid, CharacterStyle.toy), (.quadruped, .toy), (.bird, .toy), (.blob, .toy)] {
+            let parts = CharacterRig(template: template, style: style).bodyParts()
+            let all = Set(parts.flatMap { $0.geometry.morphTargetNames })
+            for name in [FaceShape.eyeBlinkLeft, FaceShape.jawOpen, FaceShape.mouthSmileLeft] {
+                #expect(all.contains(name), "\(template) has \(name)")
+            }
+        }
+    }
+
+    @Test func face8CImportedCharactersHaveAFaceThatTalks() throws {
+        SkeletalAnimation.registerComponents()
+        let project = try makeProject()
+        defer { try? FileManager.default.removeItem(at: project.root) }
+        let database = AssetDatabase(project: project)
+        var build = CharacterBuild(template: .humanoid)
+        build.style = .toy
+        let id = try database.createCharacter(build, at: "Characters/ava.character")
+        database.refreshAsync()
+        database.waitForAll()
+        let prefab = try #require(database.prefab(AssetReference(id)))
+        let world = World()
+        let root = try #require(world.instantiate(prefab).first)
+        let face = try #require(world.get(Face.self, for: root))
+        #expect(face.speaker == "ava")
+        let shaped = world.blendShapeEntities(under: root)
+        #expect(!shaped.isEmpty)
+
+        // Play mode: the face speaks text, the shapes move the mesh the entity draws.
+        let shapes = world.addBlendShapes(assets: { database })
+        let faces = world.addFaces(assets: { database })
+        world.update(dt: 1.0 / 60)
+        faces.speak(root, text: "Hello there", in: world)
+        var opened: Float = 0
+        for _ in 0..<40 {
+            world.update(dt: 1.0 / 60)
+            opened = max(opened, faces.weights(of: root)[FaceShape.jawOpen] ?? 0)
+        }
+        #expect(opened > 0.2, "the jaw moved while speaking")
+        let head = try #require(shaped.first { world.get(BlendShapes.self, for: $0)?.names.contains(FaceShape.jawOpen) == true })
+        #expect(world.get(BlendShapes.self, for: head)?.morphedMesh.isEmpty == false)
+        #expect(shapes.vertices(of: head) != nil)
+    }
+}

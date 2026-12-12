@@ -358,6 +358,14 @@ private struct AnimationRetargeter {
         }
         var result = AnimationClip(name: clip.name, channels: out, duration: clip.duration, events: clip.events)
         result.skeleton = target
+        // Morph weights follow their node by name (blend shape names are the mesh's own).
+        result.morphChannels = clip.morphChannels?.compactMap { channel in
+            guard let t = map.sourceOfTarget.firstIndex(where: { $0 == channel.target }) else { return nil }
+            var channel = channel
+            channel.target = t
+            return channel
+        }
+        if result.morphChannels?.isEmpty == true { result.morphChannels = nil }
         return result
     }
 

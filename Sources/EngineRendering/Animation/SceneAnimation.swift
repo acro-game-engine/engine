@@ -141,6 +141,8 @@ extension World {
                 for t in 0..<min(pose.count, animator.targets.count) where pose.animated[t] {
                     world.modify(Transform.self, for: animator.targets[t]) { $0 = pose.transforms[t] }
                 }
+                let set = clips[i]
+                world.applyMorphWeights(animator.morphWeights { set[$0] }, targets: animator.targets)
                 for event in animator.events { fired.append((entity, event)) }
                 world.modify(Animator.self, for: entity) { $0 = animator }
             }
@@ -207,7 +209,8 @@ extension AnimationGraph {
             } else {
                 motion = .clip(AnimationClipHandle(state.clip ?? ""))
             }
-            return AnimationState(state.name, motion, speed: state.speed, speedParameter: state.speedParameter, loops: state.loops)
+            return AnimationState(state.name, motion, speed: state.speed, speedParameter: state.speedParameter, loops: state.loops,
+                                  expression: state.expression.flatMap { $0.isEmpty ? nil : $0 })
         }
         let transitions = transitions.map { t in
             AnimationTransition(from: t.from, to: t.to, conditions: t.conditions.map(\.animationCondition), exitTime: t.exitTime,

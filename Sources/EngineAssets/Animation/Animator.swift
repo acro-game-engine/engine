@@ -106,13 +106,18 @@ public struct AnimationState: Codable, Equatable, Sendable {
     public var speedParameter: String?
     /// Repeats; otherwise holds the last frame once played through.
     public var loops: Bool
+    /// A facial expression (`Face.expression`, FaceExpressions.swift) the character takes on when
+    /// this state starts (nil leaves the face alone).
+    public var expression: String?
 
-    public init(_ name: String, _ motion: AnimationMotion, speed: Float = 1, speedParameter: String? = nil, loops: Bool = true) {
+    public init(_ name: String, _ motion: AnimationMotion, speed: Float = 1, speedParameter: String? = nil, loops: Bool = true,
+                expression: String? = nil) {
         self.name = name
         self.motion = motion
         self.speed = speed
         self.speedParameter = speedParameter
         self.loops = loops
+        self.expression = expression
     }
 }
 
@@ -478,6 +483,23 @@ public struct Animator: Component, Equatable, Sendable {
         }
     }
 
+    /// The morph target weights the playing clips set (glTF `weights` channels,
+    /// `AnimationClip.morphChannels`), by target index and blend shape name: each clip's weights
+    /// times its share of the blend (crossfades and blend spaces mix them linearly). Empty when no
+    /// playing clip has any.
+    public func morphWeights(lookup: (AnimationClipHandle) -> AnimationClip?) -> [Int: [String: Float]] {
+        var result: [Int: [String: Float]] = [:]
+        for playback in playbacks where playback.weight > 0 {
+            let state = stateMachine.states[playback.state]
+            let phase = state.loops ? playback.normalizedTime - playback.normalizedTime.rounded(.down) : min(playback.normalizedTime, 1)
+            for (handle, weight) in clips(of: state) where weight > 0 {
+                guard let clip = lookup(handle), clip.morphChannels != nil else { continue }
+                clip.sampleMorphWeights(at: phase * clip.duration, weight: weight * playback.weight, into: &result)
+            }
+        }
+        return result
+    }
+
     /// The blended pose of every playback, plus the additive layers.
     func pose(lookup: (AnimationClipHandle) -> AnimationClip?) -> AnimationPose {
         var poses: [AnimationPose] = [], weights: [Float] = []
@@ -505,6 +527,21 @@ public struct Animator: Component, Equatable, Sendable {
 }
 
 extension World {
+    /// Writes morph target weights from `Animator.morphWeights` into the `BlendShapes` of each
+    /// target entity and of its children (a glTF mesh's primitives), by name.
+    public func applyMorphWeights(_ weights: [Int: [String: Float]], targets: [Entity]) {
+        guard !weights.isEmpty else { return }
+        for (t, values) in weights where t >= 0 && t < targets.count {
+            let entity = targets[t]
+            guard entity != .invalid else { continue }
+            for receiver in [entity] + children(of: entity) where has(BlendShapes.self, for: receiver) {
+                modify(BlendShapes.self, for: receiver) { shapes in
+                    for (name, value) in values { shapes.weights[name] = value }
+                }
+            }
+        }
+    }
+
     /// Adds a system (in `stage`, `.update` by default) that advances every `Animator` by the
     /// frame's dt with clips from `library` and writes the animated targets' `Transform`s, then
     /// reports the events reached through `onEvent`. Transform propagation later in the frame
@@ -560,6 +597,7 @@ extension World {
                 for i in 0..<min(pose.count, animator.targets.count) where pose.animated[i] {
                     world.modify(Transform.self, for: animator.targets[i]) { $0 = pose.transforms[i] }
                 }
+                world.applyMorphWeights(animator.morphWeights { library.clip($0) }, targets: animator.targets)
                 for event in animator.events { fired.append((entity, event)) }
             }
             ik.keepOnly(alive)

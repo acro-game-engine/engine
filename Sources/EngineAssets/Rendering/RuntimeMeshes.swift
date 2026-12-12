@@ -18,6 +18,10 @@ public final class RuntimeMeshes {
         var revision: Int
         /// The `vertexRevision` of the last `updateVertices` (0: none since it was set).
         var vertexRevision = 0
+        /// The latest `updateVertices` calls (vertex revision, span; nil span: every vertex), and the
+        /// revision of the call before the oldest one kept (0: none was dropped).
+        var updates: [(revision: Int, changed: Range<Int>?)] = []
+        var droppedThrough = 0
     }
 
     /// Goes up with every change.
@@ -38,14 +42,17 @@ public final class RuntimeMeshes {
 
     /// Replaces the vertices of the mesh under `key`, keeping its indices, skin and paint (cloth
     /// does this every frame). Renderers copy them into the mesh's vertex buffer before the frame's
-    /// passes (`RenderDevice.updateBuffer`) rather than registering it again. Returns false, and
-    /// changes nothing, when there is no such mesh or the vertex count differs (use `setMesh`).
+    /// passes (`RenderDevice.updateBuffer`) rather than registering it again: only the vertices in
+    /// `changed` when given (blend shapes), else all. Returns false, and changes nothing, when there
+    /// is no such mesh or the vertex count differs (use `setMesh`).
     @discardableResult
-    public func updateVertices(_ vertices: [MeshVertex], key: String) -> Bool {
+    public func updateVertices(_ vertices: [MeshVertex], key: String, changed: Range<Int>? = nil) -> Bool {
         guard var entry = meshes[key], entry.value.vertices.count == vertices.count else { return false }
         vertexRevision += 1
         entry.value.vertices = vertices
         entry.vertexRevision = vertexRevision
+        entry.updates.append((vertexRevision, changed.map { max($0.lowerBound, 0)..<min($0.upperBound, vertices.count) }))
+        if entry.updates.count > 8 { entry.droppedThrough = entry.updates.removeFirst().revision }
         meshes[key] = entry
         return true
     }
@@ -54,6 +61,21 @@ public final class RuntimeMeshes {
     /// unless the mesh itself was set again since topology revision `meshesSince` (then `changes` has it).
     public func vertexChanges(since: Int, meshesSince: Int) -> [(String, [MeshVertex])] {
         meshes.filter { $0.value.vertexRevision > since && $0.value.revision <= meshesSince }.map { ($0.key, $0.value.value.vertices) }
+    }
+
+    /// `vertexChanges(since:meshesSince:)` with the span of vertices that changed since `since`
+    /// (nil: all of them, or unknown).
+    public func vertexChangeSpans(since: Int, meshesSince: Int) -> [(key: String, vertices: [MeshVertex], changed: Range<Int>?)] {
+        meshes.filter { $0.value.vertexRevision > since && $0.value.revision <= meshesSince }.map { key, entry in
+            var span: Range<Int>?
+            if since >= entry.droppedThrough {
+                for update in entry.updates where update.revision > since {
+                    guard let changed = update.changed else { span = nil; break }
+                    span = span.map { min($0.lowerBound, changed.lowerBound)..<max($0.upperBound, changed.upperBound) } ?? changed
+                }
+            }
+            return (key, entry.value.vertices, span)
+        }
     }
 
     /// Sets (or replaces) the material under `key`.

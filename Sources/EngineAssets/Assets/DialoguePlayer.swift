@@ -124,10 +124,14 @@ public final class DialogueDirector {
     private var subtitleEntities: [Entity: Double] = [:]
     /// Stretches how long each subtitle line stays (the player's subtitle duration; 1 = normal).
     public var subtitleReadingScale: Double = 1
+    /// Seconds a line's voice recording (`DialogueLine.audio`) lasts, when known: a subtitle line
+    /// stays at least that long (the face system sets it).
+    public var voiceDuration: ((DialogueLine) -> Double?)?
 
     private weak var world: World?
     private var players: [Entity: Player] = [:]
     private var eventListeners: [Int: (Entity, DialogueEvent) -> Void] = [:]
+    private var lineListeners: [Int: (Entity, DialogueLine?) -> Void] = [:]
     private var nextListener = 0
 
     private struct Player {
@@ -210,7 +214,20 @@ public final class DialogueDirector {
         return DialogueListener(id: nextListener)
     }
 
-    public func removeListener(_ listener: DialogueListener) { eventListeners[listener.id] = nil }
+    /// Calls `handler` whenever any conversation shows a line (with it) or stops showing one
+    /// (nil: options, the end, a stop), with the entity whose `DialoguePlayer` runs it, whether
+    /// shown in the box or as subtitles. Faces lip-sync to lines this way (FaceSystem.swift).
+    @discardableResult
+    public func onLine(_ handler: @escaping (Entity, DialogueLine?) -> Void) -> DialogueListener {
+        nextListener += 1
+        lineListeners[nextListener] = handler
+        return DialogueListener(id: nextListener)
+    }
+
+    public func removeListener(_ listener: DialogueListener) {
+        eventListeners[listener.id] = nil
+        lineListeners[listener.id] = nil
+    }
 
     /// The lines of conversations playing as subtitles, oldest conversation first.
     public var subtitles: [DialogueSubtitle] {
@@ -238,7 +255,8 @@ public final class DialogueDirector {
             switch runner.state {
             case .line(let line):
                 let shown = elapsed + dt
-                if shown >= subtitleDuration(line.text) {
+                let voice = line.audio.isEmpty ? nil : voiceDuration?(line)
+                if shown >= max(subtitleDuration(line.text), voice.map { $0 + 0.25 } ?? 0) {
                     subtitleEntities[entity] = 0
                     runner.advance()
                 } else {
@@ -301,7 +319,13 @@ public final class DialogueDirector {
             for handler in eventListeners.values { handler(entity, event) }
         }
         runner.onStateChange { [weak self, weak runner] state in
-            guard let self, activeEntity == entity else { return }
+            guard let self else { return }
+            if case .line(let line) = state {
+                for handler in lineListeners.values { handler(entity, line) }
+            } else {
+                for handler in lineListeners.values { handler(entity, nil) }
+            }
+            guard activeEntity == entity else { return }
             switch state {
             case .line, .choices: presenter?.present(runner, layout: activeLayout)
             case .idle, .finished:
