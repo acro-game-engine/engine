@@ -1092,11 +1092,11 @@ frame events on tags; tool keyboard shortcuts; the Scene view doesn't draw `Spri
 above done: selections and copy/paste (tab, `sprite.draw` move/copy/clear, `sprite.edit
 copyCels`), PNG sheet import (`sprite.importSheet`, texture inspector row), tag frame events,
 canvas shortcuts (new `EditorShortcutClaiming`), blend modes (multiply, add, screen, overlay),
-`SceneSpriteDrawer` draws `Sprite`s in Scene/Game views with depth, tab checked in the running
-editor. Still not done: clicking a sprite's quad doesn't select it (only its icon) and Frame
-Selection zooms too close (`ViewportToolContext.worldBounds` only knows meshes); sprites draw
-after gizmos and can cover them; atlases registered by game code under non-`.sprite` keys don't
-show in editor views; `merged` copies and `compositeRows` ignore blend modes and opacity.
+`SceneRenderer` draws `Sprite`s with depth in every view, the editor's and games' alike
+(SceneRenderer+Sprites.swift; game code's own atlases through `registerSpriteAtlas`), tab
+checked in the running editor. Still not done: clicking a sprite's quad doesn't select it (only
+its icon) and Frame Selection zooms too close (`ViewportToolContext.worldBounds` only knows
+meshes); `merged` copies and `compositeRows` ignore blend modes and opacity.
 
 ### Tilemap Builder (`.tilemap`)
 

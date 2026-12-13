@@ -120,9 +120,6 @@ The action and platformer templates shipped (the samples repository's `Projects/
 and `Projects/PlatformerTemplate`, the editor's New Project templates `action` and `platformer`,
 kept working by their playtests in the samples' `TemplateTests`). Left:
 
-- **Sprites outside the editor:** only the editor's Scene and Game views draw `Sprite`
-  components; `SceneRenderer` (GameRunner, exported games) doesn't, so the platformer plays but
-  its sprites don't show there (the tile map, a mesh, does). Draw sprites in `SceneRenderer`.
 - **Menus in headless playtests:** `PlaytestHeadlessHost` has no UI tree, so a playtest can't
   press a menu button (the action template's title screen New Game is checked by a test instead).
 - **Behavior tree facing:** trees turn an NPC's -Z toward where it goes, while Character Builder
