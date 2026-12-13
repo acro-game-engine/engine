@@ -26,7 +26,8 @@ replication, and the staged scheduler; what it left is in Tools.md), 7B (NPC per
 7C (Steam and achievements; Tools.md lists what's left), 8A (screen-space GI, AO and
 reflections; Tools.md lists what's left), 8C (facial blend shapes, expressions and lip sync; Tools.md
 "Faces" lists what's left), 9A (weather; Tools.md "Weather" lists what's left), 9B (the action
-and platformer project templates; Roadmap 9B lists what's left) and 10C (rollback netcode;
+and platformer project templates; Roadmap 9B lists what's left), 9C (the project style; Tools.md
+"Project style" lists what's left) and 10C (rollback netcode;
 Tools.md "Rollback netcode" lists what's left).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
@@ -127,15 +128,6 @@ kept working by their playtests in the samples' `TemplateTests`). Left:
 - **Behavior tree facing:** trees turn an NPC's -Z toward where it goes, while Character Builder
   characters face +Z; the action template's grunts turn themselves (`turnSpeed: 0` and a script).
   A per-tree or per-runner forward axis would remove the workaround.
-
-### 9C. Asset style consistency
-
-Lane: content. Touches a new project style file plus small hooks in each builder's importer
-(merge after 9B).
-
-- Project-wide palettes and style presets (roughness range, edge wear, color saturation, texel
-  density) that every builder applies. Includes a check that reports assets that don't match the
-  project style.
 
 ## Wave 11: painting worlds, editor comfort
 

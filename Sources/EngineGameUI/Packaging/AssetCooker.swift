@@ -168,7 +168,7 @@ public enum CookError: Error, Equatable, CustomStringConvertible {
 public enum AssetCooker {
     /// Importers whose source files ship unchanged: audio is streamed (synthesized `.sfx` and `.music` too), and builder files that
     /// game code reads as written at run time (data tables, behavior trees, UI layouts, dialogues…).
-    public static let shippedAsWritten: Set<String> = ["audio", "world", "table", "behavior", "ui", "timeline", "vscript", "dialogue", "sfx", "music", "ability", "aura", "spawner", "race", "water", "weapon", "brain"]
+    public static let shippedAsWritten: Set<String> = ["audio", "world", "table", "behavior", "ui", "timeline", "vscript", "dialogue", "sfx", "music", "ability", "aura", "spawner", "race", "water", "weapon", "brain", "style"]
     /// Of those, the ones whose references are cooked along with them: `asset:<id>`s, and string
     /// values naming a file by its path under `Assets/` (see `pathReferences`): a dialogue's
     /// portraits and `uiLayout`, a timeline's sounds and effects, a layout's images, a song's samples…
@@ -223,6 +223,8 @@ public enum AssetCooker {
                 if let id = database.assetID(forTableValue: path), !include.contains(id) { include.append(id) }
             }
         }
+        // The project style (Roadmap 9C): games style sprites and tile maps as they read them.
+        if let style = database.id(forPath: ProjectStyle.fileName), !include.contains(style) { include.append(style) }
         var sources: [AssetID: CookPlan.Source] = [:]
         for record in database.allRecords {
             let importer = record.importer.flatMap(database.importers.importer(named:))

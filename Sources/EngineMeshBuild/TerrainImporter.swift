@@ -22,13 +22,14 @@ public struct TerrainImporter: AssetImporter {
 
     public var name: String { BuiltInImporterName.terrain }
     public var fileExtensions: [String] { ["terrain"] }
-    public var version: Int { 5 }  // 5: physics materials of layers
+    public var version: Int { 6 }  // 5: physics materials of layers, 6: the project style (Roadmap 9C)
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
         var terrain: Terrain
         do { terrain = try AssetJSON.decoder().decode(Terrain.self, from: context.data()) } catch {
             throw AssetError.unreadable("not a terrain: \(error)")
         }
+        context.applyProjectStyle(to: &terrain)  // layer colors; an automatic albedoSize at the texel density
         terrain.resolution = terrain.res
         if !terrain.heightData.isEmpty && terrain.heightData.count != terrain.res * terrain.res {
             context.warn("height data has \(terrain.heightData.count) samples but resolution \(terrain.res) needs \(terrain.res * terrain.res); padded")

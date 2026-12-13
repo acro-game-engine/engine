@@ -22,13 +22,14 @@ public struct TilemapImporter: AssetImporter {
 
     public var name: String { "tilemap" }
     public var fileExtensions: [String] { ["tilemap"] }
-    public var version: Int { 1 }
+    public var version: Int { 2 }  // 2: the project style (Roadmap 9C)
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
         var map: Tilemap
         do { map = try AssetJSON.decoder().decode(Tilemap.self, from: context.data()) } catch {
             throw AssetError.unreadable("not a tilemap: \(error)")
         }
+        context.applyProjectStyle(to: &map)
         let stem = context.assetPath.pathLastComponent.pathDeletingExtension
         var warnings: [String] = []
         var sprite: PixelSprite?
@@ -130,8 +131,10 @@ public struct TilemapImporter: AssetImporter {
     private static func sprite(_ value: String, _ context: inout ImportContext) -> PixelSprite? {
         let path = normalized(value)
         guard context.assetsByPath[path] != nil,
-              let data = try? context.readDependency(relativePath: relative(path, from: context.assetPath)) else { return nil }
-        return try? AssetJSON.decoder().decode(PixelSprite.self, from: data)
+              let data = try? context.readDependency(relativePath: relative(path, from: context.assetPath)),
+              var sprite = try? AssetJSON.decoder().decode(PixelSprite.self, from: data) else { return nil }
+        context.applyProjectStyle(to: &sprite, path: path)  // its tiles as the sprite draws them (Roadmap 9C)
+        return sprite
     }
 
     /// An image of the tile set, decoded (and recorded as a dependency, so editing it reimports the map).
@@ -240,6 +243,8 @@ extension AssetDatabase {
         let key = ObjectIdentifier(self)
         if let cached = tilemapCache[key]?[id], cached.revision == revision { return cached.map }
         var map = tilemapContents(of: id)
+        // As the importer applies it (Roadmap 9C).
+        if let path = path(of: id), let style = projectStyle(applyingTo: path) { map?.applyStyle(style, asset: path) }
         map?.normalize()
         if let sprite = map.flatMap({ tilesetSprite(of: $0) }) { map = map?.addingAnimations(Tilemap.spriteTagAnimations(sprite)) }
         tilemapCache[key, default: [:]][id] = (revision, map)

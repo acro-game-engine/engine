@@ -30,12 +30,14 @@ extension MeshBuildImporter {
     struct LookTextureRefs {
         private var made: [String: LookMaterialTextures] = [:]
 
-        mutating func references(_ look: MeshBuildLook, wear: Float?, _ asset: inout ImportedAsset, _ namer: inout SubAssetNamer,
-                                 _ context: inout ImportContext) -> LookMaterialTextures {
+        /// `resolution`: pixels per side (nil: `MeshBuildLookTextures.defaultResolution`), from the project style's texel density.
+        mutating func references(_ look: MeshBuildLook, wear: Float?, resolution: Int? = nil, _ asset: inout ImportedAsset,
+                                 _ namer: inout SubAssetNamer, _ context: inout ImportContext) -> LookMaterialTextures {
             let level = MeshBuildLookTextures.wearLevel(wear)
-            let key = look.rawValue + (level > 0 ? " wear \(level)" : "")
+            let size = resolution ?? MeshBuildLookTextures.defaultResolution
+            let key = look.rawValue + (level > 0 ? " wear \(level)" : "") + (size != MeshBuildLookTextures.defaultResolution ? " \(size)px" : "")
             if let hit = made[key] { return hit }
-            let textures = MeshBuildLookTextures.textures(look, wearLevel: level)
+            let textures = MeshBuildLookTextures.textures(look, wearLevel: level, resolution: size)
             func add(_ suffix: String, _ image: Image, sRGB: Bool) -> AssetReference {
                 let id = namer.id(kind: "texture", name: "look \(key) \(suffix)", index: 0)
                 asset.add(id, name: "look \(key) \(suffix)", .texture(TextureAsset(image: image, isSRGB: sRGB)))

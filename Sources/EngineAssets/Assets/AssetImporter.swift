@@ -247,6 +247,7 @@ public struct AssetImporterRegistry: Sendable {
         registry.register(TimelineImporter())
         registry.register(AnimationGraphImporter())
         registry.register(PhysicsMaterialImporter())
+        registry.register(ProjectStyleImporter())
         // ProceduralTextureImporter, MeshBuildImporter, TerrainImporter, GridMapImporter, PathBuildImporter, CharacterImporter.
         registerMeshBuildImporters(&registry)
         return registry

@@ -22,13 +22,14 @@ public struct PathBuildImporter: AssetImporter {
 
     public var name: String { BuiltInImporterName.pathBuild }
     public var fileExtensions: [String] { ["path"] }
-    public var version: Int { 2 }
+    public var version: Int { 3 }  // 3: the project style (Roadmap 9C)
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
-        let build: PathBuild
+        var build: PathBuild
         do { build = try AssetJSON.decoder().decode(PathBuild.self, from: context.data()) } catch {
             throw AssetError.unreadable("not a path: \(error)")
         }
+        context.applyProjectStyle(to: &build)
         for problem in build.problems { context.warn(problem) }
         let stem = context.assetPath.pathLastComponent.pathDeletingExtension
         let ground = Self.terrain(build.terrain, &context)

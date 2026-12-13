@@ -240,7 +240,7 @@ public struct MeshBuildImporter: AssetImporter {
 
     public var name: String { BuiltInImporterName.meshBuild }
     public var fileExtensions: [String] { ["meshbuild"] }
-    public var version: Int { 20 }  // 2: mirror and repeat, 3: sculpt, 4: sweep, loft and deform, 5: looks and baked occlusion,
+    public var version: Int { 21 }  // 2: mirror and repeat, 3: sculpt, 4: sweep, loft and deform, 5: looks and baked occlusion,
                                    // 6: sculpt children's looks, sweeps / lofts / deformers in sculpts, 7: edge wear,
                                    // 8: foliage, ribbons, leaf looks, noise budget, 9: edge wear noise in object space,
                                    // 10: sculpt look blending, leaf card variation,
@@ -249,13 +249,16 @@ public struct MeshBuildImporter: AssetImporter {
                                    // (an extrude's `bevel` used to be ignored), lathe angle/wall, 16: subdivision cages,
                                    // 17: sculpt simplify, bake and detail levels, 18: skin, lips and eye looks,
                                    // 19: baked occlusion traced against the triangles (no voxel stair steps),
-                                   // 20: octahedral impostors (`impostor`, the default for the last detail level)
+                                   // 20: octahedral impostors (`impostor`, the default for the last detail level),
+                                   // 21: the project style (Roadmap 9C: colors, roughness, metalness, edge wear, look resolution)
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
-        let file: MeshBuild
+        var file: MeshBuild
         do { file = try AssetJSON.decoder().decode(MeshBuild.self, from: context.data()) } catch {
             throw AssetError.unreadable("not a mesh build: \(error)")
         }
+        // The project style (Roadmap 9C): colors, roughness, metalness and edge wear here; look textures at its texel density below.
+        let style = context.applyProjectStyle(to: &file)
         // Mirror and repeat copies become parts of their own (after the file's parts).
         let expansion = file.expansion()
         for warning in expansion.warnings { context.warn(warning) }
@@ -319,7 +322,10 @@ public struct MeshBuildImporter: AssetImporter {
                 continue
             }
             let texture = resolve(part.texture, kind: "texture", part: part.name, &context)
-            let look = part.resolvedLook.map { lookTextures.references($0, wear: part.wear, &asset, &namer, &context) }
+            let look = part.resolvedLook.map {
+                lookTextures.references($0, wear: part.wear, resolution: style?.textureResolution(covering: part.effectiveLookScale),
+                                        &asset, &namer, &context)
+            }
             var material = Self.material(for: part, texture: texture, look: look, geometry: geometry)
             // Projected in the shader as the UVs were (a blend layer as the piece it covers: MeshBuildImporter+Looks.swift).
             if look != nil { material.triplanar = build.parts[pieces.layerSurfaces[i]?.piece ?? i].triplanarMapping }
