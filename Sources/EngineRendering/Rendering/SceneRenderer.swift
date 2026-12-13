@@ -324,6 +324,10 @@ public final class SceneRenderer {
     public package(set) var particles: ParticleSystem?
     /// World-space text of the world's `TextMesh`es (see `SceneRenderer+Text.swift`), created with the first one.
     var worldText: WorldTextRenderer?
+    /// The world's `Sprite`s (see `SceneRenderer+Sprites.swift`).
+    let sprites = SceneSprites()
+    /// Whether views draw the world's `Sprite` components (default true).
+    public var drawsSprites = true
     /// Decals of the world's `Decal` components (see `SceneRenderer+Decals.swift`), created with
     /// the first one; nil until then.
     var decals: DecalRenderer?
@@ -746,6 +750,7 @@ public final class SceneRenderer {
         guard let (_, camera, cameraWorld) = RenderPrep.findCamera(in: world, preferred: self.camera) else {
             uniforms = nil
             debugView = nil
+            sprites.world = nil
             stats.list = RenderListStats()
             stats.lights = LightClusters.Stats()
             stats.shadows = ShadowStats()
@@ -813,6 +818,7 @@ public final class SceneRenderer {
         particleView = (jittered, jitteredProjection, eye, size, camera.reversedZ)
         prepareParticles(world: world, cameraPosition: eye)
         prepareWorldText(world: world)
+        prepareSprites(world: world)
         prepareVolumetricFog(environment: environment, engine: engine, size: size)
         prepareAerialPerspective(engine: engine, viewProjection: jittered, eye: eye, reversedZ: camera.reversedZ, size: size)
         prepareWater(world: world, engine: engine, viewProjection: jittered, eye: eye, reversedZ: camera.reversedZ, size: size)
@@ -1013,7 +1019,7 @@ public final class SceneRenderer {
     }
 
     /// Draws the prepared frame into the screen pass: opaque batches, then transparent ones
-    /// back to front, then `debugDraw`.
+    /// back to front, particles, world text and sprites, then `debugDraw`.
     public func draw(_ pass: RenderPass) {
         guard let uniforms else { return }
         // Only this view's skin pixels go through the subsurface pass (when it runs this frame).
@@ -1079,6 +1085,7 @@ public final class SceneRenderer {
         prepareParticles(world: world, cameraPosition: shadowFocus?.eye ?? Vec3(focus.view.inverse.c3.x, focus.view.inverse.c3.y,
                                                                                 focus.view.inverse.c3.z))
         prepareWorldText(world: world)
+        prepareSprites(world: world)
         particles?.sceneDepth = nil  // no single camera: no depth collisions
         particles?.simulate(frame: frame)
     }
@@ -1514,6 +1521,7 @@ public final class SceneRenderer {
         drawParticles(in: pass, uniforms: uniforms, reversedZ: reversedZ, depth: particleDepth)
         drawWeather(in: pass, uniforms: uniforms, reversedZ: reversedZ)
         drawWorldText(in: pass, uniforms: uniforms, view: sky?.view, reversedZ: reversedZ)
+        drawSprites(in: pass, viewProjection: uniforms.viewProj, reversedZ: reversedZ)
     }
 
     private func draw(_ pass: RenderPass, _ batch: RenderBatch, instances: TransientBuffer) {

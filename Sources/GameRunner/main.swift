@@ -363,6 +363,8 @@ if !server && !mcp && playtests.isEmpty && !check {
     }
 
     func setup(engine: Engine) throws {
+        // The engine's own components (Camera, Sprite, physics…), so the scene file's load, as in exported games.
+        GamePlayer.registerEngineComponents()
         renderer = try SceneRenderer(engine: engine)
         try renderer.registerMaterial(Material(shading: .blinnPhong, baseColor: Vec4(0.6, 0.6, 0.58, 1), checker: true, specular: 0.1),
                                       key: "checker")
