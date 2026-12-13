@@ -21,13 +21,14 @@ public struct ClothImporter: AssetImporter {
 
     public var name: String { BuiltInImporterName.cloth }
     public var fileExtensions: [String] { ["cloth"] }
-    public var version: Int { 1 }
+    public var version: Int { 2 }  // 2: the project style (Roadmap 9C)
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
-        let profile: ClothProfile
+        var profile: ClothProfile
         do { profile = try ClothProfile.decode(context.data()) } catch {
             throw AssetError.unreadable("not a cloth: \(error)")
         }
+        context.applyProjectStyle(to: &profile)
         for warning in profile.validationWarnings() { context.warn(warning) }
         let stem = context.assetPath.pathLastComponent.pathDeletingExtension
         var asset = ImportedAsset()

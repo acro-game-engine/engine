@@ -22,13 +22,14 @@ public struct GroomImporter: AssetImporter {
 
     public var name: String { BuiltInImporterName.groom }
     public var fileExtensions: [String] { ["groom"] }
-    public var version: Int { 1 }
+    public var version: Int { 2 }  // 2: the project style (Roadmap 9C)
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
-        let build: GroomBuild
+        var build: GroomBuild
         do { build = try AssetJSON.decoder().decode(GroomBuild.self, from: context.data()) } catch {
             throw AssetError.unreadable("not a groom: \(error)")
         }
+        context.applyProjectStyle(to: &build)
         for problem in GroomCheck.problems(build) { context.warn(problem) }
         let stem = context.assetPath.pathLastComponent.pathDeletingExtension
         var asset = ImportedAsset()

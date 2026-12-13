@@ -141,13 +141,14 @@ public struct PixelSpriteImporter: AssetImporter {
 
     public var name: String { "sprite" }
     public var fileExtensions: [String] { ["sprite"] }
-    public var version: Int { 1 }
+    public var version: Int { 2 }  // 2: the project style (Roadmap 9C)
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
-        let sprite: PixelSprite
+        var sprite: PixelSprite
         do { sprite = try AssetJSON.decoder().decode(PixelSprite.self, from: context.data()) } catch {
             throw AssetError.unreadable("not a pixel sprite: \(error)")
         }
+        context.applyProjectStyle(to: &sprite)
         for problem in sprite.problems() { context.warn(problem) }
         var asset = ImportedAsset()
         asset.add("texture", name: context.assetPath.pathLastComponent.pathDeletingExtension,
@@ -190,7 +191,10 @@ extension AssetDatabase {
     /// `.sprite`). Built from the file on each call; `SpriteAssetLibrary` caches it per revision.
     public func spriteSheet(_ id: AssetID) -> SpriteSheet? {
         if pack == nil, record(id)?.importer == PixelSpriteImporter().name { _ = asset(id) }  // reimports if out of date
-        return pixelSprite(of: id)?.sheet()
+        guard var sprite = pixelSprite(of: id) else { return nil }
+        // Games draw the file's frames, so the project style (Roadmap 9C) is applied here as the importer applies it.
+        if let path = path(of: id), let style = projectStyle(applyingTo: path) { sprite.applyStyle(style, asset: path) }
+        return sprite.sheet()
     }
 
     /// The sprite at `path` (relative to `Assets/`; a leading `Assets/` is allowed).

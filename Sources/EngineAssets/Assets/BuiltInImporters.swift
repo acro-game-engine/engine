@@ -165,10 +165,11 @@ public struct MaterialFileImporter: AssetImporter {
 
     public var name: String { "material" }
     public var fileExtensions: [String] { ["material"] }
-    public var version: Int { 2 }
+    public var version: Int { 3 }  // 3: the project style (Roadmap 9C)
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
         var material = try AssetJSON.decoder().decode(MaterialAsset.self, from: context.data())
+        context.applyProjectStyle(to: &material)
         if material.graph != nil { Self.compileGraph(&material, &context) }
         var asset = ImportedAsset()
         asset.add("material", name: context.assetPath.pathLastComponent.pathDeletingExtension,

@@ -334,14 +334,15 @@ public struct ProceduralTextureImporter: AssetImporter {
 
     public var name: String { "proctex" }
     public var fileExtensions: [String] { ["proctex"] }
-    public var version: Int { 2 }  // 2: noise generators and the normal map
+    public var version: Int { 3 }  // 2: noise generators and the normal map, 3: the project style (Roadmap 9C)
     public var defaultSettings: Settings { Settings() }
 
     public func importAsset(_ context: inout ImportContext, settings: Settings) throws -> ImportedAsset {
-        let spec: ProceduralTexture
+        var spec: ProceduralTexture
         do { spec = try AssetJSON.decoder().decode(ProceduralTexture.self, from: context.data()) } catch {
             throw AssetError.unreadable("not a procedural texture: \(error)")
         }
+        context.applyProjectStyle(to: &spec)
         var asset = ImportedAsset()
         asset.add("texture", name: context.assetPath.pathLastComponent.pathDeletingExtension,
                   .texture(TextureAsset(image: spec.render(), isSRGB: settings.sRGB, generatesMipmaps: settings.mipmaps)))

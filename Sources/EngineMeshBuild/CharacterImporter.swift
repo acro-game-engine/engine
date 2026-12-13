@@ -38,13 +38,15 @@ public struct CharacterImporter: AssetImporter {
     public var name: String { BuiltInImporterName.character }
     public var fileExtensions: [String] { ["character"] }
     /// 6: the face rig (morph targets on the body meshes, `BlendShapes` on them and a `Face` on the root).
-    public var version: Int { 6 }
+    /// 7: the project style (Roadmap 9C) on the character and its attachments.
+    public var version: Int { 7 }
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
-        let build: CharacterBuild
+        var build: CharacterBuild
         do { build = try AssetJSON.decoder().decode(CharacterBuild.self, from: context.data()) } catch {
             throw AssetError.unreadable("not a character: \(error)")
         }
+        context.applyProjectStyle(to: &build)
         for problem in build.problems { context.warn(problem) }
         let stem = context.assetPath.pathLastComponent.pathDeletingExtension
         let rig = build.rig
@@ -336,10 +338,11 @@ public struct CharacterImporter: AssetImporter {
         let depth = context.assetPath.split(separator: "/").count - 1
         guard path.lowercased().hasSuffix(".meshbuild"),
               let data = try? context.readDependency(relativePath: String(repeating: "../", count: depth) + path),
-              let build = try? AssetJSON.decoder().decode(MeshBuild.self, from: data) else {
+              var build = try? AssetJSON.decoder().decode(MeshBuild.self, from: data) else {
             context.warn("attachment '\(owner)': '\(value)' isn't a readable .meshbuild")
             return nil
         }
+        context.applyProjectStyle(to: &build, path: path)  // as its own import styles it (Roadmap 9C)
         return build
     }
 

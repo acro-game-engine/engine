@@ -4635,6 +4635,45 @@ Gaps (honest):
   passes, only game cameras do.
 - Off on WebGPU and WebGL 2 (WebGPU's WGSL compiles; it wasn't run in a browser).
 
+### Project style (`Project.style`, `style.*`, Roadmap 9C)
+
+One file gives a project one look: `Assets/Project.style` (`ProjectStyle`, every key optional;
+docs/Builders.md › Project style). Named palettes and per-category palettes (a mesh build part's
+look name or "metal", a character's regions, "hair", "cloth", "terrain", "water", "sky"), colors
+`free`, `range` (HSV saturation and value clamped) or `palette` (OKLab nearest), a roughness range,
+a metalness policy (any, binary, none), edge wear for mesh build look parts without one, a texel
+density, pixel art settings (pixels per unit, `paletteLock`, pivots on whole pixels),
+`applyOnImport` and `exclude` (the per-asset opt-out). Presets: realistic, stylized
+(hand-painted), lowPoly (flat), pixelArt. Its importer warns about unknown keys and presets, bad
+ranges and palette colors outside the ranges.
+Hooks: each builder file type lists its styled fields once (`ProjectStyled.visitStyle`,
+EngineAssets/Assets/ProjectStyle+Builders.swift; `ProceduralTexture`'s in
+EngineMeshBuild/ProjectStyleCheck.swift), and its importer calls
+`ImportContext.applyProjectStyle(to:)` after decoding: the Mesh Builder (and character
+attachments), plain `.material`s, `.proctex`, `.character`, `.groom`, `.cloth`, `.terrain` (layer
+colors; an automatic `albedoSize` bakes at the texel density), `.path`, `.sprite` and `.tilemap`
+(also `AssetDatabase.spriteSheet` and `tilemap(_:)`, which games read). Mesh build look textures
+are generated at the power of two closest to the texel density over their `lookScale`. The style
+is read as an import dependency, so editing it reimports what it styles; the importers' versions
+were bumped so existing caches record it. Cooked games ship the style (`shippedAsWritten`).
+The check: `AssetDatabase.styleCheck` reports each value the style changes (`StyleIssue`: asset,
+field path, rule, severity, message, file value, fix), `styleFixes` writes the fixes into the
+files' JSON at those paths; the editor's `style.get`, `style.set`, `style.check`, `style.apply`
+(one undo step for any number of files) and `style.presets`, and Settings › Project › Style
+(preset, summary, Check Style, Apply to All Assets). Both templates have a style and match it
+(samples `TemplateStyle9CTests`).
+Not done: the engine has no toon or outline shading, so the style has no settings for them;
+water and weather profiles are only checked (nothing is generated from them at import, and the
+runtime reads their files); VFX, skies, UI layouts, decals, imported glTF / OBJ models and image
+textures aren't styled (no palette quantization of images, no texel density of imported meshes);
+texel density of `worldUV` textures is checked and fixed by `style.apply` but not applied on
+import, and textures on non-`worldUV` UVs aren't measured; mesh build `glow`, `paint` colors and
+look parts left at the default color (the look's own) aren't snapped; scene values (lights,
+`Sprite` tints, material overrides, sprites placed off the pixel grid) aren't checked; palette
+snapping is nearest-color only (no ramps that keep a part's shading); the Style section has no
+palette editor (palettes are edited with `style.set` or in the file); `style.apply` rewrites the
+fixed files with the builders' formatting (pretty, sorted keys).
+
 ## Follow-ups
 
 Connections between builders: all of the 0.15.0 list is done in 0.16.0 (`.sprite` tile sets,
