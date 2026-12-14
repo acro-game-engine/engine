@@ -66,6 +66,12 @@ public struct MeshBuildRepeat: Codable, Equatable, Sendable {
     /// Each copy's step from the previous one, meters in the parent's space.
     public var offset: Vec3
     public var radial: Radial?
+    /// Copies along a path instead (MeshBuildRelations.swift; EngineMeshBuild/MeshBuildAttach.swift).
+    public var along: MeshBuildRepeatAlong? = nil
+    /// Copies spread over another part's surface instead.
+    public var on: MeshBuildRepeatOn? = nil
+    /// Not in the file: each copy's place for `along` / `on`, worked out by `MeshBuild.expansion()`.
+    public var placements: [MeshBuildRepeatPlacement]? = nil
 
     public static let maxCount = 256
 
@@ -75,13 +81,15 @@ public struct MeshBuildRepeat: Codable, Equatable, Sendable {
         self.radial = radial
     }
 
-    private enum CodingKeys: String, CodingKey { case count, offset, radial }
+    private enum CodingKeys: String, CodingKey { case count, offset, radial, along, on }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(count: try c.decodeIfPresent(Int.self, forKey: .count) ?? 2,
                   offset: try c.decodeIfPresent(Vec3.self, forKey: .offset) ?? .zero,
                   radial: try c.decodeIfPresent(Radial.self, forKey: .radial))
+        along = (try? c.decodeIfPresent(MeshBuildRepeatAlong.self, forKey: .along)) ?? nil
+        on = (try? c.decodeIfPresent(MeshBuildRepeatOn.self, forKey: .on)) ?? nil
     }
 
     /// The `index`th part's turn (degrees) about the ring's axis.

@@ -176,7 +176,7 @@ extension MeshBuildPart {
     /// lofts and deformed shapes have no exact formula.
     var needsMeshField: Bool {
         switch shape {
-        case .group, .sculpt, .plane, .foliage: false
+        case .group, .sculpt, .plane, .foliage, .include: false
         case .sweep, .loft, .cage: true
         // Holes, an extrude's bevel and a lathe's angle or wall have no exact formula here either.
         case .lathe, .extrude: usesProfileOptions || !(deform ?? []).isEmpty
@@ -622,7 +622,7 @@ struct MeshBuildSculptor {
         var bounds = Bounds(center: .zero, halfExtent: h)
         let kind: SculptPrimitive.Kind
         switch part.shape {
-        case .group, .sculpt:
+        case .group, .sculpt, .include:
             return nil
         case .plane:
             warnings.append("a plane has no inside, so it can't be part of a sculpt; it is left out (use a thin box)")

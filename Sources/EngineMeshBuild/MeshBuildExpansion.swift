@@ -48,8 +48,17 @@ public struct MeshBuildExpansion: Equatable, Sendable {
     public var build: MeshBuild
     /// For each part of `build`, the name of the file part it comes from (itself for the file's own parts).
     public var sources: [String]
-    /// Copies whose names clash with another part, repeat counts out of range, a model too big.
+    /// Copies whose names clash with another part, repeat counts out of range, a model too big;
+    /// include, attach and repeat along / on problems.
     public var warnings: [String]
+    /// Parts drawn by `include` parts (MeshBuildInclude.swift): not copies; their source is the include part.
+    public var included: [String] = []
+    /// Where `attach` put parts (MeshBuildAttach.swift).
+    public var attached: [MeshBuildAttachment] = []
+    /// What `repeat.along` / `repeat.on` made.
+    public var patterns: [MeshBuildPatternReport] = []
+    /// Each include part → the file it drew.
+    public var includeFiles: [String: String] = [:]
 
     /// The file part `name` (a part of `build`) comes from; nil if there is no such part.
     public func source(of name: String) -> String? {
@@ -58,14 +67,15 @@ public struct MeshBuildExpansion: Equatable, Sendable {
 
     /// The names of the copies (parts not in the file), in order.
     public var copies: [String] {
-        zip(build.parts, sources).filter { $0.0.name != $0.1 }.map(\.0.name)
+        let included = Set(included)
+        return zip(build.parts, sources).filter { $0.0.name != $0.1 && !included.contains($0.0.name) }.map(\.0.name)
     }
 }
 
 extension MeshBuild {
     /// A name not used by any part (or mirror / repeat copy): `base`, else "`base` 2", "`base` 3"…
     public func uniquePartName(_ base: String) -> String {
-        let names = Set(parts.map(\.name) + (hasCopies ? expanded().parts.map(\.name) : []))
+        let names = Set(parts.map(\.name) + (needsExpansion ? expanded().parts.map(\.name) : []))
         guard names.contains(base) else { return base }
         var n = 2
         while names.contains("\(base) \(n)") { n += 1 }
@@ -82,8 +92,42 @@ extension MeshBuild {
     /// MeshBuildExpansion.swift). Without any it is `self`.
     public func expanded() -> MeshBuild { expansion().build }
 
-    /// The parts `expanded()` gives with their sources and warnings.
+    /// Whether `expanded()` changes anything: mirror, repeat, includes or attached parts.
+    public var needsExpansion: Bool { hasCopies || parts.contains { $0.attach != nil || $0.shape == .include } }
+
+    /// The parts `expanded()` gives with their sources and warnings. Includes are written out
+    /// first (MeshBuildInclude.swift, read with `MeshBuild.includeLoader`), then attachments and
+    /// repeats along paths or over surfaces are worked out (MeshBuildAttach.swift), then mirror and repeat.
     public func expansion() -> MeshBuildExpansion {
+        guard needsExpansion else { return MeshBuildExpansion(build: self, sources: parts.map(\.name), warnings: []) }
+        var build = self
+        var warnings: [String] = []
+        var included: [String: String] = [:]
+        var files: [String: String] = [:]
+        if hasIncludes {
+            let inlined = inliningIncludes()
+            build = inlined.build
+            warnings += inlined.warnings
+            included = inlined.included
+            files = inlined.files
+        }
+        let resolved = build.resolvingRelations()
+        var result = resolved.build.rawExpansion()
+        result.warnings = warnings + resolved.warnings + result.warnings
+        result.attached = resolved.attached
+        result.patterns = resolved.patterns
+        result.includeFiles = files
+        if !included.isEmpty {
+            // An included part (or a copy of one) comes from its include part.
+            result.included = result.build.parts.map(\.name).filter { included[$0] != nil }
+            result.sources = result.sources.map { included[$0] ?? $0 }
+        }
+        return result
+    }
+
+    /// Mirror and repeat written out, without includes or relations (repeats along or over a
+    /// surface use their worked-out `placements`).
+    func rawExpansion() -> MeshBuildExpansion {
         guard hasCopies else { return MeshBuildExpansion(build: self, sources: parts.map(\.name), warnings: []) }
         var expander = MeshBuildExpander(build: self)
         return expander.run()
@@ -224,6 +268,13 @@ private struct MeshBuildExpander {
 
     /// Moves `instance` to the `k`th place of `repetition` (0 keeps its place unless a ring has a radius).
     private static func place(_ instance: inout MeshBuildInstance, copy k: Int, of count: Int, _ repetition: MeshBuildRepeat) {
+        // Along a path or over a surface: worked out already (MeshBuildAttach.swift).
+        if let placements = repetition.placements, k < placements.count {
+            instance.part.position = placements[k].position
+            instance.part.rotation = placements[k].rotation
+            if k > 0 { instance.trackTurn = placements[k].turn }
+            return
+        }
         var position = instance.part.position
         if let radial = repetition.radial {
             let turn = Quat(angle: repetition.angle(of: k, count: count) * .pi / 180, axis: radial.axis.unit)

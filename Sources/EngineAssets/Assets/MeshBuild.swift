@@ -77,6 +77,9 @@ public enum MeshBuildShape: String, Codable, CaseIterable, Sendable {
     /// `creases` for hard edges: car bodies, shells, creature heads and torsos. See
     /// EngineMeshBuild/MeshBuildCage.swift and `MeshBuildPart.cageDoc`.
     case cage
+    /// Another `.meshbuild` file (`build`) drawn as this part's children, scaled by `size`, with
+    /// `overrides` per part. See EngineMeshBuild/MeshBuildInclude.swift.
+    case include
 }
 
 /// One shape of a mesh build: geometry, placement in its parent and its look.
@@ -261,6 +264,17 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
     /// which then makes no mirror copies of it).
     public var cageWeldAxes: [MeshBuildAxis] = []
 
+    // Relative placement and includes (MeshBuildRelations.swift; EngineMeshBuild/MeshBuildAttach.swift,
+    // MeshBuildInclude.swift). Not in `init`'s parameters: set them after.
+    /// Placed on another part's surface or anchor; `position` (and `rotation` when aligned) are worked out.
+    public var attach: MeshBuildAttach? = nil
+    /// Named points in the part's space that `attach` can name ("Body.Spout Tip").
+    public var anchors: [String: MeshBuildAnchor]? = nil
+    /// An `include` part's build: a `.meshbuild` path under `Assets/` or "asset:<id>".
+    public var build: String? = nil
+    /// An `include` part's changes to the included parts: part name → fields.
+    public var overrides: [String: JSONValue]? = nil
+
     public static var fieldHints: [String: FieldHints] {
         ["parent": FieldHints(tooltip: "The part this one is attached to (moves with it)"),
          "rotation": FieldHints(step: 1, tooltip: "Degrees"),
@@ -301,7 +315,10 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
          "points": FieldHints(hidden: true), "faces": FieldHints(hidden: true), "creases": FieldHints(hidden: true),
          "levels": FieldHints(hidden: true), "cornerPoints": FieldHints(hidden: true), "from": FieldHints(hidden: true),
          "weld": FieldHints(hidden: true), "pointGroups": FieldHints(hidden: true), "faceGroups": FieldHints(hidden: true),
-         "groom": FieldHints(tooltip: "A .groom file: fur or hair grown on this part")]
+         "groom": FieldHints(tooltip: "A .groom file: fur or hair grown on this part"),
+         // Relative placement and includes: written by the tools.
+         "attach": FieldHints(hidden: true), "anchors": FieldHints(hidden: true), "build": FieldHints(hidden: true),
+         "overrides": FieldHints(hidden: true)]
     }
 
     public init(name: String = "Part", shape: MeshBuildShape = .box, parent: String = "", position: Vec3 = .zero,
@@ -377,6 +394,8 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
         case points, faces, creases, levels, cornerPoints, from, weld
         // Cage groups (MeshBuildCageOps.swift).
         case pointGroups, faceGroups
+        // Relative placement and includes (MeshBuildRelations.swift).
+        case attach, anchors, build, overrides
     }
 
     /// Every key is optional.
@@ -461,6 +480,11 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
         weld = (try? c.decodeIfPresent(Bool.self, forKey: .weld)) ?? nil
         pointGroups = (try? c.decodeIfPresent([String: [Int]].self, forKey: .pointGroups)) ?? nil
         faceGroups = (try? c.decodeIfPresent([String: [Int]].self, forKey: .faceGroups)) ?? nil
+        // Relative placement and includes: lenient, a value of the wrong type reads as unset.
+        attach = (try? c.decodeIfPresent(MeshBuildAttach.self, forKey: .attach)) ?? nil
+        anchors = (try? c.decodeIfPresent([String: MeshBuildAnchor].self, forKey: .anchors)) ?? nil
+        build = (try? c.decodeIfPresent(String.self, forKey: .build)) ?? nil
+        overrides = (try? c.decodeIfPresent([String: JSONValue].self, forKey: .overrides)) ?? nil
     }
 
     /// The part's local transform (its size is in the mesh, not the scale).

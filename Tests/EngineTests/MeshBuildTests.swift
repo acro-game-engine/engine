@@ -43,7 +43,7 @@ private func expectOutwardAndUnit(_ g: MeshGeometry, _ label: String) {
         for shape in MeshBuildShape.allCases where ![.lathe, .extrude, .sweep, .loft, .sculpt, .foliage].contains(shape) {
             let part = MeshBuildPart(shape: shape, size: size, segments: 16)
             guard let g = part.geometry() else {
-                #expect(shape == .group)
+                #expect(shape == .group || shape == .include, "\(shape)")  // an include draws its build as children
                 continue
             }
             #expect(!g.indices.isEmpty && g.indices.count % 3 == 0, "\(shape)")
