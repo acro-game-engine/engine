@@ -250,8 +250,9 @@ public struct TerrainImporter: AssetImporter {
             return nil
         }
         // The sub-asset names the mesh build importer gave its parts (mirror / repeat copies included;
-        // a sculpt's children are in its mesh).
-        let expansion = file.expansion()
+        // a sculpt's children are in its mesh). Included builds are read as dependencies too (as the
+        // build's own import draws them), so editing one reimports the terrain (MeshBuildInclude.swift).
+        let expansion = file.expansion(in: context, path: path)
         let sculpting = expansion.build.gatheringSculpts(sources: expansion.sources)
         let split = sculpting.splittingLooks(blending: true)  // a part per look of a sculpt, and its blend layers
         let build = split.build

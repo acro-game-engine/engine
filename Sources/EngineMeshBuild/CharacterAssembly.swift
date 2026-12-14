@@ -716,11 +716,16 @@ final class MeshBuildGeometryCache: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [(MeshBuild, [Part])] = []
 
+    /// `file`'s parts; its `include` parts are read with `MeshBuild.includeLoader` (the appearance
+    /// system sets it from the project's assets) and the cache is keyed on the build with them
+    /// written out, so editing an included file rebuilds what uses it.
     func parts(of file: MeshBuild) -> [Part] {
+        let inlined = file.hasIncludes ? file.inliningIncludes() : nil
+        let key = inlined?.build ?? file
         lock.lock()
-        if let hit = entries.first(where: { $0.0 == file }) { lock.unlock(); return hit.1 }
+        if let hit = entries.first(where: { $0.0 == key }) { lock.unlock(); return hit.1 }
         lock.unlock()
-        let expansion = file.expansion()
+        let expansion = file.expansion(inlining: inlined)
         let sculpting = expansion.build.gatheringSculpts(sources: expansion.sources)
         let pieces = sculpting.splittingLooks()
         let build = pieces.build
@@ -739,7 +744,7 @@ final class MeshBuildGeometryCache: @unchecked Sendable {
             result.append(Part(name: build.parts[owner].name, transform: Transform(matrix: world(i)), geometry: geometry, look: part))
         }
         lock.lock()
-        entries.append((file, result))
+        entries.append((key, result))
         if entries.count > 64 { entries.removeFirst() }
         lock.unlock()
         return result

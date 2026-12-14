@@ -345,7 +345,7 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
          "points": FieldHints(hidden: true), "faces": FieldHints(hidden: true), "creases": FieldHints(hidden: true),
          "levels": FieldHints(hidden: true), "cornerPoints": FieldHints(hidden: true), "from": FieldHints(hidden: true),
          "weld": FieldHints(hidden: true), "pointGroups": FieldHints(hidden: true), "faceGroups": FieldHints(hidden: true),
-         // Relative placement and includes: written by the tools.
+         // Relative placement and includes: edited in the Mesh Builder's own rows (MeshBuilderView+Relations.swift).
          "attach": FieldHints(hidden: true), "anchors": FieldHints(hidden: true), "build": FieldHints(hidden: true),
          "overrides": FieldHints(hidden: true),
          // Text and decals: edited in the Mesh Builder's own rows (MeshBuilderView+HardSurface.swift).

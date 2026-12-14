@@ -38,7 +38,7 @@ import EngineAssets
 // - Without `paint` nothing changes: no paint stream, the same mesh as before.
 
 extension MeshBuildPart {
-    /// What the tool docs say about paint (appended to the format doc).
+    /// What the tool docs say about paint (the editor's `meshBuild.docs` topic "looks", EditorBuildersMesh/MeshBuildDocs.swift).
     public static let paintDoc = """
         Paint (colour variation, no textures): any part except sculpt, foliage and eye parts takes `paint`, a list of strokes \
         applied in order: {"center":[x,y,z] (meters in the part's space, before deformers), "radius":r or [rx,ry,rz] \

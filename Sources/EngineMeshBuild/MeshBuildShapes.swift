@@ -21,7 +21,7 @@ import EngineAssets
 // extrude has no Z in its profile: it is `size.z` meters deep.
 
 extension MeshBuildPart {
-    /// What the tool docs say about bevels and the profile shapes (appended to the format doc).
+    /// What the tool docs say about bevels and the profile shapes (the editor's `meshBuild.docs` topic "shapes", EditorBuildersMesh/MeshBuildDocs.swift).
     public static let shapesDoc = """
         Rounding: `bevel` (m) rounds a box's edges or a cylinder's rims (0 = sharp, clamped to half the smallest \
         size; segments sets how smooth). Profile shapes: their `profile` points are meters used as written in the part's \

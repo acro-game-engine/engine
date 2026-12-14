@@ -36,7 +36,7 @@ import EngineAssets
 // straight panels with creases. The ends get flat caps.
 
 extension MeshBuildPart {
-    /// What the tool docs say about sweeps, lofts and deformers (appended to the format doc).
+    /// What the tool docs say about sweeps, lofts and deformers (the editor's `meshBuild.docs` topic "curves", EditorBuildersMesh/MeshBuildDocs.swift).
     public static let curvesDoc = """
         Curves: `sweep` moves a section along `path` [[x,y,z],...] (m, part space, at least 2 points; a smooth spline \
         through them, straight:true = straight segments with mitred corners): a circle of `radius` (default 0.05) or a \
