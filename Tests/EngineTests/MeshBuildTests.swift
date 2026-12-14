@@ -39,8 +39,8 @@ private func expectOutwardAndUnit(_ g: MeshGeometry, _ label: String) {
     @Test func everyShapeFitsItsSizeBox() {
         let size = Vec3(2, 1, 0.5)
         // Profile shapes: MeshBuildShapeTests; sweep and loft: MeshBuildCurveTests; sculpt: MeshBuildSculptTests;
-        // foliage (leaf cards, not a solid): MeshBuildFoliageTests.
-        for shape in MeshBuildShape.allCases where ![.lathe, .extrude, .sweep, .loft, .sculpt, .foliage].contains(shape) {
+        // foliage (leaf cards, not a solid): MeshBuildFoliageTests; text and decals: MeshBuildHardSurfaceTests.
+        for shape in MeshBuildShape.allCases where ![.lathe, .extrude, .sweep, .loft, .sculpt, .foliage, .text, .decal].contains(shape) {
             let part = MeshBuildPart(shape: shape, size: size, segments: 16)
             guard let g = part.geometry() else {
                 #expect(shape == .group)

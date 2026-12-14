@@ -51,8 +51,11 @@ public struct MeshBuildSculpting: Sendable {
     public var build: MeshBuild
     /// Indices (into `build.parts`) of the parts combined into a sculpt: they draw nothing themselves.
     public var sculpted: Set<Int>
-    /// For each sculpted part's name, its sculpt's name.
+    /// For each sculpted part's name, its sculpt's name (for a cutter, the part it cuts).
     public var sculptOf: [String: String]
+    /// For each cutter's name (a `blend` subtract / intersect child of a mesh part, also in
+    /// `sculpted` and `sculptOf`), the part it cuts (MeshBuildCuts.swift).
+    public var cutOf: [String: String] = [:]
 
     /// The parts that draw (or are pivots) on their own: everything but the sculpted parts.
     public var drawnParts: [MeshBuildPart] {
@@ -177,7 +180,8 @@ extension MeshBuildPart {
     var needsMeshField: Bool {
         switch shape {
         case .group, .sculpt, .plane, .foliage: false
-        case .sweep, .loft, .cage: true
+        case .sweep, .loft, .cage, .text: true
+        case .decal: false
         // Holes, an extrude's bevel and a lathe's angle or wall have no exact formula here either.
         case .lathe, .extrude: usesProfileOptions || !(deform ?? []).isEmpty
         default: !(deform ?? []).isEmpty
@@ -190,7 +194,10 @@ extension MeshBuild {
     /// MeshBuildSculpt.swift). Run it on an expanded build (`expanded()`); `sources` (the
     /// expansion's) puts mirror / repeat copies right after the part they copy.
     public func gatheringSculpts(sources: [String]? = nil) -> MeshBuildSculpting {
-        guard parts.contains(where: { $0.shape == .sculpt }) else { return MeshBuildSculpting(build: attachingFoliageTargets(sources: sources), sculpted: [], sculptOf: [:]) }
+        // Cuts, foliage and decal targets follow (MeshBuildCuts.swift).
+        guard parts.contains(where: { $0.shape == .sculpt }) else {
+            return MeshBuildSculpting(build: self, sculpted: [], sculptOf: [:]).finishingGather(sources: sources)
+        }
         var firstIndex: [String: Int] = [:]
         for (i, part) in parts.enumerated() where firstIndex[part.name] == nil { firstIndex[part.name] = i }
         // The parent of each part as the importer sees it: missing parents and loops hang from the root.
@@ -247,7 +254,7 @@ extension MeshBuild {
             let (position, rotation) = placement(i, sculpt: s)
             out.parts[s].sculptChildren.append(MeshBuildSculptChild(part: parts[i], position: position, rotation: rotation))
         }
-        return MeshBuildSculpting(build: out.attachingFoliageTargets(sources: sources), sculpted: sculpted, sculptOf: sculptOf)
+        return MeshBuildSculpting(build: out, sculpted: sculpted, sculptOf: sculptOf).finishingGather(sources: sources)
     }
 
     /// Problems only the whole build shows: animated sculpt children, blend / smooth on parts
@@ -257,16 +264,23 @@ extension MeshBuild {
         var warned: Set<String> = []
         for (i, part) in sculpting.build.parts.enumerated() where !sculpting.sculpted.contains(i) && warned.insert(part.name).inserted {
             if part.blend != nil || part.smooth != nil {
-                warnings.append("part '\(part.name)': blend and smooth only apply to the children of a sculpt part; this one isn't in a sculpt")
+                warnings.append("part '\(part.name)': blend and smooth only apply to the children of a sculpt part (and blend subtract or "
+                                + "intersect to the children of a mesh part, which they cut); this one isn't in a sculpt and cuts nothing")
             }
         }
-        for (i, part) in sculpting.build.parts.enumerated() where sculpting.sculpted.contains(i) && part.shape == .sculpt {
+        for (i, part) in sculpting.build.parts.enumerated()
+        where sculpting.sculpted.contains(i) && part.shape == .sculpt && sculpting.cutOf[part.name] == nil {
             warnings.append("part '\(part.name)' is a sculpt inside sculpt '\(sculpting.sculptOf[part.name] ?? "")': it is used as a pivot "
                             + "and its children join the outer sculpt")
         }
         for animation in sculpting.build.animations {
             var named: Set<String> = []
             for track in animation.allTracks where named.insert(track.part).inserted {
+                if let cut = sculpting.cutOf[track.part] {
+                    warnings.append("animation '\(animation.name)' moves '\(track.part)', which cuts '\(cut)': cuts are made once, at rest, "
+                                    + "so the cut can't move; animate '\(cut)' instead")
+                    continue
+                }
                 guard let sculpt = sculpting.sculptOf[track.part] else { continue }
                 warnings.append("animation '\(animation.name)' moves '\(track.part)', a child of sculpt '\(sculpt)': a sculpt is one mesh, "
                                 + "so its children can't move on their own; animate '\(sculpt)' instead")
@@ -278,7 +292,8 @@ extension MeshBuild {
     /// Every sculpt problem of the file (its expansion's sculpts' shape warnings and the context
     /// warnings), each once: what the importer reports about sculpts.
     public func sculptWarnings() -> [String] {
-        guard parts.contains(where: { $0.shape == .sculpt || $0.blend != nil || $0.smooth != nil }) else { return [] }
+        guard parts.contains(where: { $0.shape == .sculpt || $0.blend != nil || $0.smooth != nil || $0.shape == .decal || $0.shape == .text })
+        else { return [] }
         let expansion = expansion()
         let sculpting = expansion.build.gatheringSculpts(sources: expansion.sources)
         var warnings: [String] = []
@@ -287,6 +302,7 @@ extension MeshBuild {
             _ = part.geometry(warnings: &produced)
             warnings += produced.filter { !part.fieldWarnings.contains($0) }.map { "part '\(part.name)': \($0)" }
         }
+        warnings += hardSurfaceWarnings(sculpting)  // cuts, text and decals (MeshBuildDecals.swift)
         warnings += sculptContextWarnings(sculpting)
         var seen: Set<String> = []
         return warnings.filter { seen.insert($0).inserted }
@@ -652,7 +668,10 @@ struct MeshBuildSculptor {
             }
             kind = .mesh(field)
             bounds = g.bounds
-        case .sweep, .loft, .cage:
+        case .decal:
+            warnings.append("a decal is a thin layer on other parts, not a solid, so it can't be part of a sculpt; it is left out")
+            return nil
+        case .sweep, .loft, .cage, .text:
             return nil
         case .box:
             kind = .box(half: h, radius: min(bevel, min(h.x, min(h.y, h.z))))

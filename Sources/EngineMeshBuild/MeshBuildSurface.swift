@@ -625,6 +625,14 @@ public final class MeshSurfaceBVH: Sendable {
     /// coplanar triangles don't count).
     public static func trianglesCross(_ a0: Vec3, _ a1: Vec3, _ a2: Vec3, _ b0: Vec3, _ b1: Vec3, _ b2: Vec3) -> Bool {
         func edgeCrosses(_ p: Vec3, _ q: Vec3, _ t0: Vec3, _ t1: Vec3, _ t2: Vec3) -> Bool {
+            // The edge's ends must lie on opposite sides of the triangle's plane: an edge in (or within
+            // rounding of) the plane only touches it, and Möller-Trumbore is noise there (thin coplanar
+            // slivers, such as exact cuts leave on a bevel, would otherwise "cross" their neighbours).
+            let n = cross(t1 - t0, t2 - t0), area = length(n)
+            guard area > 0 else { return false }
+            let sp = dot(p - t0, n) / area, sq = dot(q - t0, n) / area
+            let tolerance = 1e-6 * max(length(q - p), 1e-3)
+            guard (sp > tolerance && sq < -tolerance) || (sp < -tolerance && sq > tolerance) else { return false }
             guard let t = rayTriangle(p, q - p, t0, t1, t2) else { return false }
             return t > 1e-6 && t < 1 - 1e-6
         }

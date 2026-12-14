@@ -364,7 +364,7 @@ let package = Package(
                 linkerSettings: windowsLinkerSettings),
         // The Mesh Builder's algorithms (sculpting, looks, AO, LOD, foliage...) and the importers
         // that run them. Nothing below Engine depends on it, so it compiles alongside EngineRendering.
-        .target(name: "EngineMeshBuild", dependencies: ["EngineAssets"], exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
+        .target(name: "EngineMeshBuild", dependencies: ["EngineAssets", "EngineText"], exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
                 linkerSettings: windowsLinkerSettings),
         // WebAssembly: the browser's WebSocket (JavaScriptKit) is the client transport.
         .target(name: "EngineNet", dependencies: ["EnginePhysics", "EngineGameplay"] + zlibDependency + webDependencies + cryptoDependencies + quicDependencies, exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,

@@ -534,6 +534,7 @@ extension MeshBuildSculpting {
             }
             out.blends[i] = blend
         }
+        out.splittingCutLooks()  // cut parts whose cutters paint the walls (MeshBuildCuts.swift)
         return out
     }
 }
