@@ -53,7 +53,7 @@ extension MeshBuildPart {
         let bevel = bevel.map { $0.isFinite ? max($0, 0) : 0 } ?? 0
         var g: MeshGeometry
         switch shape {
-        case .group: return nil
+        case .group, .include: return nil
         case .sculpt: return sculptGeometry(warnings: &warnings)
         case .foliage: return foliageGeometry(warnings: &warnings)  // MeshBuildFoliage.swift
         case .cage:  // MeshBuildCage.swift: points in meters as written, smoothed; `size` multiplies them
@@ -240,7 +240,7 @@ public struct MeshBuildImporter: AssetImporter {
 
     public var name: String { BuiltInImporterName.meshBuild }
     public var fileExtensions: [String] { ["meshbuild"] }
-    public var version: Int { 21 }  // 2: mirror and repeat, 3: sculpt, 4: sweep, loft and deform, 5: looks and baked occlusion,
+    public var version: Int { 22 }  // 2: mirror and repeat, 3: sculpt, 4: sweep, loft and deform, 5: looks and baked occlusion,
                                    // 6: sculpt children's looks, sweeps / lofts / deformers in sculpts, 7: edge wear,
                                    // 8: foliage, ribbons, leaf looks, noise budget, 9: edge wear noise in object space,
                                    // 10: sculpt look blending, leaf card variation,
@@ -251,6 +251,7 @@ public struct MeshBuildImporter: AssetImporter {
                                    // 19: baked occlusion traced against the triangles (no voxel stair steps),
                                    // 20: octahedral impostors (`impostor`, the default for the last detail level),
                                    // 21: the project style (Roadmap 9C: colors, roughness, metalness, edge wear, look resolution)
+                                   // 22: attach, anchors, repeat along / on, include (MeshBuildAttach.swift, MeshBuildInclude.swift)
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
         var file: MeshBuild
@@ -260,7 +261,8 @@ public struct MeshBuildImporter: AssetImporter {
         // The project style (Roadmap 9C): colors, roughness, metalness and edge wear here; look textures at its texel density below.
         let style = context.applyProjectStyle(to: &file)
         // Mirror and repeat copies become parts of their own (after the file's parts).
-        let expansion = file.expansion()
+        // Included builds are read as dependencies, so editing one reimports this (MeshBuildInclude.swift).
+        let expansion = MeshBuild.$includeLoader.withValue(Self.includeLoader(context)) { file.expansion() }
         for warning in expansion.warnings { context.warn(warning) }
         // A sculpt's subtree is meshed into it (MeshBuildSculpt.swift): those parts stay nodes (pivots) without meshes.
         let sculpting = expansion.build.gatheringSculpts(sources: expansion.sources)
@@ -416,6 +418,15 @@ public struct MeshBuildImporter: AssetImporter {
         asset.add(prefab, name: stem, .prefab(PrefabAsset(roots: [root])))
         asset.main = prefab
         return asset
+    }
+
+    /// Reads included `.meshbuild` files through `context`, recording them as dependencies.
+    static func includeLoader(_ context: ImportContext) -> MeshBuildIncludeLoader {
+        let reader = context  // copies share the dependency log
+        let up = String(repeating: "../", count: max(context.assetPath.split(separator: "/").count - 1, 0))
+        let byID = Dictionary(context.assetsByPath.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
+        return .files(root: context.assetPath, assetsRoot: nil, paths: { byID[$0] },
+                      read: { path in try? reader.readDependency(relativePath: up + path) })
     }
 
     /// The material of a part without a `material` asset.
