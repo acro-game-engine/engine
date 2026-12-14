@@ -302,6 +302,8 @@ extension MeshBuildPart {
     /// `full` (finished: look coordinates, occlusion), or nil when the level keeps `full`. Foliage
     /// thins its cards; sweeps and lofts are rebuilt with fewer segments.
     func detailLevel(_ level: Int, full: MeshGeometry) -> MeshGeometry? {
+        // Cut parts and decals keep their full mesh (their pieces and targets are built once).
+        if !cutChildren.isEmpty || shape == .decal { return nil }
         let k = min(max(level, 1), 2) - 1
         switch shape {
         case .foliage:

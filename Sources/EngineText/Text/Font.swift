@@ -32,9 +32,9 @@ public final class Font {
     private let byteCount: Int
     /// Where this font's table directory starts (a collection holds several).
     private let fontOffset: Int
-    private let info: UnsafeMutablePointer<stbtt_fontinfo>
+    let info: UnsafeMutablePointer<stbtt_fontinfo>
     /// Font units to em: multiply a font-unit value by this.
-    private let perEm: Float
+    let perEm: Float
     /// Pair kerning from GPOS, which stb_truetype can't read for most modern fonts (see `GPOSKerning`).
     let gposKerning: GPOSKerning?
 

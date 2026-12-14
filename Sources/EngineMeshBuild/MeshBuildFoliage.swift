@@ -105,7 +105,7 @@ extension MeshBuildPart {
         let name = shape.rawValue
         if shape != .foliage {
             let unused = [("cardSize", cardSize != nil), ("count", count != nil), ("density", density != nil), ("seed", seed != nil),
-                          ("on", on != nil), ("along", along != nil)].filter(\.1).map(\.0)
+                          ("on", on != nil && shape != .decal /* decals land on `on` too */), ("along", along != nil)].filter(\.1).map(\.0)
             if !unused.isEmpty { warnings.append("\(unused.joined(separator: ", ")) only shape foliage parts; this \(name) ignores it") }
         } else {
             if let look, !look.trimmingCharacters(in: .whitespaces).isEmpty, leafLook == nil {

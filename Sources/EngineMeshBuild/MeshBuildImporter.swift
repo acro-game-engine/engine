@@ -26,6 +26,8 @@ extension MeshBuildPart {
     /// The part's mesh, adding a sentence to `warnings` for each problem with its fields (a
     /// `lathe` or `extrude` whose profile can't be built is nil).
     public func geometry(warnings: inout [String]) -> MeshGeometry? {
+        // Exact cuts (MeshBuildCuts.swift): the mesh below, with its subtract / intersect children cut out of it.
+        if !cutChildren.isEmpty { return cutMesh(warnings: &warnings)?.geometry }
         // An eye look's sphere is an eyeball in the eye shader's layout, mirrored by its own frame (MeshBuildSkinLooks.swift).
         if isEyeball {
             warnings += fieldWarnings
@@ -55,6 +57,11 @@ extension MeshBuildPart {
         switch shape {
         case .group, .include: return nil
         case .sculpt: return sculptGeometry(warnings: &warnings)
+        case .text:  // MeshBuildText.swift: glyph outlines extruded, meters as written; `size` multiplies them
+            guard var text = textGeometry(warnings: &warnings) else { return nil }
+            text.scale(by: s)
+            return finish(text)
+        case .decal: return decalGeometry(warnings: &warnings)  // MeshBuildDecals.swift: projected onto its targets
         case .foliage: return foliageGeometry(warnings: &warnings)  // MeshBuildFoliage.swift
         case .cage:  // MeshBuildCage.swift: points in meters as written, smoothed; `size` multiplies them
             guard let cage = cageGeometry(warnings: &warnings) else { return nil }
@@ -240,7 +247,7 @@ public struct MeshBuildImporter: AssetImporter {
 
     public var name: String { BuiltInImporterName.meshBuild }
     public var fileExtensions: [String] { ["meshbuild"] }
-    public var version: Int { 22 }  // 2: mirror and repeat, 3: sculpt, 4: sweep, loft and deform, 5: looks and baked occlusion,
+    public var version: Int { 23 }  // 2: mirror and repeat, 3: sculpt, 4: sweep, loft and deform, 5: looks and baked occlusion,
                                    // 6: sculpt children's looks, sweeps / lofts / deformers in sculpts, 7: edge wear,
                                    // 8: foliage, ribbons, leaf looks, noise budget, 9: edge wear noise in object space,
                                    // 10: sculpt look blending, leaf card variation,
@@ -250,8 +257,9 @@ public struct MeshBuildImporter: AssetImporter {
                                    // 17: sculpt simplify, bake and detail levels, 18: skin, lips and eye looks,
                                    // 19: baked occlusion traced against the triangles (no voxel stair steps),
                                    // 20: octahedral impostors (`impostor`, the default for the last detail level),
-                                   // 21: the project style (Roadmap 9C: colors, roughness, metalness, edge wear, look resolution)
-                                   // 22: attach, anchors, repeat along / on, include (MeshBuildAttach.swift, MeshBuildInclude.swift)
+                                   // 21: the project style (Roadmap 9C: colors, roughness, metalness, edge wear, look resolution),
+                                   // 22: attach, anchors, repeat along / on, include (MeshBuildAttach.swift, MeshBuildInclude.swift),
+                                   // 23: exact cuts, text and decals (MeshBuildCuts.swift, MeshBuildText.swift, MeshBuildDecals.swift)
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
         var file: MeshBuild
@@ -260,6 +268,8 @@ public struct MeshBuildImporter: AssetImporter {
         }
         // The project style (Roadmap 9C): colors, roughness, metalness and edge wear here; look textures at its texel density below.
         let style = context.applyProjectStyle(to: &file)
+        // Project fonts of text parts and text decals (MeshBuildText.swift), read as dependencies so a changed font reimports.
+        Self.registerFonts(file, &context)
         // Mirror and repeat copies become parts of their own (after the file's parts).
         // Included builds are read as dependencies, so editing one reimports this (MeshBuildInclude.swift).
         let expansion = MeshBuild.$includeLoader.withValue(Self.includeLoader(context)) { file.expansion() }
@@ -336,6 +346,8 @@ public struct MeshBuildImporter: AssetImporter {
             } else if let surface = part.surfaceLook {
                 material = part.surfaceMaterial(surface, texture: texture)  // skin, lips, eye: MeshBuildSkinLooks.swift
             }
+            // Decals: a mask texture for text, circles and stripes, drawn over the surface (MeshBuildDecals.swift).
+            if part.shape == .decal { material = Self.decalMaterial(for: part, texture: texture, &asset, &namer, &context) }
             material.wind = plant.wind(forPart: i, part)
             if let baked = bakedTextures[i] {
                 // The baked normals and occlusion ride in the occlusion slot, read with the atlas UVs (mesh_surface.glsl).

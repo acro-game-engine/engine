@@ -80,6 +80,13 @@ public enum MeshBuildShape: String, Codable, CaseIterable, Sendable {
     /// Another `.meshbuild` file (`build`) drawn as this part's children, scaled by `size`, with
     /// `overrides` per part. See EngineMeshBuild/MeshBuildInclude.swift.
     case include
+    // Hard-surface detail (EngineMeshBuild/MeshBuildText.swift, MeshBuildDecals.swift).
+    /// Letters: `text` in a `font`, `height` meters tall (cap height), extruded `depth` meters
+    /// (0: flat), reading from the front (-Z). See `MeshBuildPart.hardSurfaceDoc`.
+    case text
+    /// A thin mesh projected onto other parts (`on`) along `decal.from`: numbers, stripes, logos,
+    /// markings. Drawn on the surface, not a solid. See `MeshBuildPart.hardSurfaceDoc`.
+    case decal
 }
 
 /// One shape of a mesh build: geometry, placement in its parent and its look.
@@ -274,6 +281,29 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
     public var build: String? = nil
     /// An `include` part's changes to the included parts: part name → fields.
     public var overrides: [String: JSONValue]? = nil
+    // Hard-surface detail (EngineMeshBuild/MeshBuildCuts.swift, MeshBuildText.swift, MeshBuildDecals.swift).
+    // Not in `init`'s parameters: set them after.
+    /// The letters of a `text` part or a text `decal` ("\n" starts a new line).
+    public var text: String? = nil
+    /// A font file under `Assets/` (.ttf / .otf) for `text`; nil or "": the engine's built-in Inter.
+    public var font: String? = nil
+    /// A `text` part's cap height (the height of "H"), meters (nil: 0.1).
+    public var height: Float? = nil
+    /// How deep a `text` part is extruded along Z, meters (nil: 0.02; 0: flat letters facing -Z).
+    public var depth: Float? = nil
+    /// How `text` lines line up: left, center (nil) or right.
+    public var align: MeshBuildTextAlign? = nil
+    /// The distance between `text` lines as a multiple of the font's own line spacing (nil: 1).
+    public var lineSpacing: Float? = nil
+    /// A `decal` part's projection, size and mark (MeshBuildHardSurfaceTypes.swift).
+    public var decal: MeshBuildDecal? = nil
+    /// Not in the file: the exact cuts made in this part, its children with `blend` subtract or
+    /// intersect in its space, in order (set by `MeshBuild.gatheringCuts`); `geometry()` applies them.
+    public var cutChildren: [MeshBuildSculptChild] = []
+    /// Not in the file: a `decal`'s target meshes in its space, set by `MeshBuild.attachingDecalTargets`.
+    public var decalTargets: [MeshBuildFoliageTarget] = []
+    /// Not in the file: problems with a decal's `on` names, found with the targets.
+    public var decalContextWarnings: [String] = []
 
     public static var fieldHints: [String: FieldHints] {
         ["parent": FieldHints(tooltip: "The part this one is attached to (moves with it)"),
@@ -315,10 +345,14 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
          "points": FieldHints(hidden: true), "faces": FieldHints(hidden: true), "creases": FieldHints(hidden: true),
          "levels": FieldHints(hidden: true), "cornerPoints": FieldHints(hidden: true), "from": FieldHints(hidden: true),
          "weld": FieldHints(hidden: true), "pointGroups": FieldHints(hidden: true), "faceGroups": FieldHints(hidden: true),
-         "groom": FieldHints(tooltip: "A .groom file: fur or hair grown on this part"),
          // Relative placement and includes: written by the tools.
          "attach": FieldHints(hidden: true), "anchors": FieldHints(hidden: true), "build": FieldHints(hidden: true),
-         "overrides": FieldHints(hidden: true)]
+         "overrides": FieldHints(hidden: true),
+         // Text and decals: edited in the Mesh Builder's own rows (MeshBuilderView+HardSurface.swift).
+         "text": FieldHints(hidden: true), "font": FieldHints(hidden: true), "height": FieldHints(hidden: true),
+         "depth": FieldHints(hidden: true), "align": FieldHints(hidden: true), "lineSpacing": FieldHints(hidden: true),
+         "decal": FieldHints(hidden: true),
+         "groom": FieldHints(tooltip: "A .groom file: fur or hair grown on this part")]
     }
 
     public init(name: String = "Part", shape: MeshBuildShape = .box, parent: String = "", position: Vec3 = .zero,
@@ -396,6 +430,8 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
         case pointGroups, faceGroups
         // Relative placement and includes (MeshBuildRelations.swift).
         case attach, anchors, build, overrides
+        // Text and decals (MeshBuildText.swift, MeshBuildDecals.swift).
+        case text, font, height, depth, align, lineSpacing, decal
     }
 
     /// Every key is optional.
@@ -485,6 +521,14 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
         anchors = (try? c.decodeIfPresent([String: MeshBuildAnchor].self, forKey: .anchors)) ?? nil
         build = (try? c.decodeIfPresent(String.self, forKey: .build)) ?? nil
         overrides = (try? c.decodeIfPresent([String: JSONValue].self, forKey: .overrides)) ?? nil
+        // Text and decals: lenient, a value of the wrong type reads as unset.
+        text = (try? c.decodeIfPresent(String.self, forKey: .text)) ?? nil
+        font = (try? c.decodeIfPresent(String.self, forKey: .font)) ?? nil
+        height = (try? c.decodeIfPresent(Float.self, forKey: .height)) ?? nil
+        depth = (try? c.decodeIfPresent(Float.self, forKey: .depth)) ?? nil
+        align = (try? c.decodeIfPresent(MeshBuildTextAlign.self, forKey: .align)) ?? nil
+        lineSpacing = (try? c.decodeIfPresent(Float.self, forKey: .lineSpacing)) ?? nil
+        decal = (try? c.decodeIfPresent(MeshBuildDecal.self, forKey: .decal)) ?? nil
     }
 
     /// The part's local transform (its size is in the mesh, not the scale).

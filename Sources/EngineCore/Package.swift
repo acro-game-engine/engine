@@ -29,7 +29,7 @@ let engineDependencies: [String: [String]] = [
     "EnginePhysics": ["EngineScene", "EngineGraphics"],
     "EngineAudio": ["EngineScene"],
     "EngineAssets": ["EnginePhysics", "EngineAudio", "EngineGameplay"],
-    "EngineMeshBuild": ["EngineAssets"],
+    "EngineMeshBuild": ["EngineAssets", "EngineText"],
     "EngineNet": ["EnginePhysics", "EngineGameplay"],
     "EngineUI": ["EngineText", "EngineBackends", "EnginePhysics", "EngineGameplay"],
     "EngineRendering": ["EngineAssets", "EngineText"],

@@ -44,7 +44,8 @@ extension MeshBuildPart {
     /// Problems with the fields that shape the mesh (the importer reports them as warnings),
     /// without building a mesh unless the part is a profile shape.
     public var shapeWarnings: [String] {
-        guard shape == .lathe || shape == .extrude || shape == .sweep || shape == .loft || shape == .foliage || shape == .cage else { return fieldWarnings }
+        guard shape == .lathe || shape == .extrude || shape == .sweep || shape == .loft || shape == .foliage || shape == .cage || shape == .text
+        else { return fieldWarnings }
         var warnings: [String] = []
         _ = geometry(warnings: &warnings)
         return warnings
@@ -64,13 +65,14 @@ extension MeshBuildPart {
         warnings += profileOptionWarnings  // MeshBuildProfileOptions.swift
         return warnings + sculptFieldWarnings + curveFieldWarnings + foliageFieldWarnings + cageFieldWarnings  // MeshBuildCage.swift
             + paintWarnings  // MeshBuildPaint.swift
+            + hardSurfaceFieldWarnings  // MeshBuildText.swift
     }
 
     /// The box the part's mesh occupies in its own space: `size` centered on the origin for most
     /// shapes, the built mesh's extent for `lathe`, `extrude`, `sweep`, `loft`, `cage`, deformed parts and a `sculpt` with
     /// its `sculptChildren` gathered (empty at the origin if nothing can be built).
     public var localBounds: Bounds {
-        if [.lathe, .extrude, .sculpt, .sweep, .loft, .foliage, .cage].contains(shape) || !(deform ?? []).isEmpty {
+        if [.lathe, .extrude, .sculpt, .sweep, .loft, .foliage, .cage, .text, .decal].contains(shape) || !(deform ?? []).isEmpty {
             return geometry().map(\.bounds) ?? Bounds(center: .zero, halfExtent: .zero)
         }
         return Bounds(center: .zero, halfExtent: Vec3(abs(size.x), abs(size.y), abs(size.z)) / 2)
