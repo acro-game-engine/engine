@@ -68,6 +68,9 @@ extension MeshBuildPart {
         and move points. Symmetry: give a cage mirror "x" and model the half with x >= 0, its seam points exactly at x = 0 \
         and no faces on the seam: it welds to its mirror image into one smooth surface and makes no copies, so its \
         children aren't mirrored with it (give them their own mirror; weld:false keeps two cages and copies children). \
+        Grow and shape a cage with meshBuild.cage operations (extrude, inset, insertLoop, bevel, crease, delete, bridge, \
+        move/scale/rotate with falloff, relax, flatten) on selections and named pointGroups / faceGroups {name: [indices]}, \
+        which the operations keep valid, instead of writing index lists. \
         Over \(MeshBuildPart.maxCageTriangles) triangles, levels drop with a warning. deform, looks, wear, mirror, repeat \
         and sculpt children work. A soft pebble: {"shape":"cage","from":{"shape":"sphere","segments":[2,2,2]},\
         "size":[0.4,0.25,0.3],"levels":2}. A rounded slab with a hard top rim: 8 cube points [[-.5,0,-.3],[.5,0,-.3],\
@@ -90,7 +93,8 @@ extension MeshBuildPart {
         if shape != .cage {
             let set = [points != nil ? "points" : nil, faces != nil ? "faces" : nil, creases != nil ? "creases" : nil,
                        levels != nil ? "levels" : nil, cornerPoints != nil ? "cornerPoints" : nil, from != nil ? "from" : nil,
-                       weld != nil ? "weld" : nil].compactMap { $0 }
+                       weld != nil ? "weld" : nil, pointGroups != nil ? "pointGroups" : nil,
+                       faceGroups != nil ? "faceGroups" : nil].compactMap { $0 }
             if !set.isEmpty { warnings.append("\(set.joined(separator: ", ")) only matter for cage parts; this \(shape.rawValue) ignores it") }
             return warnings
         }
@@ -98,6 +102,7 @@ extension MeshBuildPart {
             warnings.append("levels must be 0...4; \(cageLevels) was used")
         }
         if weld != nil && mirror == nil { warnings.append("weld only matters with mirror; it is ignored") }
+        warnings += cageGroupWarnings  // MeshBuildCageOps.swift
         return warnings
     }
 

@@ -252,6 +252,11 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
     public var from: MeshBuildCageStart? = nil
     /// Whether a mirrored `cage` joins its mirror image into one surface at the mirror plane (nil: true).
     public var weld: Bool? = nil
+    /// A `cage`'s named point sets, name → point indices (kept valid by the cage operations,
+    /// EngineMeshBuild/MeshBuildCageOps.swift).
+    public var pointGroups: [String: [Int]]? = nil
+    /// A `cage`'s named face sets, name → face indices.
+    public var faceGroups: [String: [Int]]? = nil
     /// Not in the file: the mirror axes a cage is welded across (set by `MeshBuild.expansion()`,
     /// which then makes no mirror copies of it).
     public var cageWeldAxes: [MeshBuildAxis] = []
@@ -295,7 +300,7 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
          // Cages: edited with the viewport's point handles and the Mesh Builder's Cage rows.
          "points": FieldHints(hidden: true), "faces": FieldHints(hidden: true), "creases": FieldHints(hidden: true),
          "levels": FieldHints(hidden: true), "cornerPoints": FieldHints(hidden: true), "from": FieldHints(hidden: true),
-         "weld": FieldHints(hidden: true),
+         "weld": FieldHints(hidden: true), "pointGroups": FieldHints(hidden: true), "faceGroups": FieldHints(hidden: true),
          "groom": FieldHints(tooltip: "A .groom file: fur or hair grown on this part")]
     }
 
@@ -370,6 +375,8 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
         case up, twist, holes, chamfer, angle, wall
         // Cages.
         case points, faces, creases, levels, cornerPoints, from, weld
+        // Cage groups (MeshBuildCageOps.swift).
+        case pointGroups, faceGroups
     }
 
     /// Every key is optional.
@@ -452,6 +459,8 @@ public struct MeshBuildPart: Codable, Equatable, Sendable {
         cornerPoints = (try? c.decodeIfPresent([Int].self, forKey: .cornerPoints)) ?? nil
         from = (try? c.decodeIfPresent(MeshBuildCageStart.self, forKey: .from)) ?? nil
         weld = (try? c.decodeIfPresent(Bool.self, forKey: .weld)) ?? nil
+        pointGroups = (try? c.decodeIfPresent([String: [Int]].self, forKey: .pointGroups)) ?? nil
+        faceGroups = (try? c.decodeIfPresent([String: [Int]].self, forKey: .faceGroups)) ?? nil
     }
 
     /// The part's local transform (its size is in the mesh, not the scale).
