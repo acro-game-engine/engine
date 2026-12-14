@@ -272,7 +272,7 @@ public struct MeshBuildImporter: AssetImporter {
         Self.registerFonts(file, &context)
         // Mirror and repeat copies become parts of their own (after the file's parts).
         // Included builds are read as dependencies, so editing one reimports this (MeshBuildInclude.swift).
-        let expansion = MeshBuild.$includeLoader.withValue(Self.includeLoader(context)) { file.expansion() }
+        let expansion = file.expansion(in: context)
         for warning in expansion.warnings { context.warn(warning) }
         // A sculpt's subtree is meshed into it (MeshBuildSculpt.swift): those parts stay nodes (pivots) without meshes.
         let sculpting = expansion.build.gatheringSculpts(sources: expansion.sources)
@@ -430,15 +430,6 @@ public struct MeshBuildImporter: AssetImporter {
         asset.add(prefab, name: stem, .prefab(PrefabAsset(roots: [root])))
         asset.main = prefab
         return asset
-    }
-
-    /// Reads included `.meshbuild` files through `context`, recording them as dependencies.
-    static func includeLoader(_ context: ImportContext) -> MeshBuildIncludeLoader {
-        let reader = context  // copies share the dependency log
-        let up = String(repeating: "../", count: max(context.assetPath.split(separator: "/").count - 1, 0))
-        let byID = Dictionary(context.assetsByPath.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
-        return .files(root: context.assetPath, assetsRoot: nil, paths: { byID[$0] },
-                      read: { path in try? reader.readDependency(relativePath: up + path) })
     }
 
     /// The material of a part without a `material` asset.

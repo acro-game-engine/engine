@@ -44,8 +44,8 @@ extension MeshBuild {
     /// Every drawn part (groups included, sculpt children left out: they are their sculpt's mesh)
     /// with its matrix and mesh, in the importer's order: the file's parts, then the copies. A
     /// missing parent or a parent loop hangs the part from the root, as in the importer.
-    public func placedParts() -> [MeshBuildPlacedPart] {
-        let expansion = expansion()
+    public func placedParts(file: StaticString = #fileID, line: UInt = #line) -> [MeshBuildPlacedPart] {
+        let expansion = expansion(file: file, line: line)
         let parts = expansion.build.gatheringSculpts(sources: expansion.sources).drawnParts
         var firstIndex: [String: Int] = [:]
         for (i, part) in parts.enumerated() where firstIndex[part.name] == nil { firstIndex[part.name] = i }

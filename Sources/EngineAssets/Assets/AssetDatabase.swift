@@ -194,6 +194,9 @@ public final class AssetDatabase {
     /// `updateLocalization` last looked at (StringTable.swift).
     var localizationRevision: Int?
     var localizationCheckedAt: Int?
+    /// The `.meshbuild` files' paths by id at a database revision, for include loaders
+    /// (EngineMeshBuild/MeshBuildInclude.swift's `meshBuildIncludeLoader`).
+    package var meshBuildPathsCache: (revision: Int, paths: [AssetID: String])?
 
     private var idsByPath: [String: AssetID] = [:]
     private var index: LibraryIndex

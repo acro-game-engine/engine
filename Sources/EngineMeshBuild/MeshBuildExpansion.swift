@@ -59,6 +59,9 @@ public struct MeshBuildExpansion: Equatable, Sendable {
     public var patterns: [MeshBuildPatternReport] = []
     /// Each include part → the file it drew.
     public var includeFiles: [String: String] = [:]
+    /// The warnings about `include` parts alone (also in `warnings`): what a character or a
+    /// terrain using the build reports, since the build's own import reports the rest.
+    public var includeWarnings: [String] = []
 
     /// The file part `name` (a part of `build`) comes from; nil if there is no such part.
     public func source(of name: String) -> String? {
@@ -90,7 +93,7 @@ extension MeshBuild {
 
     /// Every `mirror` / `repeat` written out as parts (see the notes at the top of
     /// MeshBuildExpansion.swift). Without any it is `self`.
-    public func expanded() -> MeshBuild { expansion().build }
+    public func expanded(file: StaticString = #fileID, line: UInt = #line) -> MeshBuild { expansion(file: file, line: line).build }
 
     /// Whether `expanded()` changes anything: mirror, repeat, includes or attached parts.
     public var needsExpansion: Bool { hasCopies || parts.contains { $0.attach != nil || $0.shape == .include } }
@@ -98,14 +101,22 @@ extension MeshBuild {
     /// The parts `expanded()` gives with their sources and warnings. Includes are written out
     /// first (MeshBuildInclude.swift, read with `MeshBuild.includeLoader`), then attachments and
     /// repeats along paths or over surfaces are worked out (MeshBuildAttach.swift), then mirror and repeat.
-    public func expansion() -> MeshBuildExpansion {
+    /// Importers call `expansion(in: context)` so includes are read as dependencies; `file` and
+    /// `line` name the caller in the warning given when includes can't be read (no loader).
+    public func expansion(file: StaticString = #fileID, line: UInt = #line) -> MeshBuildExpansion {
+        guard needsExpansion else { return MeshBuildExpansion(build: self, sources: parts.map(\.name), warnings: []) }
+        return expansion(inlining: hasIncludes ? inliningIncludes(file: file, line: line) : nil)
+    }
+
+    /// `expansion()` with the includes already written out (`inlined`: this build's
+    /// `inliningIncludes`, nil when it has none), for callers that key a cache on the inlined build.
+    public func expansion(inlining inlined: MeshBuildInlined?) -> MeshBuildExpansion {
         guard needsExpansion else { return MeshBuildExpansion(build: self, sources: parts.map(\.name), warnings: []) }
         var build = self
         var warnings: [String] = []
         var included: [String: String] = [:]
         var files: [String: String] = [:]
-        if hasIncludes {
-            let inlined = inliningIncludes()
+        if let inlined {
             build = inlined.build
             warnings += inlined.warnings
             included = inlined.included
@@ -117,6 +128,7 @@ extension MeshBuild {
         result.attached = resolved.attached
         result.patterns = resolved.patterns
         result.includeFiles = files
+        result.includeWarnings = warnings
         if !included.isEmpty {
             // An included part (or a copy of one) comes from its include part.
             result.included = result.build.parts.map(\.name).filter { included[$0] != nil }

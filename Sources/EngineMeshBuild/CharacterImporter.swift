@@ -168,9 +168,11 @@ public struct CharacterImporter: AssetImporter {
                                _ asset: inout ImportedAsset, _ namer: inout SubAssetNamer, _ scene: inout CharacterScene) {
         let nodePath = path + "/" + attachment.name
         let node = scene.add(name: attachment.name, transform: attachment.transform, parent: parent, path: nodePath)
-        guard let file = Self.meshBuild(attachment.asset, owner: attachment.name, &context) else { return }
-        // Mirror / repeat copies are parts too; partColors can name them or their source.
-        let expansion = file.expansion()
+        guard let (path, file) = Self.meshBuild(attachment.asset, owner: attachment.name, &context) else { return }
+        // Mirror / repeat copies are parts too; partColors can name them or their source. Included
+        // builds are read as dependencies, so editing one reimports the character (MeshBuildInclude.swift).
+        let expansion = file.expansion(in: context, path: path)
+        for warning in expansion.includeWarnings { context.warn("attachment '\(attachment.name)': \(warning)") }
         let sculpting = expansion.build.gatheringSculpts(sources: expansion.sources)  // a sculpt's children are in its mesh
         let pieces = sculpting.splittingLooks()  // a sculpt with several looks has a part per look
         let build = pieces.build
@@ -320,7 +322,7 @@ public struct CharacterImporter: AssetImporter {
     }
 
     /// The mesh build an attachment names (read as a dependency, so editing it reimports the character).
-    static func meshBuild(_ value: String, owner: String, _ context: inout ImportContext) -> MeshBuild? {
+    static func meshBuild(_ value: String, owner: String, _ context: inout ImportContext) -> (path: String, build: MeshBuild)? {
         let value = value.trimmingCharacters(in: .whitespaces)
         guard !value.isEmpty else { return nil }
         var path = value.hasPrefix("Assets/") ? String(value.dropFirst("Assets/".count)) : value
@@ -343,7 +345,7 @@ public struct CharacterImporter: AssetImporter {
             return nil
         }
         context.applyProjectStyle(to: &build, path: path)  // as its own import styles it (Roadmap 9C)
-        return build
+        return (path, build)
     }
 
     // MARK: External clips

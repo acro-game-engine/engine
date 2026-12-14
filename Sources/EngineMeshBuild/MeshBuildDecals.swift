@@ -44,7 +44,7 @@ import EngineText
 // - Spatial checks treat decals as surface detail: they are never floating, buried or hidden.
 
 extension MeshBuildPart {
-    /// What the tool docs say about cuts, text and decals (appended to the format doc).
+    /// What the tool docs say about cuts, text and decals (the editor's `meshBuild.docs` topic "hardSurface", EditorBuildersMesh/MeshBuildDocs.swift).
     public static let hardSurfaceDoc = """
         Hard-surface detail. Exact cuts: a child with blend "subtract" (or "intersect") of a mesh part (not a sculpt or \
         group) is cut out of it exactly (crisp edges, the part keeps its normals, UVs and look; the cut walls take the \

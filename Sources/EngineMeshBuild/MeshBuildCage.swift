@@ -51,7 +51,7 @@ import EngineAssets
 // carry to the smooth mesh (`weights(ofVertex:)`).
 
 extension MeshBuildPart {
-    /// What the tool docs say about cages (appended to the format doc).
+    /// What the tool docs say about cages (the editor's `meshBuild.docs` topic "cage", EditorBuildersMesh/MeshBuildDocs.swift).
     public static let cageDoc = """
         Cages (subdivision surfaces): shape `cage` is a low-poly cage smoothed by Catmull-Clark subdivision, for organic \
         or soft hard-surface forms primitives can't make (car bodies, controller shells, creature heads, torsos). \

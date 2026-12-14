@@ -33,9 +33,15 @@ import EngineAssets
 // - Includes are written out first, before attach, mirror and repeat, so a mirrored or repeated
 //   include part copies the whole included model, and parts can attach to included parts
 //   ("Front Wheel/Tyre").
-// - The importer reads included files as dependencies: editing one reimports every build that
-//   includes it. Elsewhere `MeshBuild.includeLoader` (a task-local) says how to read them; the
-//   editor sets it for its tools.
+// - Included files are read through `MeshBuild.includeLoader` (a task-local). Every importer that
+//   builds a mesh build (the mesh build, character and terrain importers; grid maps run the mesh
+//   build importer on their pieces) sets it from its `ImportContext` (`context.withMeshBuildIncludes`
+//   or `build.expansion(in: context, path:)`), so included files are read as dependencies of that
+//   asset: editing one reimports every build, character, terrain and grid map that uses it,
+//   through any depth of includes. The editor (its commands and the Mesh Builder view) and the
+//   runtime character appearance system read them through the project's `AssetDatabase`
+//   (`assets.withMeshBuildIncludes`). Without a loader (code building a `MeshBuild` with no
+//   assets) include parts draw nothing and one warning names the caller.
 
 /// A build with its `include` parts written out (`MeshBuild.inliningIncludes`).
 public struct MeshBuildInlined: Sendable {
@@ -53,11 +59,29 @@ extension MeshBuild {
 
     /// `self` with every `include` part's build added as its children (see the notes at the top
     /// of MeshBuildInclude.swift), read with `loader` (default: `MeshBuild.includeLoader`).
-    public func inliningIncludes(loader: MeshBuildIncludeLoader? = MeshBuild.includeLoader) -> MeshBuildInlined {
+    /// `file` and `line` name the caller in the warning given when there is no loader.
+    public func inliningIncludes(loader: MeshBuildIncludeLoader? = MeshBuild.includeLoader,
+                                 file: StaticString = #fileID, line: UInt = #line) -> MeshBuildInlined {
         var warnings: [String] = []
         var files: [String: String] = [:]
         var included: [String: String] = [:]
-        let stack = loader?.root.map { [Self.normalizedIncludePath($0)] } ?? []
+        guard let loader else {
+            // Genuinely loader-less (no project): one warning saying what to do.
+            let unread = parts.filter { $0.shape == .include }
+            for part in unread where (part.build ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+                warnings.append("include part '\(part.name)' has no `build` (a .meshbuild path under Assets/ or \"asset:<id>\")")
+            }
+            let named = unread.filter { !($0.build ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+            if !named.isEmpty {
+                let list = named.map { "'\($0.name)' ('\($0.build ?? "")')" }.joined(separator: ", ")
+                warnings.append("include part\(named.count == 1 ? "" : "s") \(list) \(named.count == 1 ? "isn't" : "aren't") drawn: "
+                                + "this build was expanded with no include loader (from \(file):\(line)). Importers set it with "
+                                + "`context.withMeshBuildIncludes { }`, editor and game code with `assets.withMeshBuildIncludes { }` "
+                                + "(or `MeshBuild.$includeLoader.withValue(loader) { }`)")
+            }
+            return MeshBuildInlined(build: self, included: included, files: files, warnings: warnings)
+        }
+        let stack = loader.root.map { [Self.normalizedIncludePath($0)] } ?? []
         let build = inlined(loader: loader, stack: stack, depth: 0, warnings: &warnings, files: &files, included: &included)
         return MeshBuildInlined(build: build, included: included, files: files, warnings: warnings)
     }
@@ -65,7 +89,7 @@ extension MeshBuild {
     /// The most nested includes followed.
     static let maxIncludeDepth = 8
 
-    private func inlined(loader: MeshBuildIncludeLoader?, stack: [String], depth: Int, warnings: inout [String],
+    private func inlined(loader: MeshBuildIncludeLoader, stack: [String], depth: Int, warnings: inout [String],
                          files: inout [String: String], included: inout [String: String]) -> MeshBuild {
         guard hasIncludes else { return self }
         var out = self
@@ -77,10 +101,6 @@ extension MeshBuild {
             let owner = "include part '\(part.name)'"
             guard !reference.isEmpty else {
                 warnings.append("\(owner) has no `build` (a .meshbuild path under Assets/ or \"asset:<id>\")")
-                continue
-            }
-            guard let loader else {
-                warnings.append("\(owner): included builds can't be read here (no project), so '\(reference)' isn't drawn")
                 continue
             }
             guard depth < Self.maxIncludeDepth else {
@@ -261,5 +281,59 @@ extension MeshBuildIncludeLoader {
             guard let data, let build = try? AssetJSON.decoder().decode(MeshBuild.self, from: data) else { return nil }
             return (path, build)
         }
+    }
+}
+
+extension ImportContext {
+    /// Reads included `.meshbuild` files through this context, recording each as a dependency of
+    /// the asset being imported (so editing one reimports it). `root` is the path (under `Assets/`)
+    /// of the build being expanded (default: the imported file's), so a build including itself is
+    /// caught at once.
+    public func meshBuildIncludeLoader(root: String? = nil) -> MeshBuildIncludeLoader {
+        let reader = self  // copies share the dependency log
+        let up = String(repeating: "../", count: max(assetPath.split(separator: "/").count - 1, 0))
+        let byID = Dictionary(assetsByPath.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
+        return .files(root: root ?? assetPath, assetsRoot: nil, paths: { byID[$0] },
+                      read: { path in try? reader.readDependency(relativePath: up + path) })
+    }
+
+    /// Runs `body` with `MeshBuild.includeLoader` reading through this context (see
+    /// `meshBuildIncludeLoader(root:)`): every expansion inside draws its includes and records
+    /// the files as dependencies.
+    public func withMeshBuildIncludes<T>(root: String? = nil, _ body: () throws -> T) rethrows -> T {
+        try MeshBuild.$includeLoader.withValue(meshBuildIncludeLoader(root: root), operation: body)
+    }
+}
+
+extension MeshBuild {
+    /// `expansion()` with includes read through `context` as dependencies of the imported asset;
+    /// `path` is this build's file under `Assets/` (default: the imported file).
+    public func expansion(in context: ImportContext, path: String? = nil) -> MeshBuildExpansion {
+        context.withMeshBuildIncludes(root: path) { expansion() }
+    }
+}
+
+extension AssetDatabase {
+    /// Reads included `.meshbuild` files from this project's `Assets/` folder ("asset:<id>"
+    /// references through its records). `root` is the path of the build being expanded, so a
+    /// build including itself is caught at once.
+    public func meshBuildIncludeLoader(root: String? = nil) -> MeshBuildIncludeLoader {
+        let paths: [AssetID: String]
+        if let cache = meshBuildPathsCache, cache.revision == revision {
+            paths = cache.paths
+        } else {
+            var byID: [AssetID: String] = [:]
+            for (id, record) in records where record.path.lowercased().hasSuffix(".meshbuild") { byID[id] = record.path }
+            meshBuildPathsCache = (revision, byID)
+            paths = byID
+        }
+        return .files(root: root, assetsRoot: project.assetsURL, paths: { paths[$0] })
+    }
+
+    /// Runs `body` with `MeshBuild.includeLoader` reading this project's files (unless one is
+    /// already set, e.g. by an importer or an enclosing call).
+    public func withMeshBuildIncludes<T>(root: String? = nil, _ body: () throws -> T) rethrows -> T {
+        if MeshBuild.includeLoader != nil { return try body() }
+        return try MeshBuild.$includeLoader.withValue(meshBuildIncludeLoader(root: root), operation: body)
     }
 }

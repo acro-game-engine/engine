@@ -208,8 +208,12 @@ extension World {
             problems.append("no race '\(appearance.race)': built as human")
             race = races["human"] ?? RaceLibrary.builtIn["human"]!
         }
-        let assembly = CharacterAssembler.assemble(race: race, raceID: races[raceID] == nil ? "human" : raceID, appearance: appearance,
-                                                   equipment: equipment, meshBuild: { state.meshBuild($0) })
+        // Mesh builds' `include` parts read the project's files (EngineMeshBuild/MeshBuildInclude.swift).
+        let assemble = {
+            CharacterAssembler.assemble(race: race, raceID: races[raceID] == nil ? "human" : raceID, appearance: appearance,
+                                        equipment: equipment, meshBuild: { state.meshBuild($0) })
+        }
+        let assembly = state.assets().map { $0.withMeshBuildIncludes(assemble) } ?? assemble()
         let start = Date()
         var built = state.built[entity]
         if let b = built, !isAlive(b.holder) { built = nil }

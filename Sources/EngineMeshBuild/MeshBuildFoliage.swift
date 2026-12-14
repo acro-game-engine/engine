@@ -40,7 +40,7 @@ import EngineAssets
 // darkens the cards inside it.
 
 extension MeshBuildPart {
-    /// What the tool docs say about foliage, ribbons and leaf looks (appended to the format doc).
+    /// What the tool docs say about foliage, ribbons and leaf looks (the editor's `meshBuild.docs` topic "plants", EditorBuildersMesh/MeshBuildDocs.swift).
     public static let foliageDoc = """
         Foliage and plants: shape "foliage" scatters leaf cards (quads cut out by a leaf look, double-sided, alpha \
         cutout incl. shadows, normals bent outward from the whole cloud so it shades like one rounded volume). Leaf \

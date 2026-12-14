@@ -64,7 +64,7 @@ public struct MeshBuildSculpting: Sendable {
 }
 
 extension MeshBuildPart {
-    /// What the tool docs say about sculpts (appended to the format doc).
+    /// What the tool docs say about sculpts (the editor's `meshBuild.docs` topic "sculpt", EditorBuildersMesh/MeshBuildDocs.swift).
     public static let sculptDoc = """
         Sculpt: a part with shape "sculpt" draws its children (its whole subtree) as one smooth surface instead of \
         separate shapes, combined in file order. Each child's blend: "add" (default) joins it, "subtract" cuts it out, \

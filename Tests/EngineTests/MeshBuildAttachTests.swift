@@ -245,7 +245,7 @@ private func box(_ name: String, position: Vec3 = .zero, size: Vec3 = Vec3(1, 1,
         #expect(close(Vec3(tyre.matrix.c3.x, tyre.matrix.c3.y, tyre.matrix.c3.z), Vec3(1, 0.3, 0)))
 
         // Without a loader, and with a loop.
-        #expect(car.expansion().warnings.contains { $0.contains("can't be read here") })
+        #expect(car.expansion().warnings.contains { $0.contains("no include loader") })
         var loopy = MeshBuild(parts: [MeshBuildPart(name: "Self", shape: .include)])
         loopy.parts[0].build = "Car.meshbuild"
         let selfIncluding = loopy
