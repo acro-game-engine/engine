@@ -36,6 +36,7 @@ let engineDependencies: [String: [String]] = [
     "EngineViewport": ["EngineRendering", "EngineUI"],
     "EngineKit": ["EngineViewport", "EngineRendering", "EngineMeshBuild", "EngineUI", "EngineNet", "EngineAudio", "EngineBackends"],
     "EngineGameUI": ["EngineViewport", "EngineRendering", "EngineUI", "EngineNet", "EngineAudio", "EngineBackends"],
+    "EngineSteam": ["EngineNet", "EngineAssets", "EngineGameplay", "EngineScene", "EngineCore"],
 ]
 // The C libraries as (package, product): the vendored ones are in Sources/Package.swift, the
 // system ones' module maps in Windows/Package.swift. Each is linked into the one DLL that uses it.

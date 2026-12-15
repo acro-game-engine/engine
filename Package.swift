@@ -200,7 +200,7 @@ let engineProductType: Product.Library.LibraryType? = engineDLLs ? .dynamic : ni
 // The engine's modules, bottom up; the Engine product has all of them (only Engine with `engineDLLs`).
 let engineModules = ["EngineCore", "EngineScene", "EngineGameplay", "EngineGraphics", "EngineBackends", "EngineText", "EnginePhysics", "EngineAudio",
                      "EngineAssets", "EngineMeshBuild", "EngineNet", "EngineUI", "EngineRendering", "EngineViewport", "EngineKit",
-                     "EngineGameUI", "Engine"]
+                     "EngineGameUI", "EngineSteam", "Engine"]
 // On Windows each of these has its own package (Sources/<Module>/Package.swift, excluded from the
 // targets here).
 let engineModulePackages = Array(engineModules.dropLast())
@@ -387,10 +387,10 @@ let package = Package(
                 exclude: ["Package.swift"], swiftSettings: engineSwiftSettings, linkerSettings: windowsLinkerSettings),
         // Steam (Roadmap 7C): achievements and stats sync, cloud saves, rich presence, the overlay
         // and Steam Input over the Steamworks flat C API, loaded at run time (dlopen / LoadLibrary),
-        // so nothing here links or needs the SDK. Linked into Engine (which re-exports it) rather
-        // than an engine module of its own, so Windows needs no separate package for it.
+        // so nothing here links or needs the SDK. On Windows a DLL of its own like the other modules
+        // (Sources/EngineSteam/Package.swift): Engine re-exports it, and the editor calls into it.
         .target(name: "EngineSteam", dependencies: ["EngineNet", "EngineAssets", "EngineGameplay", "EngineScene", "EngineCore"],
-                swiftSettings: engineSwiftSettings,
+                exclude: ["Package.swift"], swiftSettings: engineSwiftSettings,
                 linkerSettings: windowsLinkerSettings + [.linkedLibrary("dl", .when(platforms: [.linux]))]),
         // EngineMCP (Foundation only) lets any game host an MCP server (`EngineConfig.mcp`).
         .target(

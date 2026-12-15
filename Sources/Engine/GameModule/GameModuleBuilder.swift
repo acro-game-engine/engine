@@ -171,7 +171,7 @@ public struct GameModuleBuilder: Sendable {
     /// The engine's modules (Package.swift's `engineModules`): `Engine` re-exports the rest.
     static let engineModules = ["EngineCore", "EngineScene", "EngineGameplay", "EngineGraphics", "EngineBackends", "EngineText", "EnginePhysics",
                                 "EngineAudio", "EngineAssets", "EngineMeshBuild", "EngineNet", "EngineUI", "EngineRendering",
-                                "EngineViewport", "EngineKit", "EngineGameUI", "Engine"]
+                                "EngineViewport", "EngineKit", "EngineGameUI", "EngineSteam", "Engine"]
 
     /// The modules that are DLLs of their own on Windows (all but Engine, which the host links in).
     static var engineDLLModules: [String] { Array(engineModules.dropLast()) }
