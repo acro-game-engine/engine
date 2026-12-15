@@ -126,6 +126,8 @@ public final class Input {
     var injectedButtons = Set<MouseButton>()
     /// The cursor position an injected move left, kept over the platform's until released.
     var injectedPointer: Vec2?
+    /// Touches and device motion (InputTouch.swift).
+    var touchState = TouchState()
 
     /// An input no window fills yet: `Engine` has one (`engine.input`); make others for input
     /// that only injected events drive (the editor's play mode, tests).
@@ -273,6 +275,7 @@ public final class Input {
         buttonsReleased.removeAll(keepingCapacity: true)
         gamepadEvents.removeAll(keepingCapacity: true)
         for pad in gamepads { pad.beginFrame() }
+        touchState.beginFrame(now: Double(monotonicNanoseconds()) / 1e9)
     }
 
     /// Platforms report the state of every connected gamepad once per frame. Pads are matched by
