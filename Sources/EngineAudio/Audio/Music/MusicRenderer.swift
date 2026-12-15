@@ -170,12 +170,15 @@ public final class MusicRenderer {
         let total = max(min(frames, frameCount - position), 0)
         var done = 0
         // Always render whole blocks on a fixed grid, so the samples don't depend on how the
-        // song is read (one call or many small ones).
+        // song is read (one call or many small ones). The last block stops at the end of the
+        // song: rendering past it would move ringing notes and the effects ahead of what was
+        // heard, and a loop that rewinds (keeping tails) would jump there, a click.
         while done < total {
             if blockRead >= blockFill {
-                block.withUnsafeMutableBufferPointer { renderBlock(into: $0.baseAddress!, frames: blockSize) }
+                let frames = min(blockSize, frameCount - renderPosition)
+                block.withUnsafeMutableBufferPointer { renderBlock(into: $0.baseAddress!, frames: frames) }
                 blockRead = 0
-                blockFill = blockSize
+                blockFill = frames
             }
             let n = min(blockFill - blockRead, total - done)
             for i in 0..<(2 * n) { out[2 * done + i] = block[2 * blockRead + i] }

@@ -73,10 +73,33 @@ public struct GameModuleBuilder: Sendable {
         #endif
     }
 
-    /// The build products folder (`.build/<configuration>`, symlinks resolved).
+    /// The build products folder: `.build/<configuration>` (symlinks resolved) when it exists,
+    /// else the most recent `.build/<triple>/<configuration>` (see `binCandidates`).
     public var binURL: URL {
-        packageURL.appendingPathComponent(".build", isDirectory: true)
-            .appendingPathComponent(configuration, isDirectory: true).resolvingSymlinksInPath()
+        let manager = FileManager.default
+        return binCandidates.first { url in
+            var isFolder: ObjCBool = false
+            return manager.fileExists(atPath: url.path, isDirectory: &isFolder) && isFolder.boolValue
+        } ?? binCandidates[0]
+    }
+
+    /// Where the build products may be, most likely first: `.build/<configuration>`, then each
+    /// `.build/<triple>/<configuration>`, most recently changed first. SwiftPM builds into the
+    /// triple folder and links `.build/<configuration>` to it, but on Windows that link needs
+    /// Developer Mode (or admin), so it is often missing or stale there.
+    var binCandidates: [URL] {
+        let manager = FileManager.default
+        let buildFolder = packageURL.appendingPathComponent(".build", isDirectory: true)
+        let standard = buildFolder.appendingPathComponent(configuration, isDirectory: true).resolvingSymlinksInPath()
+        let entries = (try? manager.contentsOfDirectory(at: buildFolder, includingPropertiesForKeys: nil)) ?? []
+        let tripleFolders = entries
+            .filter { $0.lastPathComponent.split(separator: "-").count >= 3 } // e.g. x86_64-unknown-windows-msvc
+            .map { $0.appendingPathComponent(configuration, isDirectory: true).resolvingSymlinksInPath() }
+            .filter { manager.fileExists(atPath: $0.path) && $0.standardizedFileURL.path != standard.standardizedFileURL.path }
+            .map { (url: $0, date: Self.modificationDate($0) ?? .distantPast) }
+            .sorted { $0.date > $1.date }
+            .map(\.url)
+        return [standard] + tripleFolders
     }
 
     /// The command `build()` runs.
@@ -104,7 +127,17 @@ public struct GameModuleBuilder: Sendable {
 
     /// One target's compiled objects.
     public func objectFiles(of target: String) throws -> [URL] {
-        let bin = binURL
+        let candidates = binCandidates
+        for bin in candidates {
+            let objects = Self.objectFiles(of: target, in: bin)
+            if !objects.isEmpty { return objects }
+        }
+        let searched = candidates.map(\.path).joined(separator: ", ")
+        throw GameModuleError.linkFailed("No objects for target '\(target)' in \(searched): build it first (swift build --target \(target) -c \(configuration))")
+    }
+
+    /// `target`'s objects in one bin folder (empty when there are none).
+    static func objectFiles(of target: String, in bin: URL) -> [URL] {
         let prelinked = bin.appendingPathComponent("\(target).o")
         if FileManager.default.fileExists(atPath: prelinked.path) { return [prelinked] }
         // swift-build on Windows: a `<Target>.objlib` folder of objects; native: `<Target>.build`.
@@ -114,9 +147,6 @@ public struct GameModuleBuilder: Sendable {
             let folder = bin.appendingPathComponent(folderName, isDirectory: true)
             objects = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?
                 .filter { objectExtensions.contains($0.pathExtension) }.sorted { $0.path < $1.path } ?? []
-        }
-        guard !objects.isEmpty else {
-            throw GameModuleError.linkFailed("No objects for target '\(target)' in \(bin.path): build it first (swift build --target \(target) -c \(configuration))")
         }
         return objects
     }

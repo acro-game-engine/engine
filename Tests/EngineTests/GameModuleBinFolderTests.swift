@@ -1,0 +1,55 @@
+import Foundation
+import Testing
+@testable import Engine
+
+/// `GameModuleBuilder` finds the game's objects when `.build/<configuration>` is missing
+/// (Windows without Developer Mode: SwiftPM can't make that link to the triple folder).
+struct GameModuleBinFolderTests {
+    private func makePackage() throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("BinFolder-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
+    }
+
+    private func touch(_ url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: url)
+    }
+
+    @Test func findsObjectsInTripleFolderWhenStandardFolderIsMissing() throws {
+        let package = try makePackage()
+        defer { try? FileManager.default.removeItem(at: package) }
+        let objlib = package.appendingPathComponent(".build/x86_64-unknown-windows-msvc/release/Game.objlib")
+        try touch(objlib.appendingPathComponent("b.obj"))
+        try touch(objlib.appendingPathComponent("a.obj"))
+        let builder = GameModuleBuilder(packageURL: package, target: "Game", configuration: "release")
+        let objects = try builder.objectFiles()
+        #expect(objects.map(\.lastPathComponent) == ["a.obj", "b.obj"])
+        #expect(builder.binURL.lastPathComponent == "release")
+        #expect(builder.binURL.deletingLastPathComponent().lastPathComponent == "x86_64-unknown-windows-msvc")
+    }
+
+    @Test func prefersStandardFolderAndFallsBackWhenItHasNoObjects() throws {
+        let package = try makePackage()
+        defer { try? FileManager.default.removeItem(at: package) }
+        // A stale, empty `.build/release` (a copied folder, not the link) and the real triple folder.
+        try FileManager.default.createDirectory(at: package.appendingPathComponent(".build/release"), withIntermediateDirectories: true)
+        try touch(package.appendingPathComponent(".build/aarch64-unknown-linux-gnu/release/Game.build/main.swift.o"))
+        let builder = GameModuleBuilder(packageURL: package, target: "Game", configuration: "release")
+        #expect(builder.binURL.lastPathComponent == "release")
+        #expect(builder.binURL.deletingLastPathComponent().lastPathComponent == ".build")
+        #expect(try builder.objectFiles().map(\.lastPathComponent) == ["main.swift.o"])
+    }
+
+    @Test func errorNamesEverySearchedFolder() throws {
+        let package = try makePackage()
+        defer { try? FileManager.default.removeItem(at: package) }
+        try FileManager.default.createDirectory(at: package.appendingPathComponent(".build/x86_64-unknown-windows-msvc/release"),
+                                                withIntermediateDirectories: true)
+        let builder = GameModuleBuilder(packageURL: package, target: "Game", configuration: "release")
+        #expect(throws: GameModuleError.self) { try builder.objectFiles() }
+        do { _ = try builder.objectFiles() } catch {
+            #expect("\(error)".contains("x86_64-unknown-windows-msvc"))
+        }
+    }
+}

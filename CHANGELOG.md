@@ -4,6 +4,20 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.25.2] - 2026-12-14
+
+### Fixed
+
+- Windows: Reload Game Code failed with "No objects for target … in .build/release" after a
+  successful `swift build`. SwiftPM builds into `.build/<triple>/<configuration>` and links
+  `.build/<configuration>` to it, which on Windows needs Developer Mode, so the link is often
+  missing or stale. `GameModuleBuilder` now also searches the triple folders (most recent first),
+  and the error lists every folder it searched. Tests: `GameModuleBinFolderTests`.
+- `MusicRenderer` no longer renders past the end of a song in its last block: ringing notes and
+  effects ran ahead of what was heard, and a loop that rewinds (keeping tails) clicked.
+  Tests: `MusicExportTests`.
+- `VisualScriptWorldNodes.swift` imports `EngineGameplay`, which it uses.
+
 ## [1.25.1] - 2026-12-14
 
 ### Fixed
