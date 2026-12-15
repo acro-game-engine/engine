@@ -4,6 +4,14 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.25.1] - 2026-12-14
+
+### Fixed
+
+- Windows: EngineSteam is now a DLL of its own (`Sources/EngineSteam/Package.swift`), like the
+  other engine modules. Linked into Engine.dll, its symbols weren't exported, so programs that
+  call it directly (the editor's Steam depot commands) failed to link.
+
 ## [1.25.0] - 2026-12-14
 
 ### Added
@@ -464,7 +472,8 @@ The first release of the split repositories. The editor's downloads, and the rel
 
 First versioned release. Includes the Metal and Vulkan renderers, entity-component system, editor, MCP server, game modules with hot reload, asset pipeline, physics, audio, networking, packaging, decals, and planar reflections.
 
-[Unreleased]: https://github.com/acro-game-engine/engine/compare/v1.25.0...HEAD
+[Unreleased]: https://github.com/acro-game-engine/engine/compare/v1.25.1...HEAD
+[1.25.1]: https://github.com/acro-game-engine/engine/compare/v1.25.0...v1.25.1
 [1.25.0]: https://github.com/acro-game-engine/engine/compare/v1.0.0...v1.25.0
 [1.0.0]: https://github.com/acro-game-engine/engine/releases/tag/v1.0.0
 [0.36.0]: https://github.com/thenatespack/Acro/compare/v0.18.1...v0.36.0
