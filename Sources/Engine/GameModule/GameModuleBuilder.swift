@@ -126,12 +126,14 @@ public struct GameModuleBuilder: Sendable {
     }
 
     /// One target's compiled objects.
+    /// When several bin folders have them (a stale `.build/<configuration>` left as a real folder,
+    /// an old triple folder), the newest objects win: older ones may be compiled against another
+    /// engine and fail to link against the host.
     public func objectFiles(of target: String) throws -> [URL] {
         let candidates = binCandidates
-        for bin in candidates {
-            let objects = Self.objectFiles(of: target, in: bin)
-            if !objects.isEmpty { return objects }
-        }
+        let found = candidates.map { Self.objectFiles(of: target, in: $0) }.filter { !$0.isEmpty }
+        func newest(_ objects: [URL]) -> Date { objects.compactMap(Self.modificationDate).max() ?? .distantPast }
+        if let objects = found.max(by: { newest($0) < newest($1) }) { return objects }
         let searched = candidates.map(\.path).joined(separator: ", ")
         throw GameModuleError.linkFailed("No objects for target '\(target)' in \(searched): build it first (swift build --target \(target) -c \(configuration))")
     }

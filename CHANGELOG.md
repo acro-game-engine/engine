@@ -4,6 +4,15 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.25.3] - 2026-12-15
+
+### Fixed
+
+- Reload Game Code linked stale objects when more than one bin folder had them (an old real
+  `.build/<configuration>` folder next to the fresh `.build/<triple>/<configuration>`), failing with
+  unresolved `__imp_$s6Engine…` symbols on Windows. `GameModuleBuilder` now takes the folder with
+  the newest objects. Tests: `GameModuleBinFolderTests`.
+
 ## [1.25.2] - 2026-12-14
 
 ### Fixed

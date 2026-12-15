@@ -41,6 +41,22 @@ struct GameModuleBinFolderTests {
         #expect(try builder.objectFiles().map(\.lastPathComponent) == ["main.swift.o"])
     }
 
+    @Test func newestObjectsWinOverAStaleStandardFolder() throws {
+        let package = try makePackage()
+        defer { try? FileManager.default.removeItem(at: package) }
+        // An old build left real objects in `.build/release`; today's build wrote the triple folder.
+        let stale = package.appendingPathComponent(".build/release/Game.build/old.swift.o")
+        let fresh = package.appendingPathComponent(".build/x86_64-unknown-windows-msvc/release/Game.build/new.swift.o")
+        try touch(stale)
+        try touch(fresh)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -86_400)], ofItemAtPath: stale.path)
+        let builder = GameModuleBuilder(packageURL: package, target: "Game", configuration: "release")
+        #expect(try builder.objectFiles().map(\.lastPathComponent) == ["new.swift.o"])
+        // And the other way round: a fresher standard folder still wins.
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -172_800)], ofItemAtPath: fresh.path)
+        #expect(try builder.objectFiles().map(\.lastPathComponent) == ["old.swift.o"])
+    }
+
     @Test func errorNamesEverySearchedFolder() throws {
         let package = try makePackage()
         defer { try? FileManager.default.removeItem(at: package) }
