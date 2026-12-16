@@ -210,10 +210,11 @@ package final class UIKitWindow: NSObject, PlatformWindow {
     }()
 }
 
-/// Hides the status bar and home indicator and defers the system's edge gestures (a swipe at the
-/// bottom edge has to be repeated to go home), as games do. Any orientation the app's Info.plist allows.
+/// Hides the status bar (unless the Info.plist's `UIStatusBarHidden` is false: `build.mobile.showsStatusBar`)
+/// and the home indicator and defers the system's edge gestures (a swipe at the bottom edge has to be
+/// repeated to go home), as games do. Any orientation the app's Info.plist allows.
 private final class GameViewController: UIViewController {
-    override var prefersStatusBarHidden: Bool { true }
+    override var prefersStatusBarHidden: Bool { Bundle.main.object(forInfoDictionaryKey: "UIStatusBarHidden") as? Bool ?? true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
 }

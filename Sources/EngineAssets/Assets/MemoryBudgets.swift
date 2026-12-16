@@ -39,7 +39,7 @@ public typealias MemoryBudget = [String: Double]
 
 /// `Project.json`'s `memory` section.
 public struct MemoryBudgetSettings: Codable, Equatable, Sendable {
-    /// Budgets by platform (`macos`, `windows`, `linux`, `web`), each over `default`.
+    /// Budgets by platform (`macos`, `windows`, `linux`, `web`, `ios`), each over `default`.
     public var budgets: [String: MemoryBudget]
 
     public init(budgets: [String: MemoryBudget] = [:]) {
