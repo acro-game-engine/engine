@@ -36,15 +36,23 @@ public enum RenderQuality: String, Sendable, CaseIterable {
 
     /// Hardware comparison taps of `SceneRenderer`'s disk PCF (a Vogel spiral turned per pixel,
     /// see shadows.glsl) for the sun's and local lights' shadows; 0 uses the tent of
-    /// `shadowFilterRadius` instead. Low keeps it cheap with four.
+    /// `shadowFilterRadius` instead. Low keeps it cheap with four, and on phones with none: a
+    /// single hardware 2x2 tap (each of the four cost an Adreno 710 about 0.4 ms a frame at
+    /// 1800x810).
     public var shadowFilterTaps: Int {
         switch self {
-        case .low: 4
+        case .low: Self.lowShadowFilterTaps
         case .medium: 8
         case .high: 12
         case .ultra: 16
         }
     }
+
+    #if os(iOS) || os(Android)
+    private static let lowShadowFilterTaps = 0
+    #else
+    private static let lowShadowFilterTaps = 4
+    #endif
 
     /// Radius of that disk in shadow-map texels (each tap adds its own bilinear texel). Wide
     /// enough that a magnified shadow map's texel grid doesn't show as stair steps on close-ups.

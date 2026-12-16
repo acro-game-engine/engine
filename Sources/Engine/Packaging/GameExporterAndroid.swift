@@ -28,8 +28,8 @@ import EngineCore
 //    aligned (`-z max-page-size=16384`), as Google Play requires; the SDK's runtime libraries are.
 // 2. **Stage** (`AndroidPackager.stage`): the library stripped of debug info (`llvm-strip
 //    --strip-debug`: a debug build is about 200 MB with it), the runtime libraries it needs found by
-//    following `DT_NEEDED` (`llvm-readelf -d`) into the Swift SDK, `libc++_shared.so` from the NDK,
-//    then the assets.
+//    following `DT_NEEDED` (`llvm-readelf -d`) into the Swift SDK, `libc++_shared.so` from the NDK
+//    (also stripped of debug info: 104 MB to 87), then the assets. Symbols stay, for crash reports.
 // 3. **Link** (`aapt2 link`): the manifest, the assets (the pack stored uncompressed) and the icon's
 //    mipmaps (`aapt2 compile`). The libraries are added stored, `zipalign -P 16` aligns them to
 //    16 KB pages (the manifest has `extractNativeLibs="false"`: Android maps them from the APK), and
@@ -467,7 +467,7 @@ public enum AndroidPackager {
 
     /// Lays out `stage/lib/arm64-v8a/` and `stage/assets/acro/` (replacing `stage`): `library`
     /// (as `lib<libraryName>.so`, stripped of debug info with `strip`), the runtime libraries it
-    /// needs from `runtimeFolder` (or `libcxx`), `packs` (the game's first) and the engine's
+    /// needs from `runtimeFolder` (or `libcxx`, also stripped of debug info), `packs` (the game's first) and the engine's
     /// resources from `resourceBundle`. `readelf` / `strip` are the NDK's tools (nil: copy unstripped,
     /// and `needed` must be given).
     public static func stage(at stage: URL, library: URL, libraryName: String, runtimeFolder: URL, libcxx: URL?, packs: [URL],
@@ -503,7 +503,16 @@ public enum AndroidPackager {
         let runtime = try runtimeLibraries(for: main, needed: { name in
             try readNeeded(name == main ? staged : (source(name) ?? lib.appendingPathComponent(name)))
         }, bundled: { source($0) != nil })
-        for name in runtime { try fm.copyItem(at: source(name)!, to: lib.appendingPathComponent(name)) }
+        for name in runtime {
+            // The Swift SDK's and the NDK's libraries carry DWARF too (17 MB of the 104): stripped
+            // the same way, their symbols kept, so crash reports still name their functions.
+            let destination = lib.appendingPathComponent(name)
+            if let strip, GameModuleBuilder.run([strip.path, "--strip-debug", "-o", destination.path, source(name)!.path], in: stage).succeeded {
+                continue
+            }
+            try? fm.removeItem(at: destination)
+            try fm.copyItem(at: source(name)!, to: destination)
+        }
 
         var files: [String] = []
         for pack in packs {

@@ -146,6 +146,8 @@ public final class SceneRenderer {
     private let shader: ShaderSource
     /// `shader` with mesh_mask.frag (alpha-tested), loaded with the first masked material.
     private var maskShader: ShaderSource?
+    /// mesh.vert with mesh_lite.frag (`PipelineKey.lite`), loaded on first use.
+    private var liteShader: ShaderSource?
     /// Octahedral impostors' shaders (mesh_impostor.vert / .frag), loaded with the first impostor.
     private var impostorShader: ShaderSource?
     /// Impostors' depth pipelines by variant (mesh_shadow_impostor.vert / .frag).
@@ -506,6 +508,14 @@ public final class SceneRenderer {
         /// Octahedral impostors (mesh_impostor.vert / .frag; `Material.impostor`). Never with `graph`,
         /// `skinned`, `painted`, `wind`, `probes` or `weather`.
         var impostor: Bool = false
+        /// mesh_lite.frag: mesh.frag without the screen-space lighting and contact shadow lookups,
+        /// for plain meshes (none of the other variants) in frames that have neither.
+        var lite: Bool = false
+
+        /// None of the variants that pick their own shader.
+        var isPlain: Bool {
+            !alphaTested && !skinned && graph == nil && !painted && !wind && fur == nil && !probes && !skin && !weather && !impostor
+        }
     }
 
     /// The pipeline variant a batch of `material` draws with, in the transparent pass when `blending`.
@@ -1455,6 +1465,8 @@ public final class SceneRenderer {
         bindScreenSpace(in: pass)
         bindWeather(in: pass)
         let weatherSurfaces = weatherState.surfacesActive && uniforms.weather != .zero
+        // Neither screen-space lighting nor contact shadows this frame: plain meshes use mesh_lite.
+        let liteFrame = uniforms.screenSpace.x < 0.5 && uniforms.shadows.info.y < 0.5
         var current: (pipeline: PipelineKey, material: Int, skin: Int)?
         for (batches, blending) in [(list.opaque, false), (list.transparent, true)] {
             if blending, drawProbeSpheres(in: pass, reversedZ: reversedZ, encoded: encodesSky) { current = nil }
@@ -1485,6 +1497,7 @@ public final class SceneRenderer {
                     key.probes = false
                     key.weather = false
                 }
+                key.lite = liteFrame && key.isPlain
                 if current?.pipeline != key {
                     var made = pipeline(key)
                     if made == nil && key.painted {
@@ -1562,8 +1575,12 @@ public final class SceneRenderer {
                 return nil
             }
         }
+        if key.lite && liteShader == nil {
+            liteShader = try? ShaderSource.load(vertex: "mesh", fragment: "mesh_lite", bundle: .engineResources)
+            if liteShader == nil { print("SceneRenderer: mesh_lite shader unavailable; using mesh") }
+        }
         var shader = key.painted ? paintShaders[key.alphaTested]!
-            : key.skinned ? skinnedShaders[key.alphaTested]! : key.alphaTested ? maskShader! : shader
+            : key.skinned ? skinnedShaders[key.alphaTested]! : key.alphaTested ? maskShader! : key.lite ? liteShader ?? shader : shader
         if key.wind && !key.skinned {
             guard let windShader = windShader(painted: key.painted, alphaTested: key.alphaTested) else { return nil }
             shader = windShader

@@ -39,13 +39,26 @@ public struct GPUCullingSettings: Sendable, Equatable {
     public var occluders: Int
     /// Items smaller than this on screen (bounding radius over distance) never occlude.
     public var occluderMinimumSize: Float
+    /// Frames with fewer instances to test than this draw the CPU's (frustum-culled) batches
+    /// instead: the occluder pass, the Hi-Z pyramid and the cull cost more than they save.
+    /// `defaultMinimumInstances`: 0 on desktops, 128 on phones, where those passes took about 1 ms
+    /// a frame of an Adreno 710 for a scene of 20 draws.
+    public var minimumInstances: Int
+
+    #if os(iOS) || os(Android)
+    public static let defaultMinimumInstances = 128
+    #else
+    public static let defaultMinimumInstances = 0
+    #endif
 
     public init(enabled: Bool = ProcessInfo.processInfo.environment["ENGINE_GPU_CULLING"] != "0", occlusion: Bool = true,
-                occluders: Int = 384, occluderMinimumSize: Float = 0.04) {
+                occluders: Int = 384, occluderMinimumSize: Float = 0.04,
+                minimumInstances: Int = GPUCullingSettings.defaultMinimumInstances) {
         self.enabled = enabled
         self.occlusion = occlusion
         self.occluders = occluders
         self.occluderMinimumSize = occluderMinimumSize
+        self.minimumInstances = minimumInstances
     }
 }
 
@@ -166,6 +179,10 @@ extension SceneRenderer {
             } else {
                 gpuCull.slots.append(-1)
             }
+        }
+        if tested < gpuCulling.minimumInstances {
+            gpuCull.slots.removeAll(keepingCapacity: true)
+            return
         }
         gpuCull.stats.batches = slot
         gpuCull.stats.tested = tested

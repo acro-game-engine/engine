@@ -104,9 +104,15 @@ fills that fast, so the defaults differ from the desktop's:
   off or on anywhere, desktops included. Screenshot runs (`ENGINE_SCREENSHOT`) keep the full
   scale unless it's set to 1.
 
+Low on phones also filters the sun's shadow with a single hardware 2x2 tap
+(`RenderQuality.shadowFilterTaps`), skips GPU culling in scenes with fewer than 128 instances to
+test (`GPUCullingSettings.minimumInstances`), and, like Low anywhere, draws plain meshes with
+mesh_lite.frag, which leaves out the screen-space lighting and contact shadow lookups.
+
 On a moto g stylus 5G (2024; Snapdragon 6 Gen 1, Adreno 710, 2400x1080 at 120 Hz) SampleGame
-holds 119 FPS: about 7 ms of GPU time a frame at 56% of the screen. At the desktop defaults
-(High, full resolution) it ran at 30 FPS with 31 ms of GPU time a frame.
+holds 120 FPS at the 75% cap: 6.9 ms of GPU time a frame. At full resolution Low needs 8.6 ms
+(about 117 FPS). At the desktop defaults (High, full resolution) it ran at 30 FPS with 31 ms of
+GPU time a frame.
 
 ### Audio
 

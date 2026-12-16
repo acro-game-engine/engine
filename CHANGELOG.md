@@ -4,6 +4,30 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.26.1] - 2026-12-16
+
+Android performance, measured on a Snapdragon 6 Gen 1 (Adreno 710) with SampleGame at the phone
+defaults (Low): the GPU's frame went from 9.4 ms to 6.9 ms at a 75% render scale, and from 11.8 ms
+to 8.6 ms at full resolution (2400x1080), where it now holds about 117 FPS.
+
+### Added
+
+- `GPUCullingSettings.minimumInstances` (`defaultMinimumInstances`: 0 on desktops, 128 on phones).
+  Frames with fewer instances to test skip GPU culling (the occluder pass, the Hi-Z pyramid and
+  the cull) and draw the CPU's frustum-culled batches. On phones those passes cost about 1.2 ms a
+  frame for a scene of 20 draws.
+- mesh_lite.frag: mesh.frag without the screen-space lighting and contact shadow lookups.
+  `SceneRenderer` draws plain meshes with it in frames that have neither (Low quality), where
+  the branches were skipped anyway but still cost registers: 0.9 ms of a 7 ms scene pass.
+
+### Changed
+
+- Low quality on phones filters shadows with one hardware 2x2 tap instead of a 4-tap disk
+  (`RenderQuality.shadowFilterTaps`): about 1.5 ms a frame at 1800x810. Desktop Low keeps the disk.
+- Android exports strip debug info from the bundled runtime libraries (the Swift SDK's and
+  `libc++_shared.so`), as they did from the game's own library: SampleGame's APK went from
+  169 MB to 153 MB. Symbols stay, so crash reports still name functions.
+
 ## [1.26.0] - 2026-12-16
 
 ### Added

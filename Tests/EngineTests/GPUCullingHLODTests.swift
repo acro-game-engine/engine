@@ -167,6 +167,26 @@ import Testing
         }
     }
 
+    /// Below `minimumInstances` the frame skips GPU culling and draws the CPU's batches.
+    @Test func smallScenesSkipGPUCulling() throws {
+        try TestDevices.forEachBackend { device, frames in
+            let host = GPUCullingHLODTestHost(device: device, quality: .high)
+            let renderer = try SceneRenderer(device: device, quality: .high)
+            guard renderer.supportsGPUCulling else { return }
+            renderer.gpuCulling.minimumInstances = 100_000
+            let world = Self.world(hlod: true)
+            let target = try device.makeRenderTarget(RenderTargetDescriptor(width: 128, height: 96, multisampled: false))
+            try frames.run { frame in
+                renderer.prepare(world: world, engine: host)
+                renderer.renderShadows(frame: frame)
+                frame.renderPass(into: target, clearColor: host.clearColor) { pass in renderer.draw(pass) }
+            }
+            device.waitIdle()
+            let g = renderer.gpuCullingStats
+            #expect(g.batches == 0 && g.tested == 0 && g.occluders == 0, "\(device.backend): \(g)")
+        }
+    }
+
     /// A cluster of turned and scaled octahedral impostors looks the same merged (HLOD) as drawn
     /// one by one: switching to the merged mesh doesn't pop.
     @Test func mergedImpostorsMatchTheMembers() throws {
