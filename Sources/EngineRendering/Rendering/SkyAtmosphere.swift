@@ -5,6 +5,7 @@ import Foundation
 #endif
 import EngineAssets
 import EngineCore
+import EngineGameplay
 import EngineGraphics
 import EngineScene
 

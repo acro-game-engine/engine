@@ -202,11 +202,11 @@ public struct BrainConsideration: Codable, Equatable, Sendable {
         case .linear: y = slope * (x - shift) + offset
         case .polynomial:
             let d = x - shift
-            y = slope * (d < 0 ? -Foundation.pow(-d, exponent) : Foundation.pow(d, exponent)) + offset
-        case .logistic: y = 1 / (1 + Foundation.exp(-10 * slope * (x - 0.5 - shift))) + offset
+            y = slope * (d < 0 ? -pow(-d, exponent) : pow(d, exponent)) + offset
+        case .logistic: y = 1 / (1 + exp(-10 * slope * (x - 0.5 - shift))) + offset
         case .logit:
             let p = Swift.min(Swift.max(x - shift, 1e-4), 1 - 1e-4)
-            y = 0.5 + Foundation.log(p / (1 - p)) / (10 * (slope == 0 ? 1 : slope)) + offset
+            y = 0.5 + log(p / (1 - p)) / (10 * (slope == 0 ? 1 : slope)) + offset
         case .step: y = (x >= threshold ? 1 : 0) + offset
         case .points:
             let sorted = points.filter { $0.count >= 2 }.sorted { $0[0] < $1[0] }

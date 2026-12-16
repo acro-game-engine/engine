@@ -4,6 +4,7 @@ import WASIFoundation
 import Foundation
 #endif
 import EngineCore
+import EngineGraphics
 import EngineScene
 import EngineAssets
 import EngineText

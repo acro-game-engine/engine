@@ -29,17 +29,19 @@ public enum RollbackLobby {
                 players.append(.local)
                 continue
             }
-            guard let text = member.data[PunchTransport.lobbyKey], let token = PunchToken.parse(text), let peer = connect(token) else { return nil }
+            guard let text = member.data[PunchToken.lobbyKey], let token = PunchToken.parse(text), let peer = connect(token) else { return nil }
             players.append(.remote(peer))
         }
         return players
     }
 
+    #if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
     /// `players(in:localMemberID:connect:)` through `punch` (`PunchTransport.connect(to:)`).
     @MainActor
     public static func players(in state: LobbyState, localMemberID: UInt64, punch: PunchTransport) -> [RollbackPlayer]? {
         players(in: state, localMemberID: localMemberID) { punch.connect(to: $0) }
     }
+    #endif
 
     /// The local player's index in `players(in:…)` (its place in join order).
     public static func playerIndex(in state: LobbyState, memberID: UInt64) -> Int? {

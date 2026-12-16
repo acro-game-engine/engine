@@ -7,6 +7,7 @@ import EngineAssets
 import EngineCore
 import EngineGraphics
 import EngineScene
+import EngineGameplay
 
 /// `SceneRenderer`'s time of day and atmosphere sky (SkyAtmosphere.swift).
 ///
