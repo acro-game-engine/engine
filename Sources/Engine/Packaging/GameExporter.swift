@@ -29,6 +29,8 @@ import EngineGameUI
 //         (EngineCore.dll ...), the Swift runtime and zlib DLLs
 // Web     <out>/<Name>/index.html, loader.js, app/, vendor/, engine/, game.pack, player.json, README.txt
 //         (a static site: GameExporterWeb.swift)
+// iOS     <out>/<Name>.app/<Name>, Info.plist, <Name>.pack, Acro_EngineCore.bundle, Assets.car (the icon),
+//         embedded.mobileprovision (devices); <out>/<Name>.ipa for devices (GameExporterIOS.swift)
 // ```
 //
 // **Static linking.** In the editor a game is a module loaded at run time (GameModule.swift):
@@ -74,6 +76,7 @@ public enum BuildArchitecture: String, Codable, Sendable, CaseIterable {
         case (.x86_64, .macos): "x86_64 (Intel)"
         case (.x86_64, _): "x86_64"
         case (.arm64, .macos): "arm64 (Apple silicon)"
+        case (.arm64, .ios): "arm64"
         case (.arm64, _): "aarch64 (arm64)"
         }
     }
@@ -81,7 +84,9 @@ public enum BuildArchitecture: String, Codable, Sendable, CaseIterable {
     /// Whether this machine can build `platform` executables for this architecture: any on macOS
     /// (`swift build --arch`), only the machine's own architecture elsewhere (the C libraries the
     /// engine links are the system's, for one architecture).
+    /// iOS: arm64 (devices, and the Simulator on Apple silicon), on a Mac.
     public func canBuild(for platform: CookPlatform) -> Bool {
+        if platform == .ios { return self == .arm64 && CookPlatform.current == .macos }
         guard platform == .current else { return false }
         return platform == .macos || self == .current
     }
@@ -122,6 +127,10 @@ public struct GameExportOptions: Equatable, Sendable, Codable {
     /// engine built with `ENGINE_HEADLESS=1`, so it links no Vulkan, GLFW or X11), and a Linux
     /// export also gets a Dockerfile. Always a folder, also on macOS.
     public var server = false
+    /// Mobile platforms: the app's identifier, name, version, orientation and icon (`build.mobile`).
+    public var mobileApp: MobileAppMetadata?
+    /// iOS: Simulator or device, signing, .ipa (`build.ios`; GameExporterIOS.swift).
+    public var ios: IOSExportOptions?
 
     /// The cook target's platform: what the export builds.
     public var platform: CookPlatform { cook.target.platform }
@@ -169,6 +178,14 @@ public struct GameExportReport: Codable, Equatable, Sendable {
     /// Web with several texture families: each family's pack (`cook` is the first's). A browser
     /// downloads one of them.
     public var familyPacks: [FamilyPack]?
+    /// Mobile: the app's bundle identifier / application id.
+    public var bundleIdentifier: String?
+    /// iOS: how the app is signed ("ad hoc (Simulator)", the identity and profile, "unsigned").
+    public var signing: String?
+    /// iOS device builds: the .ipa.
+    public var ipaPath: String?
+    /// iOS: what it was built for.
+    public var iosTarget: IOSExportTarget?
 
     /// One texture family's pack of a multi-family Web export.
     public struct FamilyPack: Codable, Equatable, Sendable {
@@ -185,7 +202,8 @@ public struct GameExportReport: Codable, Equatable, Sendable {
         }
         let packs = familyPacks.map { packs in "packs " + packs.map { "\($0.family.rawValue) \(mb($0.cook.packBytes))" }.joined(separator: ", ")
             + " (a browser downloads one)" } ?? "pack \(mb(cook.packBytes))"
-        return "Exported \(outputPath) (\(mb(totalBytes)): executable \(mb(executableBytes))\(compressed), \(packs)); "
+        let signed = signing.map { $0 == "unsigned" ? ", unsigned" : ", signed \($0)" } ?? ""
+        return "Exported \(outputPath) (\(mb(totalBytes)): executable \(mb(executableBytes))\(compressed), \(packs)\(signed)); "
             + String(format: "cook %.2f s, build %.1f s, total %.1f s", cook.seconds, buildSeconds, totalSeconds)
     }
 }
@@ -201,6 +219,12 @@ public enum GameExportError: Error, Equatable, CustomStringConvertible {
     case missingProduct(String)
     /// Web: the Wasm toolchain or SDK isn't installed, or a tool the web export needs is missing.
     case webToolchain(String)
+    /// iOS: Xcode or the iOS SDK is missing, or a Simulator or device step failed.
+    case iosToolchain(String)
+    /// iOS: signing for a device failed (no identity or profile, codesign failed).
+    case iosSigning(String)
+    /// Mobile: `build.mobile` is invalid (identifier, version, icon).
+    case mobile(String)
 
     public var description: String {
         switch self {
@@ -213,6 +237,9 @@ public enum GameExportError: Error, Equatable, CustomStringConvertible {
         case .buildFailed(let output): "Building the player failed:\n\(output)"
         case .missingProduct(let path): "The build finished but \(path) is missing"
         case .webToolchain(let reason): reason
+        case .iosToolchain(let reason): reason
+        case .iosSigning(let reason): reason
+        case .mobile(let reason): reason
         }
     }
 }
@@ -235,6 +262,10 @@ public struct GameExporter: Sendable {
             }
         } else if platform == .web {
             if let reason = WebToolchain.find().problem { throw GameExportError.webToolchain(reason) }
+        } else if platform == .ios {
+            if let reason = unbuildableReason(platform: .ios, architecture: options.architecture, useDocker: false) {
+                throw GameExportError.iosToolchain(reason)
+            }
         } else {
             guard platform == .current else { throw GameExportError.wrongPlatform(platform) }
             guard options.architecture.canBuild(for: .current) else { throw GameExportError.wrongArchitecture(options.architecture) }
@@ -268,6 +299,11 @@ public struct GameExporter: Sendable {
             // WebAssembly: one target for every machine (the architecture doesn't apply).
             return WebToolchain.find().problem
         }
+        if platform == .ios {
+            if CookPlatform.current != .macos { return "iOS apps are built on a Mac with Xcode; this is \(CookPlatform.current.title)" }
+            if architecture != .arm64 { return "iOS apps are arm64 (devices, and the Simulator on Apple silicon Macs)" }
+            return IOSToolchain.find().problem
+        }
         if platform != .current {
             let docker = platform == .linux ? " (or build in Docker)" : ""
             return "\(platform.title) games are built on \(platform.title)\(docker); this is \(CookPlatform.current.title)"
@@ -285,11 +321,12 @@ public struct GameExporter: Sendable {
     @MainActor
     public static func options(for project: Project, game: GameModuleSettings? = nil, gameBase: URL? = nil, scenes: [String]? = nil,
                                output: URL? = nil, target: CookTarget? = nil, configuration: BuildConfiguration = .release,
-                               architecture: BuildArchitecture = .current) throws -> GameExportOptions {
+                               architecture: BuildArchitecture = .current, iosTarget: IOSExportTarget = .simulator) throws -> GameExportOptions {
         let build = project.settings.build ?? GameBuildSettings()
         guard let settings = game ?? project.settings.game, let gameTarget = settings.target else {
-            let options = try sceneOnlyOptions(for: project, build: build, scenes: scenes, output: output, target: target,
-                                               configuration: configuration, architecture: architecture)
+            var options = try sceneOnlyOptions(for: project, build: build, scenes: scenes, output: output, target: target,
+                                               configuration: configuration, architecture: architecture, iosTarget: iosTarget)
+            try applyMobileSettings(to: &options, project: project, build: build, iosTarget: iosTarget)
             return options
         }
         let base = game != nil ? (gameBase ?? project.root) : project.root
@@ -308,15 +345,34 @@ public struct GameExporter: Sendable {
             engine = found
         }
         let out = output ?? defaultOutput(for: project, build: build, platform: target?.platform ?? .current,
-                                                      configuration: configuration, architecture: architecture)
+                                          configuration: configuration, architecture: architecture, iosTarget: iosTarget)
         var cook = CookOptions(scenes: scenes ?? build.scenes ?? [], include: build.include ?? [],
                                target: target ?? CookTarget(platform: .current, textureFamily: build.textureFamily),
                                textures: build.textures ?? .compress, writesManifest: false)
         let name = build.name ?? project.name
         cook.packName = name
         cook.runtime = project.settings.runtime
-        return GameExportOptions(name: name, gameTarget: gameTarget, gamePackage: gamePackage, enginePackage: engine, output: out, cook: cook,
-                                 configuration: configuration, architecture: architecture)
+        var options = GameExportOptions(name: name, gameTarget: gameTarget, gamePackage: gamePackage, enginePackage: engine, output: out, cook: cook,
+                                        configuration: configuration, architecture: architecture)
+        try applyMobileSettings(to: &options, project: project, build: build, iosTarget: iosTarget)
+        return options
+    }
+
+    /// Mobile exports: the app's identity from `build.mobile` (`MobileAppMetadata`) and, for iOS,
+    /// `build.ios` with the provisioning profile's path made absolute.
+    @MainActor
+    static func applyMobileSettings(to options: inout GameExportOptions, project: Project, build: GameBuildSettings,
+                                    iosTarget: IOSExportTarget) throws {
+        guard options.platform.isMobile else { return }
+        options.mobileApp = try MobileAppMetadata.resolve(build.mobile, name: options.name, projectRoot: project.root)
+        if options.platform == .ios {
+            var signing = build.ios ?? IOSBuildSettings()
+            if let path = signing.provisioningProfile, !path.isEmpty {
+                let expanded = NSString(string: path).expandingTildeInPath
+                signing.provisioningProfile = URL(fileURLWithPath: expanded, relativeTo: project.root).standardizedFileURL.path
+            }
+            options.ios = IOSExportOptions(target: iosTarget, signing: signing)
+        }
     }
 
     /// Export options for a project without game code: a generated module plays its scenes.
@@ -328,7 +384,7 @@ public struct GameExporter: Sendable {
     @MainActor
     static func sceneOnlyOptions(for project: Project, build: GameBuildSettings, scenes: [String]?, output: URL?, target: CookTarget?,
                                  configuration: BuildConfiguration = .release, architecture: BuildArchitecture = .current,
-                                 engineSearchStarts: [URL]? = nil) throws -> GameExportOptions {
+                                 iosTarget: IOSExportTarget = .simulator, engineSearchStarts: [URL]? = nil) throws -> GameExportOptions {
         let engine: URL
         if let path = build.enginePackage {
             engine = URL(fileURLWithPath: path, relativeTo: project.root).standardizedFileURL
@@ -344,7 +400,7 @@ public struct GameExporter: Sendable {
             engine = found
         }
         let out = output ?? defaultOutput(for: project, build: build, platform: target?.platform ?? .current,
-                                                      configuration: configuration, architecture: architecture)
+                                          configuration: configuration, architecture: architecture, iosTarget: iosTarget)
         let name = build.name ?? project.name
         var cook = CookOptions(scenes: scenes ?? build.scenes ?? [], include: build.include ?? [],
                                target: target ?? CookTarget(platform: .current, textureFamily: build.textureFamily),
@@ -360,16 +416,25 @@ public struct GameExporter: Sendable {
     /// `<build.output or Build>/<platform>-<arch>[-debug]` (`outputFolderName`): where an export goes by default.
     @MainActor
     public static func defaultOutput(for project: Project, build: GameBuildSettings? = nil, platform: CookPlatform = .current,
-                                     configuration: BuildConfiguration = .release, architecture: BuildArchitecture = .current) -> URL {
+                                     configuration: BuildConfiguration = .release, architecture: BuildArchitecture = .current,
+                                     iosTarget: IOSExportTarget = .simulator) -> URL {
         let build = build ?? project.settings.build ?? GameBuildSettings()
         return URL(fileURLWithPath: build.output ?? "Build", relativeTo: project.root).standardizedFileURL
-            .appendingPathComponent(outputFolderName(platform: platform, architecture: architecture, configuration: configuration),
-                                    isDirectory: true)
+            .appendingPathComponent(outputFolderName(platform: platform, architecture: architecture, configuration: configuration,
+                                                     iosTarget: iosTarget), isDirectory: true)
     }
 
-    /// The output folder's name for an export: "macos-arm64", "linux-x86_64-debug", "web" (no architecture).
-    public static func outputFolderName(platform: CookPlatform, architecture: BuildArchitecture, configuration: BuildConfiguration) -> String {
-        (platform == .web ? "web" : "\(platform.rawValue)-\(architecture.rawValue)") + (configuration == .debug ? "-debug" : "")
+    /// The output folder's name for an export: "macos-arm64", "linux-x86_64-debug", "web" (no
+    /// architecture), "ios-simulator", "ios-device-debug" (arm64 only).
+    public static func outputFolderName(platform: CookPlatform, architecture: BuildArchitecture, configuration: BuildConfiguration,
+                                        iosTarget: IOSExportTarget = .simulator) -> String {
+        let base: String
+        switch platform {
+        case .web: base = "web"
+        case .ios: base = "ios-\(iosTarget.rawValue)"
+        case .macos, .linux, .windows: base = "\(platform.rawValue)-\(architecture.rawValue)"
+        }
+        return base + (configuration == .debug ? "-debug" : "")
     }
 
     /// The engine's package at or above `start` (8 levels at most).
@@ -462,7 +527,8 @@ public struct GameExporter: Sendable {
     /// Where the generated player package lives.
     /// (A Docker or Web build gets its own, so its products never mix with the host's.)
     public var playerPackage: URL {
-        let suffix = (options.server ? "-server" : "") + (options.useDocker ? "-docker" : options.platform == .web ? "-web" : "")
+        let suffix = (options.server ? "-server" : "")
+            + (options.useDocker ? "-docker" : options.platform == .web ? "-web" : options.platform == .ios ? iosPackageSuffix : "")
         return options.sceneOnly
             ? options.gamePackage.appendingPathComponent(options.gameTarget + suffix, isDirectory: true)
             : options.gamePackage.appendingPathComponent(".build/game-export\(suffix)/\(options.gameTarget)", isDirectory: true)
@@ -476,7 +542,7 @@ public struct GameExporter: Sendable {
 
     /// The app bundle (macOS) or folder (elsewhere) the export produces.
     public var outputURL: URL {
-        makesAppBundle ? options.output.appendingPathComponent("\(options.name).app", isDirectory: true)
+        makesAppBundle || options.platform == .ios ? options.output.appendingPathComponent("\(options.name).app", isDirectory: true)
             : options.output.appendingPathComponent(options.name, isDirectory: true)
     }
 
@@ -603,7 +669,7 @@ public struct GameExporter: Sendable {
 
             let package = Package(
                 name: "\(options.gameTarget)Export",
-                platforms: [.macOS(.v14)],
+                platforms: [.macOS(.v14)\(options.platform == .ios ? ", .iOS(.v17)" : "")],
                 dependencies: [.package(path: \(Self.literal(engine.path)))\(webPackage)\(modulePackageDependencies)],
                 targets: [
                     .target(name: \(Self.literal(options.gameTarget)), dependencies: [.product(name: "Engine", package: \(Self.literal(identity)))],
@@ -658,6 +724,8 @@ public struct GameExporter: Sendable {
         // The engine's manifest leaves out what WASI lacks (docs/wasm-spike.md).
         case .web: return ["ENGINE_WASM=1"]
         case .linux, .windows: return headless
+        // The Package.swift conditions leave Vulkan and GLFW out for iOS already.
+        case .ios: return []
         }
     }
 
@@ -671,6 +739,11 @@ public struct GameExporter: Sendable {
             flags += ["--arch", options.architecture.rawValue]
         case .linux:
             flags.append("--static-swift-stdlib")
+        case .ios:
+            // Xcode's Swift cross-compiles with the iOS SDK (GameExporterIOS.swift).
+            let target = options.ios?.target ?? .simulator
+            flags += ["--triple", target.triple]
+            if let sdk = IOSToolchain.find().sdk(for: target) { flags += ["--sdk", sdk.path] }
         case .windows, .web:
             break
         }
@@ -714,6 +787,7 @@ public struct GameExporter: Sendable {
             }
             return try runWeb(cooks: cooks, start: start, progress: progress)
         }
+        if options.platform == .ios { return try runIOS(cook: cook, start: start, progress: progress) }
         let built = options.useDocker ? try buildInDocker(staging: staging, progress: progress) : try buildNatively(progress: progress)
 
         // 3. Lay it out.

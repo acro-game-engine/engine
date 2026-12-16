@@ -3,8 +3,8 @@
 The `Engine` product builds for iOS 17 and later, on devices (`arm64-apple-ios`) and in the iOS
 Simulator (`arm64-apple-ios-simulator`), and games run there with Metal, touch, device motion,
 gamepads and audio. This page covers how the runtime works, what iOS builds leave out, and how to
-build and run an app in the Simulator (`Scripts/ios-sim-smoke.sh`). Packaging and signing for
-devices and the App Store (the editor's iOS export) build on it.
+build and run an app in the Simulator (`Scripts/ios-sim-smoke.sh`), and how a project is exported
+as an iOS app for the Simulator or devices ([Exporting](#exporting)).
 
 ## Building
 
@@ -119,6 +119,89 @@ engine. miniaudio isn't built on iOS (`ENGINE_AUDIO=miniaudio` falls back to the
 | Steam | no Steamworks on iOS | the library isn't found at run time, so the game runs without it |
 | Dedicated server, bots, database, login server | server-side | not part of the `Engine` product, or not meant for iOS |
 
+## Exporting
+
+A project exports to iOS like to any other platform: **iOS** in the editor's Export Game dialog,
+`game.build {platform: "ios"}`, or `Editor --build-game <project> --platform ios`. It needs a Mac with
+Xcode and its iOS platform (without them the dialog says how to install them and Export stays off).
+The result is `<out>/<Name>.app` (default `Build/ios-simulator` or `Build/ios-device`), arm64, with
+textures cooked as ASTC (`CookPlatform.ios`).
+
+```sh
+# Simulator: export, install, launch, print the app's output for 15 s, screenshot, stop, shut down
+Editor --build-game ../samples/Projects/SampleGame --platform ios --target simulator \
+    --run --seconds 15 --screenshot /tmp/SampleGame.png --shutdown
+# Device: a signed app and an .ipa (identity from the keychain, profile from Xcode's)
+Editor --build-game MyGame --platform ios --target device [--team AB12CD34EF] [--run]
+# Device, unsigned (to sign elsewhere)
+Editor --build-game MyGame --platform ios --target device --no-sign
+```
+
+What `GameExporterIOS.swift` does:
+
+1. Cooks the pack, writes the generated player package (its own copy per target,
+   `.build/game-export-ios[-simulator]/<Target>`) and builds it with
+   `swift build --triple arm64-apple-ios17.0[-simulator] --sdk <SDK>` (release by default; the first
+   build compiles the engine for iOS: minutes).
+2. Lays out the flat `.app`: the executable (its SDK version fixed with `vtool`, see
+   [Building](#building)), `Info.plist`, the pack, `Acro_EngineCore.bundle` and any other resource
+   bundle, `PkgInfo`, and the icon.
+3. Signs it: ad hoc for the Simulator; for devices with an identity and a provisioning profile,
+   which is embedded (`embedded.mobileprovision`), with entitlements taken from it
+   (`application-identifier` and the keychain group made this app's).
+4. Device builds also get `<Name>.ipa` (`Payload/<Name>.app`, zipped).
+5. With **Run after export** / `run: true` / `--run`: Simulator builds boot the chosen device
+   (shown in Simulator.app from the editor), `simctl install` and `simctl launch --console-pty`;
+   device builds `devicectl device install app` and `devicectl device process launch --console`
+   on the connected device. The app's output goes to the editor's console (`iOS: ...` lines) or the
+   terminal. `--seconds`, `--screenshot` and `--shutdown` make the CLI run end on its own.
+
+### The app's settings (`build.mobile`)
+
+Project.json's `build.mobile` is the app's identity on phones and tablets (shared with other mobile
+platforms); every field is optional:
+
+| Field | Default | |
+| --- | --- | --- |
+| `identifier` | `dev.acro.<name>` | the bundle identifier, reverse-DNS; a device build needs a profile for it |
+| `displayName` | the app's name | under the icon |
+| `version`, `buildNumber` | `1.0`, `1` | `CFBundleShortVersionString`, `CFBundleVersion` |
+| `orientation` | `landscape` | `landscape`, `portrait` (upside down too on iPad) or `both` |
+| `icon` | none | a square PNG, 1024 px best, relative to the project or `Assets/` |
+| `showsStatusBar` | `false` | `UIStatusBarHidden`; the engine's view controller follows it |
+
+The icon is scaled to 1024 x 1024 (transparent parts filled with black: iOS icons are opaque) and
+compiled by `actool` into `Assets.car` with the `CFBundleIcons` keys; without actool the export
+writes the classic PNG sizes (120, 180, 152, 167 px) instead.
+
+Info.plist also has `MinimumOSVersion` 17.0, `UIDeviceFamily` 1 and 2, `UIRequiredDeviceCapabilities`
+arm64 and metal, `UILaunchScreen`, `UIRequiresFullScreen`, `CADisableMinimumFrameDurationOnPhone`,
+the DT keys of the SDK, and the scene manifest with `AcroSceneDelegate`.
+
+### Signing (`build.ios`)
+
+Nothing secret is stored: certificates and their keys stay in the keychain.
+
+| Field | Default |
+| --- | --- |
+| `teamID` | the team of the profile found; set it when you have several teams |
+| `signingIdentity` | the first "Apple Development" identity `security find-identity -v -p codesigning` lists; a name, part of one ("Apple Distribution" for App Store builds) or a SHA-1 |
+| `provisioningProfile` | the newest unexpired iOS profile whose app ID covers the bundle identifier (exact before wildcard) and team, from `~/Library/Developer/Xcode/UserData/Provisioning Profiles` or `~/Library/MobileDevice/Provisioning Profiles` |
+| `simulator` | an iPhone of the newest installed iOS runtime (a booted iPhone first) |
+| `device` | the only connected device (`xcrun devicectl list devices`) |
+
+Without a profile for the bundle identifier the export stops after building, with the unsigned app
+in place and a message naming the bundle identifier, the profiles that exist, the team setting when
+none is set, and how to get a profile: create an iOS app with that bundle identifier in Xcode, choose
+the team under Signing & Capabilities and run it on the device once (Xcode then keeps a profile for
+it), or download one from developer.apple.com and set `provisioningProfile`. Without an identity it
+says how to make an Apple Development certificate in Xcode (Settings › Accounts › Manage
+Certificates).
+
+The Export Game dialog edits these: **Run on** (Simulator or Device), **Simulator**, **Run after
+export**, **Bundle ID**, **Version** and build, **Orientation**, and for devices **Team ID**,
+**Signing identity**, **Profile** and **Sign**. They are saved to Project.json when the export starts.
+
 ## The smoke script
 
 `Scripts/ios-sim-smoke.sh` builds an app, installs it in a Simulator device, launches it, waits,
@@ -138,7 +221,7 @@ Scripts/ios-sim-smoke.sh --package ../samples --product IOSPlayer --pack /tmp/sg
 Scripts/ios-sim-smoke.sh --device-build
 ```
 
-Its steps are what an iOS export does:
+Its steps are what an iOS export does ([Exporting](#exporting) is the same, from a project):
 
 1. Builds with `swift build --triple arm64-apple-ios17.0-simulator --sdk <iphonesimulator SDK>`.
 2. Assembles `<Product>.app`: the executable (with the SDK version fixed, see above), the

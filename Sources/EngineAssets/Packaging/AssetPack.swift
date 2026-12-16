@@ -82,6 +82,8 @@ public enum CookPlatform: String, Codable, Sendable, CaseIterable {
     case macos, linux, windows
     /// A browser with WebGPU (WebAssembly; GameExporterWeb.swift).
     case web
+    /// iPhone and iPad, devices and the Simulator (arm64; GameExporterIOS.swift, docs/iOS.md).
+    case ios
 
     /// The platform this program runs on.
     public static var current: CookPlatform {
@@ -91,6 +93,8 @@ public enum CookPlatform: String, Codable, Sendable, CaseIterable {
         .windows
         #elseif os(WASI)
         .web
+        #elseif os(iOS)
+        .ios
         #else
         .linux
         #endif
@@ -103,13 +107,18 @@ public enum CookPlatform: String, Codable, Sendable, CaseIterable {
         case .linux: "Linux"
         case .windows: "Windows"
         case .web: "Web"
+        case .ios: "iOS"
         }
     }
 
-    /// The texture family its GPUs are best served by: ASTC on macOS (Apple silicon), BC elsewhere
-    /// (and the web's pack when only one is cooked: WebGPU on desktop GPUs, Apple silicon Macs
-    /// included, has BC).
-    public var defaultTextureFamily: TextureFamily { self == .macos ? .astc : .bc }
+    /// The texture family its GPUs are best served by: ASTC on macOS (Apple silicon) and iOS (every
+    /// Apple GPU since the A8 samples it; BC only Apple silicon iPads), BC elsewhere (and the web's
+    /// pack when only one is cooked: WebGPU on desktop GPUs, Apple silicon Macs included, has BC).
+    public var defaultTextureFamily: TextureFamily { self == .macos || self == .ios ? .astc : .bc }
+
+    /// Phones and tablets (an app bundle with an identifier, a version, orientations and an icon:
+    /// `MobileAppSettings`).
+    public var isMobile: Bool { self == .ios }
 
     /// The families an export ships by default: every one for the web (a page is opened from any
     /// device, so the export has a pack per family and the page downloads the one the GPU samples:

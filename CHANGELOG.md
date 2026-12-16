@@ -6,6 +6,19 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ### Added
 
+- iOS export (docs/iOS.md "Exporting"): `CookPlatform.ios` (ASTC packs; `isMobile`; `CookPlatform.current`
+  on iOS), and `GameExporter` builds `<Name>.app` for the Simulator or devices (`GameExportOptions.ios`:
+  `IOSExportOptions`, `IOSExportTarget`), cross-compiled with Xcode's Swift for `arm64-apple-ios17.0[-simulator]`,
+  the SDK version fixed with `vtool`, Info.plist from the new `build.mobile` settings (`MobileAppSettings`:
+  identifier, display name, version, build number, orientation, icon, status bar; resolved by
+  `MobileAppMetadata`, shared with the Android export to come) with the UIScene manifest, the icon compiled
+  by actool (`MobileAppIcon` scales it), signed ad hoc for the Simulator or, for devices, with a keychain
+  identity and a provisioning profile found for the bundle identifier (`build.ios`: `IOSBuildSettings`,
+  `IOSSigning`), plus an `.ipa`. `IOSToolchain` reports a missing Xcode or iOS SDK. `IOSSimulator`,
+  `IOSDevices` and `IOSAppConsole` install, launch and follow the app (`simctl`, `devicectl`).
+  `GameExportReport` has `bundleIdentifier`, `signing`, `ipaPath` and `iosTarget`;
+  `GameExportError` has `iosToolchain`, `iosSigning` and `mobile`. The iOS view controller shows the status
+  bar when the Info.plist's `UIStatusBarHidden` is false. Tests: `IOSExportTests`.
 - Touch and gyro input (Roadmap 14C; docs/Gameplay.md "Touch, gestures and gyro", Tools.md
   "Touch and gyro input"). **Gestures:** `Input.gestures` recognizes taps, double taps, long presses,
   swipes (with a direction), one-finger drags and two-finger pinch / twist / pan over the touches
