@@ -8,6 +8,7 @@ import EngineCore
 /// Where a game keeps per-user files (settings, save games), and how it writes them.
 ///
 /// - macOS: `~/Library/Application Support/<app>/`
+/// - iOS: `<app container>/Library/Application Support/<app>/` (backed up by iCloud/iTunes)
 /// - Linux: `$XDG_CONFIG_HOME/<app>/`, or `~/.config/<app>/`
 /// - Windows: `%APPDATA%\<app>\`
 /// - Web (WASI): `/userdata/<app>/` in the page's in-memory filesystem, which Web/saves.js loads
@@ -32,7 +33,12 @@ public enum UserData {
         if let value = env[overrideVariable], !value.isEmpty {
             return URL(fileURLWithPath: value, isDirectory: true)
         }
+        #if os(iOS) || os(tvOS) || os(visionOS)
+        // The app container's Application Support (iOS has no home directory to use).
+        let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        #else
         let home = FileManager.default.homeDirectoryForCurrentUser
+        #endif
         let base: URL
         #if os(WASI)
         _ = home

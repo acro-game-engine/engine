@@ -1,11 +1,18 @@
-#if canImport(Metal) && canImport(AppKit)
+#if canImport(Metal) && (os(macOS) || os(iOS))
 #if os(WASI)
 import WASIFoundation
 #else
 import Foundation
 #endif
 import Metal
+#if canImport(MetalFX)
 import MetalFX
+#else
+// The iOS Simulator SDK has no MetalFX: its upscalers are unsupported there (`supports`), so
+// these stand-ins are never made.
+private typealias MTLFXSpatialScaler = AnyObject
+private typealias MTLFXTemporalScaler = AnyObject
+#endif
 import QuartzCore
 import EngineCore
 import EngineGraphics
@@ -186,10 +193,16 @@ package final class MetalRenderDevice: RenderDevice {
     private var targetReadbacks: [(target: MetalRenderTarget, completion: @MainActor (Image) -> Void)] = []
     /// Buffer readbacks waiting for their command buffer, delivered by `deliverBufferReadbacks`.
     private var bufferReadbacks: [(commandBuffer: MTLCommandBuffer, copy: MTLBuffer, completion: @MainActor ([UInt8]) -> Void)] = []
+    #if os(macOS)
     package var vsync: Bool {
         get { layer.displaySyncEnabled }
         set { layer.displaySyncEnabled = newValue }
     }
+    #else
+    /// iOS always presents in step with the display (the frame loop runs from a CADisplayLink);
+    /// the flag is only remembered.
+    package var vsync = true
+    #endif
     package var upscaler = Upscaler.bilinear
     package var temporalInputs = TemporalInputs()
     package var hdrScene = false
@@ -427,8 +440,12 @@ package final class MetalRenderDevice: RenderDevice {
         case .bilinear, .fsr1, .taau: true
         // Reads and writes single-channel storage textures (read-write texture tier 2).
         case .fsr3: device.readWriteTextureSupport == .tier2
+        #if canImport(MetalFX)
         case .metalFXSpatial: MTLFXSpatialScalerDescriptor.supportsDevice(device)
         case .metalFXTemporal: MTLFXTemporalScalerDescriptor.supportsDevice(device)
+        #else
+        case .metalFXSpatial, .metalFXTemporal: false
+        #endif
         }
     }
 
@@ -730,7 +747,7 @@ package final class MetalRenderDevice: RenderDevice {
         // MoltenVK compiles kernels with relaxed math; with the default (fast) the same MSL rounds
         // differently in places (long particle simulations drift apart by a few ulps), so match it.
         let options = MTLCompileOptions()
-        if #available(macOS 15.0, *) { options.mathMode = .relaxed }
+        if #available(macOS 15.0, iOS 18.0, *) { options.mathMode = .relaxed }
         guard let function = try device.makeLibrary(source: source, options: options).makeFunction(name: "compute_main") else {
             throw GraphicsError("Metal compute shader must define compute_main")
         }
@@ -1017,6 +1034,7 @@ package final class MetalRenderDevice: RenderDevice {
             encoder.setFragmentBytes(&constants, length: MemoryLayout<EasuConstants>.size, index: metalPushConstantIndex)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             encoder.endEncoding()
+        #if canImport(MetalFX)
         case .metalFXSpatial:
             guard let scaler = targets.metalFX else { return nil }
             scaler.colorTexture = scene.resolvedUnorm
@@ -1039,6 +1057,10 @@ package final class MetalRenderDevice: RenderDevice {
             scaler.reset = reset
             time("upscale", input: scene.resolvedUnorm, output: targets.outputs[0], commandBuffer: commandBuffer) { scaler.encode(commandBuffer: commandBuffer) }
             upscaleTargets?.hasHistory = true
+        #else
+        case .metalFXSpatial, .metalFXTemporal:
+            return nil
+        #endif
         case .taau:
             guard let motion = scene.motion else { return nil }
             let next = 1 - targets.current
@@ -1077,6 +1099,7 @@ package final class MetalRenderDevice: RenderDevice {
         var spatial: MTLFXSpatialScaler?
         var temporal: MTLFXTemporalScaler?
         switch stage {
+        #if canImport(MetalFX)
         case .metalFXSpatial:
             let descriptor = MTLFXSpatialScalerDescriptor()
             descriptor.inputWidth = input.width
@@ -1106,6 +1129,10 @@ package final class MetalRenderDevice: RenderDevice {
             }
             temporal = made
             usage.formUnion(made.outputTextureUsage)
+        #else
+        case .metalFXSpatial, .metalFXTemporal:
+            throw GraphicsError("MetalFX isn't available in this build")
+        #endif
         case .taau:
             // Color plus accumulated weight, with headroom so small blends don't stall in 8 bits.
             format = .rgba16Float
@@ -1802,6 +1829,7 @@ extension MetalRenderDevice: FrameStreaming {}
 
 extension MetalRenderDevice: WindowSurfaceRendering {
     package func makeWindowSurface(for window: PlatformWindow) throws -> WindowSurface {
+        #if os(macOS)
         guard let window = window as? AppKitWindow else { throw GraphicsError("Metal draws into AppKit windows only") }
         let surface = MetalWindowSurface(layer: window.metalLayer)
         surface.layer.device = device
@@ -1811,6 +1839,10 @@ extension MetalRenderDevice: WindowSurfaceRendering {
         // well would halve the frame rate when the two are out of step (or on other displays).
         surface.layer.displaySyncEnabled = false
         return surface
+        #else
+        // iOS has one window per scene (`makeSecondaryWindow` returns nil there).
+        throw GraphicsError("Secondary windows aren't available on iOS")
+        #endif
     }
 
     package func beginWindowPass(on surface: WindowSurface, size: (width: Int, height: Int), clearColor: Vec4) -> RenderPass? {

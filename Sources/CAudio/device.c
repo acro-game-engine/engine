@@ -4,9 +4,14 @@
 // macOS with ENGINE_AUDIO=miniaudio (the default there is AVAudioEngine). Backends (ALSA,
 // PulseAudio, WASAPI, Core Audio, ...) are loaded at run time, so nothing extra is linked
 // besides -ldl -lpthread -lm on Linux.
-#ifdef __wasi__
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if defined(__wasi__) || (defined(__APPLE__) && !TARGET_OS_OSX)
 // WebAssembly: no threads and no device APIs in WASI. A web build needs a Web Audio
 // (AudioWorklet) output that pulls from the engine's mixer instead; until then, opening fails.
+// iOS: miniaudio's Core Audio backend there includes AVFoundation (Objective-C), which a C
+// target can't import; iOS always uses AVAudioEngineDevice instead (docs/iOS.md).
 #include <stdlib.h>
 #include <string.h>
 #include "include/CAudio.h"
@@ -15,7 +20,11 @@ caudio_device *caudio_device_open(uint32_t sample_rate, caudio_render_fn render,
                                   uint32_t *out_rate, char *name, size_t name_capacity,
                                   char *error, size_t error_capacity) {
     if (error_capacity > 0) {
+        #ifdef __wasi__
         strncpy(error, "no audio output in WebAssembly builds yet", error_capacity - 1);
+#else
+        strncpy(error, "miniaudio is not built on iOS: use the AVAudioEngine device", error_capacity - 1);
+#endif
         error[error_capacity - 1] = 0;
     }
     return NULL;

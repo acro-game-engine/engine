@@ -13,7 +13,7 @@ public typealias AudioRenderCallback = @Sendable (_ output: UnsafeMutablePointer
 /// An audio output: pulls interleaved stereo float frames from a render callback at
 /// `sampleRate`. The engine's `AudioSystem` mixes in Swift and only needs this.
 ///
-/// Implementations: `AVAudioEngineDevice` (macOS default), `MiniaudioDevice` (Linux and
+/// Implementations: `AVAudioEngineDevice` (macOS and iOS default), `MiniaudioDevice` (Linux and
 /// Windows default; also on macOS), `WebAudioDevice` (WebAssembly) and `OfflineAudioDevice` (renders on demand into memory:
 /// tests, screenshots, headless runs).
 public protocol AudioDevice: AnyObject {
@@ -74,8 +74,8 @@ public final class OfflineAudioDevice: AudioDevice {
 extension AudioSystem {
     /// The device the engine uses when nothing else is asked for, chosen by `ENGINE_AUDIO`:
     /// - `offline` (or `off`, `none`): `OfflineAudioDevice`, silent.
-    /// - `avaudioengine` (macOS only) or `miniaudio`: that backend.
-    /// - unset or `default`: AVAudioEngine on macOS, Web Audio in WebAssembly builds
+    /// - `avaudioengine` (macOS and iOS) or `miniaudio` (not on iOS): that backend.
+    /// - unset or `default`: AVAudioEngine on macOS and iOS, Web Audio in WebAssembly builds
     ///   (`WebAudioDevice`), miniaudio elsewhere.
     /// `headless` (automated screenshots) picks the offline device unless `ENGINE_AUDIO` names
     /// a backend, so the frames don't depend on audio timing. A backend that fails to start

@@ -20,7 +20,7 @@ public enum GraphicsBackend: String, Sendable, CaseIterable {
     /// Metal on Apple platforms, WebGPU in WebAssembly builds, Vulkan everywhere else, and the
     /// null backend in a headless build (`ENGINE_HEADLESS=1`: no Vulkan or GLFW compiled in).
     public static var platformDefault: GraphicsBackend {
-        #if os(macOS)
+        #if os(macOS) || os(iOS)
         .metal
         #elseif os(WASI)
         .webgpu
@@ -34,7 +34,7 @@ public enum GraphicsBackend: String, Sendable, CaseIterable {
     /// Backends compiled into this build.
     public static var available: [GraphicsBackend] {
         var result: [GraphicsBackend] = []
-        #if canImport(Metal) && canImport(AppKit)
+        #if canImport(Metal) && (os(macOS) || os(iOS))
         result.append(.metal)
         #endif
         #if ENGINE_VULKAN
