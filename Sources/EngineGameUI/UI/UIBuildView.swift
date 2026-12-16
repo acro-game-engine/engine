@@ -667,6 +667,33 @@ public final class UIBuildView: Widget {
                 field.styleClass = styleClass
             }
             widget = field
+        case .virtualStick:
+            let stick = VirtualJoystick(name: spec.eventName, mode: spec.variant == "floating" ? .floating : .fixed,
+                                        emulating: GamepadStick(rawValue: spec.emulates))
+            stick.radius = spec.cellSize > 0 ? spec.cellSize : nil
+            stick.deadzone = spec.deadzone > 0 ? spec.deadzone : 0.1
+            stick.knobColor = textColor
+            stick.baseColor = theme.uiBuildColor(spec.background)
+            widget = stick
+        case .virtualButton:
+            let button = VirtualButton(spec.localizedText(), name: spec.eventName, emulating: GamepadButton(rawValue: spec.emulates))
+            button.onPress = { [unowned self] in
+                if let current = build.widget(spec.id) { send(current) }
+            }
+            button.color = theme.uiBuildColor(spec.background)
+            button.textColor = textColor
+            button.fontSize = fontSize
+            widget = button
+        case .touchArea:
+            widget = TouchLookArea(name: spec.eventName)
+        }
+        if spec.type.isTouchControl {
+            // They draw their own circles; a look area shows its background (to see where it is).
+            if spec.type == .touchArea { widget.background = theme.uiBuildColor(spec.background) }
+            widget.style.width = spec.width
+            widget.style.height = spec.height
+            widget.opacity = min(max(spec.opacity, 0), 1)
+            return widget
         }
         if spec.type != .button && spec.type != .bar {
             widget.background = theme.uiBuildColor(spec.background)
@@ -697,6 +724,8 @@ public final class UIBuildView: Widget {
                 if let label = widget as? Label { label.text = text } else if let label = widget as? IconLabel { label.text = text }
             case .button:
                 (widget as? Button)?.title = Self.text(of: spec, values: values)
+            case .virtualButton:
+                (widget as? VirtualButton)?.title = Self.text(of: spec, values: values)
             case .bar:
                 guard let bar = widget as? ProgressBar else { continue }
                 let raw = spec.bind.isEmpty ? Double(spec.value) : UIBuild.number(UIBuild.lookup(spec.bind, in: values)) ?? 0

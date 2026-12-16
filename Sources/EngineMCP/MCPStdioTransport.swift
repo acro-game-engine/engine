@@ -4,6 +4,8 @@ import Darwin
 // Glibc declares `stdout` as a mutable global, which Swift 6 rejects; @preconcurrency allows
 // it, but only when this import comes before Foundation's (which re-exports Glibc).
 @preconcurrency import Glibc
+#elseif canImport(Android)
+@preconcurrency import Android
 #elseif canImport(Musl)
 import Musl
 #elseif os(Windows)
@@ -168,6 +170,8 @@ final class LineOutput: MCPOutput, @unchecked Sendable {
 private let cRead = Darwin.read
 #elseif canImport(Glibc)
 private let cRead = Glibc.read
+#elseif canImport(Android)
+private let cRead = Android.read
 #elseif canImport(Musl)
 private let cRead = Musl.read
 #endif

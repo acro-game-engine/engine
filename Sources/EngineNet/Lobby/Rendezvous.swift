@@ -77,6 +77,10 @@ enum RendezvousWire {
 
 /// A token as text (16 hex digits), as match addresses and member data carry it.
 public enum PunchToken {
+    /// The lobby member data key for a player's token (`PunchTransport.lobbyKey`; here too, so
+    /// platforms without sockets, such as WebAssembly, can read lobby data).
+    public static let lobbyKey = "acro.punch"
+
     public static func text(_ token: UInt64) -> String {
         let hex = String(token, radix: 16)
         return String(repeating: "0", count: max(0, 16 - hex.count)) + hex
@@ -91,7 +95,7 @@ public enum PunchToken {
     public static func matchAddress(_ token: UInt64) -> String { "punch:" + text(token) }
 }
 
-#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
 
 /// The self-hostable rendezvous server: the lobby service (`lobby`), introductions for NAT
 /// punch-through and the relay fallback, on one UDP port. Poll it from a loop
@@ -282,7 +286,7 @@ public final class PunchTransport: NetTransport {
     }
 
     /// The lobby member data key for a player's token.
-    public static let lobbyKey = "acro.punch"
+    public static let lobbyKey = PunchToken.lobbyKey
 
     public let socket: UDPTransport
     public let token: UInt64

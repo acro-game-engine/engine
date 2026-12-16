@@ -44,7 +44,8 @@ import EngineGameUI
 // A pack cooked by another engine version gets a warning on stderr and is played anyway.
 //
 // In a browser (WASI), `main` returns once the game has started instead of running the loop,
-// and the pack comes from the page in memory: see GamePlayerWeb.swift and Web/loader.js.
+// and the pack comes from the page in memory: see GamePlayerWeb.swift and Web/loader.js. On iOS
+// UIKit runs the loop and frames come from a display link: see GamePlayerIOS.swift.
 
 @MainActor
 public enum GamePlayer {
@@ -226,6 +227,13 @@ public enum GamePlayer {
                         openPack: () throws -> AssetPack) throws -> (engine: Engine, game: any Game) {
         registerEngineComponents()
         let module = try register(module: entry)
+        return try prepare(options: options, registered: module, openPack: openPack)
+    }
+
+    /// `prepare` for a module already registered (`registerEngineComponents` and `register(module:)`
+    /// called): iOS registers it before the app starts, and makes the engine once it has.
+    static func prepare(options: Options, registered module: GameModule,
+                        openPack: () throws -> AssetPack) throws -> (engine: Engine, game: any Game) {
         for component in module.components { ComponentRegistry.register(component.type) }
         let pack = try openPack()
         if let warning = packVersionWarning(pack.manifest) { FileHandle.standardError.write(Data((warning + "\n").utf8)) }
@@ -271,6 +279,9 @@ public enum GamePlayer {
         #if os(WASI)
         client.deviceName = "browser"
         let browser = true
+        #elseif os(iOS) || os(Android)
+        client.deviceName = "mobile"
+        let browser = false
         #else
         client.deviceName = "desktop"
         let browser = false
@@ -304,7 +315,7 @@ public enum GamePlayer {
                 + "so those are decoded when they load\(hint)", true)
     }
 
-    #if !os(WASI)
+    #if !os(WASI) && !os(iOS) && !os(Android)
     /// The exported executable's whole `main`: parses the command line, mounts the pack,
     /// registers the module and runs the game. Exits with a message on failure.
     /// (In a browser, `main` starts the game and returns: see GamePlayerWeb.swift.)

@@ -2,6 +2,8 @@
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(Android)
+import Android
 #elseif canImport(Musl)
 import Musl
 #elseif os(Windows)
@@ -16,7 +18,7 @@ import ucrt
 // through `SockaddrLayout`). IPv6 sockets are dual-stack (IPV6_V6ONLY off), so one socket bound
 // to `::` serves IPv4 peers too, as IPv4-mapped addresses.
 
-#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
 
 public struct NetSocketError: Error, CustomStringConvertible, Equatable {
     public var call: String
@@ -98,6 +100,9 @@ final class NetSocket {
         #elseif canImport(Darwin)
         let domain = family == .ipv4 ? AF_INET : AF_INET6
         let handle = kind == .datagram ? Darwin.socket(domain, SOCK_DGRAM, IPPROTO_UDP) : Darwin.socket(domain, SOCK_STREAM, IPPROTO_TCP)
+        #elseif canImport(Android)
+        let domain = family == .ipv4 ? AF_INET : AF_INET6
+        let handle = kind == .datagram ? Android.socket(domain, SOCK_DGRAM, Int32(IPPROTO_UDP)) : Android.socket(domain, SOCK_STREAM, Int32(IPPROTO_TCP))
         #else
         let domain = family == .ipv4 ? AF_INET : AF_INET6
         let handle = kind == .datagram ? socket(domain, Int32(SOCK_DGRAM.rawValue), Int32(IPPROTO_UDP))
@@ -169,6 +174,8 @@ final class NetSocket {
         _ = Darwin.close(handle)
         #elseif canImport(Glibc)
         _ = Glibc.close(handle)
+        #elseif canImport(Android)
+        _ = Android.close(handle)
         #else
         _ = Musl.close(handle)
         #endif
@@ -219,6 +226,8 @@ final class NetSocket {
             Darwin.bind(handle, pointer, length)
             #elseif canImport(Glibc)
             Glibc.bind(handle, pointer, length)
+            #elseif canImport(Android)
+            Android.bind(handle, pointer, length)
             #else
             Musl.bind(handle, pointer, length)
             #endif
@@ -236,6 +245,8 @@ final class NetSocket {
         let result = Darwin.listen(handle, backlog)
         #elseif canImport(Glibc)
         let result = Glibc.listen(handle, backlog)
+        #elseif canImport(Android)
+        let result = Android.listen(handle, backlog)
         #else
         let result = Musl.listen(handle, backlog)
         #endif
@@ -257,6 +268,8 @@ final class NetSocket {
             Darwin.accept(handle, pointer, length)
             #elseif canImport(Glibc)
             Glibc.accept(handle, pointer, length)
+            #elseif canImport(Android)
+            Android.accept(handle, pointer, length)
             #else
             Musl.accept(handle, pointer, length)
             #endif
@@ -283,6 +296,8 @@ final class NetSocket {
             Darwin.connect(handle, pointer, length)
             #elseif canImport(Glibc)
             Glibc.connect(handle, pointer, length)
+            #elseif canImport(Android)
+            Android.connect(handle, pointer, length)
             #else
             Musl.connect(handle, pointer, length)
             #endif
@@ -323,6 +338,8 @@ final class NetSocket {
     private static let poll = Darwin.poll
     #elseif canImport(Glibc)
     private static let poll = Glibc.poll
+    #elseif canImport(Android)
+    private static let poll = Android.poll
     #else
     private static let poll = Musl.poll
     #endif
@@ -346,6 +363,9 @@ final class NetSocket {
         let sent = withSockaddr(address) { pointer, length -> Int in
             #if os(Windows)
             Int(sendto(handle, bytes.baseAddress?.assumingMemoryBound(to: CChar.self), Int32(bytes.count), 0, pointer, length))
+            #elseif canImport(Android)
+            // Bionic's sendto takes a non-optional buffer; an empty datagram reads nothing from it.
+            sendto(handle, bytes.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!, bytes.count, Int32(MSG_NOSIGNAL), pointer, length)
             #else
             sendto(handle, bytes.baseAddress, bytes.count, 0, pointer, length)
             #endif
@@ -393,6 +413,8 @@ final class NetSocket {
         let sent = Darwin.send(handle, bytes.baseAddress, bytes.count, 0)
         #elseif canImport(Glibc)
         let sent = Glibc.send(handle, bytes.baseAddress, bytes.count, Int32(MSG_NOSIGNAL))
+        #elseif canImport(Android)
+        let sent = Android.send(handle, bytes.baseAddress!, bytes.count, Int32(MSG_NOSIGNAL))
         #else
         let sent = Musl.send(handle, bytes.baseAddress, bytes.count, Int32(MSG_NOSIGNAL))
         #endif
@@ -407,6 +429,8 @@ final class NetSocket {
         let count = Darwin.recv(handle, buffer.baseAddress, buffer.count, 0)
         #elseif canImport(Glibc)
         let count = Glibc.recv(handle, buffer.baseAddress, buffer.count, 0)
+        #elseif canImport(Android)
+        let count = Android.recv(handle, buffer.baseAddress, buffer.count, 0)
         #else
         let count = Musl.recv(handle, buffer.baseAddress, buffer.count, 0)
         #endif
@@ -445,7 +469,7 @@ extension NetAddress {
         hints.ai_family = 0 // AF_UNSPEC
         #if os(Windows)
         hints.ai_socktype = SOCK_DGRAM
-        #elseif canImport(Darwin)
+        #elseif canImport(Darwin) || canImport(Android)
         hints.ai_socktype = SOCK_DGRAM
         #else
         hints.ai_socktype = Int32(SOCK_DGRAM.rawValue)

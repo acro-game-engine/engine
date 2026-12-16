@@ -2536,3 +2536,85 @@ Expression, Hold Viseme, Speak (Lip Sync), Stop Speaking, Is Speaking, Set Blend
 `mouthSmileLeft`...; loose matches like `Blink_L`, `blendShape1.jawOpen` or `mouthOpen` count) or Oculus
 viseme names (`viseme_aa`); otherwise map them with `Face.shapeMap` (`{"jawOpen": "Mouth_Open"}`). Set any
 target directly with `BlendShapes.weights`.
+
+## Touch, gestures and gyro (Roadmap 14C)
+
+Phones and tablets report fingers and motion sensors to `Input` (iOS and Android windows call
+`reportTouch` / `reportDeviceMotion`; the editor's touch simulation and `input.inject` steps inject
+them). Positions are window points with the origin at the top-left, like `Input.mousePosition`.
+
+```swift
+let input = engine.input
+for touch in input.touches where touch.phase == .began { spawnRipple(at: touch.position) }
+for event in input.gestures.events {
+    switch event.kind {
+    case .tap: select(at: event.position)
+    case .doubleTap: zoomIn(at: event.position)
+    case .longPress: openContextMenu(at: event.position)
+    case .swipe: if event.direction == .left { nextPage() }
+    }
+}
+if let pinch = input.gestures.pinch { cameraDistance /= pinch.scaleDelta; cameraYaw += pinch.rotationDelta }
+if let drag = input.gestures.drag { pan(by: drag.delta) }
+```
+
+**Touch life.** A touch is `began` the frame it goes down, then `moved` or `stationary`, and `ended`
+or `cancelled` the frame it lifts; it is gone the next frame. `touchEvents` lists the frame's changes
+in order (a tap faster than a frame shows as `began` then `ended`).
+
+**Gestures** (`Input.gestures`, thresholds in `Input.gestureSettings`): a tap (short, barely moved),
+a double tap (its first tap also reports as a tap), a long press (reported once at 0.5 s, then held in
+`longPresses` until the finger lifts), a swipe (at least 50 points in at most 0.5 s, with a
+`SwipeDirection`), a one-finger `drag` (past the 10-point slop: `began`, `moved`… `ended`) and a
+two-finger `pinch` (`scale` / `scaleDelta`, `rotation` / `rotationDelta` in radians clockwise on
+screen, `center` / `centerDelta`). Two fingers make no taps, swipes or drags. Touches a virtual
+control or a UI widget took (`Input.claimTouch`) are left out, from the frame after they are taken.
+
+**Input actions.** Bind actions to touches like keys:
+
+```swift
+var map = InputBindings()
+map.buttons.append(.init("fire", [.mouseButton(.left), .touch(.tap, .right)]))   // a tap in the right half
+map.buttons.append(.init("dodge", [.key(.space), .touch(.swipeUp)]))
+map.buttons.append(.init("jump", [.gamepadButton(.south), .virtualButton("jump")]))
+map.vectors.append(.init("move", [.composite(up: .key(.w), down: .key(.s), left: .key(.a), right: .key(.d)),
+                                  .stick(stick: .left)]))                          // a virtual stick emulating .left counts
+map.deltas.append(.init("look", [.mouse(scale: 0.003), .stick(stick: .right, speed: 3),
+                                 .touchDrag(region: .right, scale: 0.006), .virtualLook(name: "look", scale: 0.006),
+                                 .gyro(settings: GyroSettings(sensitivity: 1.2, smoothing: 0.03)),
+                                 .gamepadGyro(settings: GyroSettings())]))
+map.deltas.append(.init("zoom", [.pinch(scale: 1)]))
+let actions = InputActions(bindings: map)
+// each frame, after ui.update:
+actions.update(engine.input, dt: dt)
+yaw -= actions.delta("look").x; pitch += actions.delta("look").y
+cameraDistance /= expf(actions.delta("zoom").x)
+```
+
+`TouchInput` is `press` (a finger is down), `tap`, `doubleTap`, `longPress` (held), the four swipes
+and `drag` (held); `TouchRegion` is a preset (`full`, `left`, `right`, `top`, `bottom`, `topLeft`…)
+or fractions of the screen, and the touch counts where it started. In JSON they are short strings:
+`"touch.tap@right"`, `"touch.press@0.5,0,0.5,1"`, `"virtual.jump"`; `.input` keymaps take the same
+text. A delta action adds up its bindings each frame, x right and y up: points for the mouse and
+fingers (times `scale`), ln(scale change) for a pinch, radians for a twist, the stick times `speed`
+per second, radians of view turn for the gyro.
+
+**Gyro aiming** (`GyroSettings`, `GyroAim`): the rotation rate turns into view movement with a
+deadzone (0.02 rad/s by default, subtracted so there is no jump), exponential smoothing (0.03 s),
+`sensitivity` (view radians per radian the device turns), `verticalScale`, `invertX` / `invertY`
+and the `orientation` the device is held in (`portrait`, `landscapeLeft`: top to the left,
+`landscapeRight`). The camera is taken to look out of the back of the device, so turning it left
+looks left. `.gamepadGyro` reads the pad that turns fastest (`Gamepad.motion`: DualSense, DualShock 4,
+Switch Pro and Joy-Con through GameController on Apple platforms); a pad's frame is +x right, +y up,
++z toward the player, like a phone upright.
+
+**On-screen controls.** `.ui` layouts take three touch widgets (docs/Builders.md "Touch controls"
+in the editor repository): `virtualStick` (fixed or floating), `virtualButton` and `touchArea`. In
+code they are EngineUI's `VirtualJoystick`, `VirtualButton` and `TouchLookArea`. Each claims the
+touch that lands on it and reports by its name: `Input.virtualStick("move")`,
+`isVirtualButtonDown("jump")`, `virtualLook("look")`, read by `.virtualStick(name:)`,
+`.virtualButton(_:)` and `.virtualLook(name:scale:)`. One that emulates a gamepad stick or button
+also drives every binding of it, so a game made for a gamepad runs on a phone with no new bindings.
+`UIContext.update` hands the touches to the controls first, then the first other touch acts as the
+pointer with the left button (taps press `.ui` buttons; `touchesDrivePointer`), and a touch on a
+widget is claimed. The values last one frame: update the UI before the actions.

@@ -73,11 +73,23 @@ public struct GameBuildSettings: Equatable, Sendable, Codable {
     public var enginePackage: String?
     /// Steam depots (Roadmap 7C): app and depot IDs for the `steamcmd` layout (`SteamBuildSettings`).
     public var steam: SteamBuildSettings?
+    /// Phone and tablet apps (iOS and Android): the identifier, display name, version,
+    /// orientation and icon (`MobileAppSettings`).
+    public var mobile: MobileAppSettings?
+    /// iOS: code signing and the Simulator to run in (`IOSBuildSettings`; docs/iOS.md "Exporting").
+    public var ios: IOSBuildSettings?
+    /// Android: the release keystore, SDK levels, APK or AAB, and the device or emulator to run on
+    /// (`AndroidBuildSettings`; docs/Android.md "Exporting").
+    public var android: AndroidBuildSettings?
 
     public init(scenes: [String]? = nil, include: [String]? = nil, name: String? = nil, output: String? = nil,
                 textureFamily: TextureFamily? = nil, textures: TextureCookMode? = nil, enginePackage: String? = nil,
-                steam: SteamBuildSettings? = nil) {
+                steam: SteamBuildSettings? = nil, mobile: MobileAppSettings? = nil, ios: IOSBuildSettings? = nil,
+                android: AndroidBuildSettings? = nil) {
         self.steam = steam
+        self.mobile = mobile
+        self.ios = ios
+        self.android = android
         self.scenes = scenes
         self.include = include
         self.name = name

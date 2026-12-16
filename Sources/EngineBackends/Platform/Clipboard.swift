@@ -1,6 +1,8 @@
 #if canImport(AppKit)
 import AppKit
-#elseif ENGINE_VULKAN
+#elseif os(iOS)
+import UIKit
+#elseif ENGINE_VULKAN && !os(Android)
 import CGLFW
 #endif
 import EngineCore
@@ -17,7 +19,12 @@ public enum Clipboard {
             if let newValue { NSPasteboard.general.setString(newValue, forType: .string) }
         }
     }
-    #elseif ENGINE_VULKAN
+    #elseif os(iOS)
+    public static var string: String? {
+        get { UIPasteboard.general.string }
+        set { UIPasteboard.general.string = newValue }
+    }
+    #elseif ENGINE_VULKAN && !os(Android)
     /// Needs the engine's window to exist (GLFW must be initialized).
     public static var string: String? {
         get { glfwGetClipboardString(nil).map { String(cString: $0) } }

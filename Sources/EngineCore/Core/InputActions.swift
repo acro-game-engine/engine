@@ -10,16 +10,38 @@ public enum AxisSide: String, Hashable, Sendable, Codable {
     case full, positive, negative
 }
 
+/// A touch an action can be bound to (`InputSource.touch`): a finger held down, or a gesture
+/// the recognizer saw (`Input.gestures`). Gestures last one frame; `press`, `longPress` and
+/// `drag` stay down while the finger does.
+public enum TouchInput: String, Hashable, Sendable, Codable, CaseIterable {
+    /// A finger is down (that went down in the region).
+    case press
+    case tap
+    case doubleTap
+    /// Held from when the long press is recognized until the finger lifts.
+    case longPress
+    case swipeUp, swipeDown, swipeLeft, swipeRight
+    /// Held while one finger drags.
+    case drag
+}
+
 /// One physical input an action can be bound to: a key, a mouse button, a gamepad button or a
-/// gamepad axis. Gamepad sources read every connected pad and take the strongest.
+/// gamepad axis, a touch or gesture in a part of the screen, or an on-screen button. Gamepad
+/// sources read every connected pad (and the on-screen controls that emulate one) and take the
+/// strongest.
 ///
 /// Encodes as a short string ("key.w", "mouse.left", "pad.south", "axis.leftStickX",
-/// "axis.leftTrigger+", "axis.leftStickX-") so saved bindings are easy to read and edit.
+/// "axis.leftTrigger+", "axis.leftStickX-", "touch.tap", "touch.swipeLeft@right",
+/// "touch.press@0.5,0.5,0.5,0.5", "virtual.fire") so saved bindings are easy to read and edit.
 public enum InputSource: Hashable, Sendable, Codable {
     case key(Key)
     case mouseButton(MouseButton)
     case gamepadButton(GamepadButton)
     case gamepadAxis(GamepadAxis, AxisSide = .full)
+    /// A touch or gesture that started in `region` (fractions of the screen; `Input.screenSize`).
+    case touch(TouchInput, TouchRegion = .full)
+    /// An on-screen button (a `.ui` `virtualButton`, EngineUI's `VirtualButton`) by its name.
+    case virtualButton(String)
 
     /// The source's strength this frame: 0 or 1 for buttons and keys, the deadzoned value for
     /// axes (signed for `.full`, 0...1 for one `side`).
@@ -27,10 +49,21 @@ public enum InputSource: Hashable, Sendable, Codable {
         switch self {
         case .key(let key): return input.isDown(key) ? 1 : 0
         case .mouseButton(let button): return input.isDown(button) ? 1 : 0
-        case .gamepadButton(let button): return input.gamepads.contains { $0.isDown(button) } ? 1 : 0
+        case .gamepadButton(let button):
+            return input.gamepads.contains { $0.isDown(button) } || input.isVirtualPadButtonDown(button) ? 1 : 0
+        case .touch(let touch, let region): return Self.touchValue(touch, region, in: input)
+        case .virtualButton(let name): return input.isVirtualButtonDown(name) ? 1 : 0
         case .gamepadAxis(let axis, let side):
             var strongest: Float = 0
             for pad in input.gamepads where abs(pad.value(axis)) > abs(strongest) { strongest = pad.value(axis) }
+            let virtual: Float = switch axis {
+            case .leftStickX: input.virtualPadStick(.left).x
+            case .leftStickY: input.virtualPadStick(.left).y
+            case .rightStickX: input.virtualPadStick(.right).x
+            case .rightStickY: input.virtualPadStick(.right).y
+            case .leftTrigger, .rightTrigger: 0
+            }
+            if abs(virtual) > abs(strongest) { strongest = virtual }
             switch side {
             case .full: return strongest
             case .positive: return max(strongest, 0)
@@ -39,7 +72,30 @@ public enum InputSource: Hashable, Sendable, Codable {
         }
     }
 
-    /// A short label for UI: "W", "Left Shift", "Left Mouse", "Pad South", "Left Trigger".
+    @MainActor static func touchValue(_ touch: TouchInput, _ region: TouchRegion, in input: Input) -> Float {
+        let size = input.screenSize
+        func inside(_ p: Vec2) -> Bool { region.contains(p, screenSize: size) }
+        let gestures = input.gestures
+        func event(_ kind: TouchGestureKind, _ direction: SwipeDirection? = nil) -> Float {
+            gestures.contains(kind, direction: direction, where: inside) ? 1 : 0
+        }
+        switch touch {
+        case .press: return input.unclaimedTouches.contains { !$0.phase.isFinished && inside($0.startPosition) } ? 1 : 0
+        case .tap: return event(.tap)
+        case .doubleTap: return event(.doubleTap)
+        case .longPress: return gestures.longPresses.contains { inside($0.startPosition) } ? 1 : 0
+        case .swipeUp: return event(.swipe, .up)
+        case .swipeDown: return event(.swipe, .down)
+        case .swipeLeft: return event(.swipe, .left)
+        case .swipeRight: return event(.swipe, .right)
+        case .drag:
+            guard let drag = gestures.drag, !drag.phase.isFinished else { return 0 }
+            return inside(drag.startPosition) ? 1 : 0
+        }
+    }
+
+    /// A short label for UI: "W", "Left Shift", "Left Mouse", "Pad South", "Left Trigger",
+    /// "Tap", "Swipe Left (Right)", "Fire".
     public var displayName: String {
         switch self {
         case .key(let key): return Self.words(key.rawValue, dropping: "num", upperShort: true)
@@ -48,6 +104,10 @@ public enum InputSource: Hashable, Sendable, Codable {
         case .gamepadAxis(let axis, let side):
             let suffix = side == .positive ? " +" : side == .negative ? " -" : ""
             return Self.words(axis.rawValue) + suffix
+        case .touch(let touch, let region):
+            let name = Self.words(touch.rawValue)
+            return region == .full ? name : name + " (\(Self.words(region.description)))"
+        case .virtualButton(let name): return name.isEmpty ? "Virtual Button" : Self.words(name)
         }
     }
 
@@ -83,6 +143,8 @@ public enum InputSource: Hashable, Sendable, Codable {
         case .gamepadButton(let button): "pad.\(button.rawValue)"
         case .gamepadAxis(let axis, let side):
             "axis.\(axis.rawValue)" + (side == .positive ? "+" : side == .negative ? "-" : "")
+        case .touch(let touch, let region): "touch.\(touch.rawValue)" + (region == .full ? "" : "@\(region)")
+        case .virtualButton(let name): "virtual.\(name)"
         }
     }
 
@@ -98,6 +160,15 @@ public enum InputSource: Hashable, Sendable, Codable {
             var side = AxisSide.full
             if name.hasSuffix("+") { side = .positive; name.removeLast() } else if name.hasSuffix("-") { side = .negative; name.removeLast() }
             return GamepadAxis(rawValue: name).map { .gamepadAxis($0, side) }
+        case "touch":
+            var region = TouchRegion.full
+            if let at = name.firstIndex(of: "@") {
+                guard let parsed = TouchRegion(parsing: String(name[name.index(after: at)...])) else { return nil }
+                region = parsed
+                name = String(name[..<at])
+            }
+            return TouchInput(rawValue: name).map { .touch($0, region) }
+        case "virtual": return name.isEmpty ? nil : .virtualButton(name)
         default: return nil
         }
     }
@@ -122,17 +193,22 @@ public enum AxisBinding: Hashable, Sendable, Codable {
 /// A binding of a 2D axis (x right, y up, length at most 1): a gamepad stick, or four sources
 /// as a pad (WASD). A composite is normalized, so diagonals aren't faster.
 public enum VectorBinding: Hashable, Sendable, Codable {
+    /// A gamepad stick (and an on-screen stick that emulates it).
     case stick(stick: GamepadStick)
     case composite(up: InputSource, down: InputSource, left: InputSource, right: InputSource)
+    /// An on-screen stick (a `.ui` `virtualStick`, EngineUI's `VirtualJoystick`) by its name.
+    case virtualStick(name: String)
 
     @MainActor func value(in input: Input) -> Vec2 {
         switch self {
         case .stick(let stick):
-            var strongest = Vec2.zero
+            var strongest = input.virtualPadStick(stick)
             for pad in input.gamepads where lengthSquared(pad.stick(stick)) > lengthSquared(strongest) {
                 strongest = pad.stick(stick)
             }
             return strongest
+        case .virtualStick(let name):
+            return input.virtualStick(name)
         case .composite(let up, let down, let left, let right):
             func strength(_ s: InputSource) -> Float { max(s.value(in: input), 0) }
             return Self.clamped(Vec2(strength(right) - strength(left), strength(up) - strength(down)))
@@ -143,6 +219,99 @@ public enum VectorBinding: Hashable, Sendable, Codable {
     static func clamped(_ v: Vec2) -> Vec2 {
         let length = lengthSquared(v).squareRoot()
         return length > 1 ? v / length : v
+    }
+}
+
+/// A binding of a per-frame movement (a "look" or "zoom" delta: x right, y up, not clamped):
+/// mouse motion, a finger dragging, an on-screen look area, a pinch or twist, a stick turned into
+/// a rate, or gyro aiming. A delta action adds up all its bindings each frame (`InputActions.delta`).
+///
+/// Units: points for the mouse and touch (times `scale`); a pinch gives x = ln(this frame's scale
+/// change) (positive spreading), a twist x = radians turned clockwise, both times `scale`; a stick
+/// gives its value times `speed` per second; the gyro gives radians the view should turn
+/// (`GyroSettings`).
+public enum DeltaBinding: Hashable, Sendable, Codable {
+    /// `Input.mouseDelta` (y flipped to up).
+    case mouse(scale: Float)
+    /// A one-finger drag that started in `region` and that nothing claimed.
+    case touchDrag(region: TouchRegion, scale: Float)
+    /// An on-screen look area (`.ui` `touchArea`, EngineUI's `TouchLookArea`) by its name.
+    case virtualLook(name: String, scale: Float)
+    /// Two-finger pinch: x is ln(scale change this frame).
+    case pinch(scale: Float)
+    /// Two-finger twist: x is radians this frame, clockwise positive.
+    case rotate(scale: Float)
+    /// Two fingers moving together, points (y up).
+    case twoFingerPan(scale: Float)
+    /// A gamepad stick (and on-screen sticks emulating it) as a rate: value × `speed` per second.
+    case stick(stick: GamepadStick, speed: Float)
+    /// The device's gyroscope (`Input.deviceMotion`).
+    case gyro(settings: GyroSettings)
+    /// The gyro of the strongest-turning gamepad that has one (`Gamepad.motion`).
+    case gamepadGyro(settings: GyroSettings)
+
+    /// A short label for UI.
+    public var displayName: String {
+        switch self {
+        case .mouse: "Mouse"
+        case .touchDrag(let region, _): region == .full ? "Touch Drag" : "Touch Drag (\(region))"
+        case .virtualLook(let name, _): "Look Area \(name)"
+        case .pinch: "Pinch"
+        case .rotate: "Twist"
+        case .twoFingerPan: "Two-Finger Pan"
+        case .stick(let stick, _): stick == .left ? "Left Stick" : "Right Stick"
+        case .gyro: "Gyro"
+        case .gamepadGyro: "Gamepad Gyro"
+        }
+    }
+
+    /// Whether it reads a gyroscope (and keeps smoothing state).
+    public var isGyro: Bool {
+        switch self {
+        case .gyro, .gamepadGyro: true
+        default: false
+        }
+    }
+
+    /// This frame's delta, without the gyro (`InputActions` runs those through `GyroAim`).
+    @MainActor func value(in input: Input, dt: Float) -> Vec2 {
+        func up(_ v: Vec2) -> Vec2 { Vec2(v.x, -v.y) }
+        switch self {
+        case .mouse(let scale): return up(input.mouseDelta) * scale
+        case .touchDrag(let region, let scale):
+            guard let drag = input.gestures.drag, region.contains(drag.startPosition, screenSize: input.screenSize) else { return .zero }
+            return up(drag.delta) * scale
+        case .virtualLook(let name, let scale): return up(input.virtualLook(name)) * scale
+        case .pinch(let scale):
+            guard let pinch = input.gestures.pinch, pinch.scaleDelta > 0 else { return .zero }
+            return Vec2(logf(pinch.scaleDelta) * scale, 0)
+        case .rotate(let scale):
+            guard let pinch = input.gestures.pinch else { return .zero }
+            return Vec2(pinch.rotationDelta * scale, 0)
+        case .twoFingerPan(let scale):
+            guard let pinch = input.gestures.pinch else { return .zero }
+            return up(pinch.centerDelta) * scale
+        case .stick(let stick, let speed):
+            return VectorBinding.stick(stick: stick).value(in: input) * speed * dt
+        case .gyro, .gamepadGyro: return .zero
+        }
+    }
+
+    /// The rotation rate a gyro binding reads this frame (nil: no sensor).
+    @MainActor func rotationRate(in input: Input) -> Vec3? {
+        switch self {
+        case .gyro:
+            let motion = input.deviceMotion
+            return motion.isAvailable ? motion.rotationRate : nil
+        case .gamepadGyro:
+            var best: Vec3?
+            for pad in input.gamepads {
+                guard let rate = pad.motion?.rotationRate else { continue }
+                if best == nil || length(rate) > length(best!) { best = rate }
+            }
+            return best
+        default: return nil
+        }
     }
 }
 
@@ -166,11 +335,33 @@ public struct InputBindings: Hashable, Sendable, Codable {
     public var axes: [NamedBindings<AxisBinding>] = []
     /// 2D axes (vectors), x right and y up.
     public var vectors: [NamedBindings<VectorBinding>] = []
+    /// Per-frame movements (look, zoom): x right, y up, the sum of every binding.
+    public var deltas: [NamedBindings<DeltaBinding>] = []
 
     public init() {}
 
     public init(json: Data) throws {
         self = try JSONDecoder().decode(InputBindings.self, from: json)
+    }
+
+    private enum CodingKeys: String, CodingKey { case buttons, axes, vectors, deltas }
+
+    /// Every list is optional.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        buttons = try c.decodeIfPresent([NamedBindings<InputSource>].self, forKey: .buttons) ?? []
+        axes = try c.decodeIfPresent([NamedBindings<AxisBinding>].self, forKey: .axes) ?? []
+        vectors = try c.decodeIfPresent([NamedBindings<VectorBinding>].self, forKey: .vectors) ?? []
+        deltas = try c.decodeIfPresent([NamedBindings<DeltaBinding>].self, forKey: .deltas) ?? []
+    }
+
+    /// `deltas` is left out while empty (older readers and files stay as they were).
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(buttons, forKey: .buttons)
+        try c.encode(axes, forKey: .axes)
+        try c.encode(vectors, forKey: .vectors)
+        if !deltas.isEmpty { try c.encode(deltas, forKey: .deltas) }
     }
 
     /// Pretty-printed JSON with stable key order.
@@ -240,6 +431,10 @@ public final class InputActions {
     private var releasedNow = Set<String>()
     private var axisValues: [String: Float] = [:]
     private var vectorValues: [String: Vec2] = [:]
+    private var deltaValues: [String: Vec2] = [:]
+    /// Gyro smoothing state, per delta action and binding index.
+    private var gyroAims: [String: [Int: GyroAim]] = [:]
+    private var lastUpdate: Double?
     /// The first `update` after `listen` only notes what is already held (the key that started
     /// listening mustn't bind itself).
     private var listenArmed = false
@@ -261,9 +456,15 @@ public final class InputActions {
     public func value(_ name: String) -> Float { axisValues[name] ?? strengths[name] ?? 0 }
     /// A 2D axis: x right, y up, length at most 1.
     public func vector(_ name: String) -> Vec2 { vectorValues[name] ?? .zero }
+    /// A delta action's movement this frame (see `DeltaBinding` for units): x right, y up.
+    public func delta(_ name: String) -> Vec2 { deltaValues[name] ?? .zero }
 
-    /// Evaluates every action against this frame's input and advances rebinding.
-    public func update(_ input: Input) {
+    /// Evaluates every action against this frame's input and advances rebinding. `dt` (seconds)
+    /// times stick rates and gyro aiming; without it the time since the previous `update` is used.
+    public func update(_ input: Input, dt: Float? = nil) {
+        let now = Double(monotonicNanoseconds()) / 1e9
+        let frameTime = dt ?? lastUpdate.map { Float(min(max(now - $0, 0), 0.1)) } ?? (1 / 60)
+        lastUpdate = now
         pressedNow.removeAll(keepingCapacity: true)
         releasedNow.removeAll(keepingCapacity: true)
         for entry in bindings.buttons {
@@ -296,6 +497,25 @@ public final class InputActions {
             }
             vectorValues[entry.name] = VectorBinding.clamped(best)
         }
+        for entry in bindings.deltas {
+            var sum = Vec2.zero
+            for (index, binding) in entry.bindings.enumerated() {
+                switch binding {
+                case .gyro(let settings), .gamepadGyro(let settings):
+                    var aim = gyroAims[entry.name]?[index] ?? GyroAim(settings: settings)
+                    aim.settings = settings
+                    if let rate = binding.rotationRate(in: input) {
+                        sum += aim.look(rotationRate: rate, dt: frameTime)
+                    } else {
+                        aim.reset()
+                    }
+                    gyroAims[entry.name, default: [:]][index] = aim
+                default:
+                    sum += binding.value(in: input, dt: frameTime)
+                }
+            }
+            deltaValues[entry.name] = sum
+        }
         if let target = listeningTarget { pollListening(target, input) }
     }
 
@@ -306,6 +526,8 @@ public final class InputActions {
         releasedNow.removeAll()
         axisValues.removeAll()
         vectorValues.removeAll()
+        deltaValues.removeAll()
+        gyroAims.removeAll()
     }
 
     // MARK: Rebinding
@@ -470,6 +692,20 @@ public final class InputActions {
                         break search
                     }
                 }
+            }
+        }
+        if captured == nil, case .button = target {
+            // A swipe or a tap on a touch screen (anywhere: regions are set in code or the file).
+            for event in input.gestures.events {
+                switch (event.kind, event.direction) {
+                case (.swipe, .up?): captured = .touch(.swipeUp)
+                case (.swipe, .down?): captured = .touch(.swipeDown)
+                case (.swipe, .left?): captured = .touch(.swipeLeft)
+                case (.swipe, .right?): captured = .touch(.swipeRight)
+                case (.tap, _): captured = .touch(.tap)
+                default: continue
+                }
+                break
             }
         }
         guard let source = captured, rebind(target, to: source) else { return }

@@ -56,7 +56,7 @@ public enum GameServerExport {
             return GameExporter.unbuildableReason(platform: .linux, architecture: architecture, useDocker: docker)
         case .macos:
             return GameExporter.unbuildableReason(platform: .macos, architecture: architecture, useDocker: false)
-        case .windows, .web:
+        case .windows, .web, .ios, .android:
             return "Dedicated servers run on Linux (or macOS for testing): UDP sockets are POSIX only so far"
         }
     }

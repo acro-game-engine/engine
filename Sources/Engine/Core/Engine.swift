@@ -325,6 +325,12 @@ public final class Engine {
     public func setAppMenuItems(_ items: [AppMenuItem]) {
         window.setAppMenuItems(items)
     }
+
+    /// The insets, in window points, of the area clear of the screen's rounded corners, notch or
+    /// Dynamic Island and home indicator (on Android: the display cutout and any system bars):
+    /// keep buttons and text inside it. Changes with rotation; read it each frame. Zero on
+    /// desktops and in browsers.
+    public var safeAreaInsets: SafeAreaInsets { window.safeAreaInsets }
     private var overlay: DebugOverlay?
     private var uiRenderer: UIRenderer?
     /// The main loop's state from `start` on (nil before it).
@@ -546,11 +552,24 @@ public final class Engine {
                 allowsLargerThanScreen: config.allowsWindowLargerThanScreen, minimumSize: config.minimumWindowSize
             )
             return (appKitWindow, try MetalRenderDevice(layer: appKitWindow.metalLayer, sampleCount: sampleCount))
+            #elseif canImport(Metal) && os(iOS)
+            // Full screen in the app's window scene; the window size settings don't apply.
+            guard let scene = UIKitApp.windowScene else {
+                throw GraphicsError("On iOS the engine starts inside the app: create it in Engine.runApp's closure (or GamePlayer.main)")
+            }
+            let uiKitWindow = UIKitWindow(scene: scene, title: config.title)
+            return (uiKitWindow, try MetalRenderDevice(layer: uiKitWindow.metalLayer, sampleCount: sampleCount))
             #else
             throw GraphicsError("The Metal backend is not available on this platform")
             #endif
         case .vulkan:
-            #if ENGINE_VULKAN
+            #if ENGINE_VULKAN && os(Android)
+            // Full screen in the activity's native window; the window size settings don't apply.
+            let androidWindow = try AndroidWindow(title: config.title)
+            let vulkanDevice = try VulkanRenderDevice(window: androidWindow, applicationName: config.title, sampleCount: sampleCount)
+            androidWindow.device = vulkanDevice
+            return (androidWindow, vulkanDevice)
+            #elseif ENGINE_VULKAN
             let size = config.openingWindowSize
             let glfwWindow = try GLFWWindow(title: config.title, width: size.width, height: size.height,
                                             minimumSize: config.minimumWindowSize)
@@ -690,6 +709,8 @@ public final class Engine {
             if stepping { pendingSteps -= 1 }
             let advancing = !isPaused || stepping
             if advancing { inputPlayer.apply(to: input) }
+            let framebuffer = window.framebufferSize, contentScale = max(window.contentScale, 0.01)
+            input.screenSize = Vec2(Float(framebuffer.width), Float(framebuffer.height)) / contentScale
             input.endEvents()
 
             let now = clock.now

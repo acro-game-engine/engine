@@ -183,7 +183,7 @@ public final class URLSessionHTTPTransport: NSObject, AcroHTTPTransport, URLSess
 
 // MARK: Sockets (Linux, Windows; plain http:// on macOS too)
 
-#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
 /// HTTP/1.1 over NetSocket (and NetTLS for https://), one connection per request, run on a
 /// background thread. Bodies up to 4 MB.
 public struct SocketHTTPTransport: AcroHTTPTransport {

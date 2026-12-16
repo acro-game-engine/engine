@@ -239,11 +239,9 @@ public enum SteamDepots {
 
     /// Deletes excluded files inside a copied folder (a .app's steam_appid.txt).
     static func removeExcluded(in folder: URL) {
-        let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
-        var doomed: [URL] = []
-        while let file = enumerator?.nextObject() as? URL {
-            if isExcluded(file.lastPathComponent) { doomed.append(file) }
-        }
+        // subpathsOfDirectory, not an enumerator: WebAssembly's Foundation has no `nextObject`.
+        let paths = (try? FileManager.default.subpathsOfDirectory(atPath: folder.path)) ?? []
+        let doomed = paths.map { folder.appendingPathComponent($0) }.filter { isExcluded($0.lastPathComponent) }
         for file in doomed { try? FileManager.default.removeItem(at: file) }
     }
 
@@ -251,12 +249,11 @@ public enum SteamDepots {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return 0 }
         guard isDirectory.boolValue else { return 1 }
-        let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey])
-        var count = 0
-        while let file = enumerator?.nextObject() as? URL {
-            if (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { count += 1 }
-        }
-        return count
+        let paths = (try? FileManager.default.subpathsOfDirectory(atPath: url.path)) ?? []
+        return paths.filter { path in
+            var isDir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url.appendingPathComponent(path).path, isDirectory: &isDir) && !isDir.boolValue
+        }.count
     }
 
     static func readme(settings: SteamBuildSettings, report: SteamDepotReport) -> String {

@@ -27,8 +27,9 @@ replication, and the staged scheduler; what it left is in Tools.md), 7B (NPC per
 reflections; Tools.md lists what's left), 8C (facial blend shapes, expressions and lip sync; Tools.md
 "Faces" lists what's left), 9A (weather; Tools.md "Weather" lists what's left), 9B (the action
 and platformer project templates; Roadmap 9B lists what's left), 9C (the project style; Tools.md
-"Project style" lists what's left) and 10C (rollback netcode;
-Tools.md "Rollback netcode" lists what's left).
+"Project style" lists what's left), 10C (rollback netcode;
+Tools.md "Rollback netcode" lists what's left) and 14C (touch and gyro input; Tools.md "Touch and
+gyro input" lists what's left).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -230,17 +231,6 @@ Lane: AI tooling. Touches a new telemetry module, `GameRunner`, and Scene view o
 - **Auto-balance:** agents play many headless runs and tune Data Table values toward targets you
   set (win rate, time to kill, economy curves). Every change is reported with before and after
   numbers. Builds on agent playtesting, telemetry and the dedicated server build.
-
-### 14C. Touch and gyro input
-
-Lane: input. Touches the input action system and `.ui` elements.
-
-- **Touch and gestures:** touch input in the input action system (taps, swipes, pinches and
-  drags), virtual sticks and buttons as `.ui` elements, and touch simulation with the mouse in the
-  editor.
-- **Motion and gyro input:** gyro aiming and motion controls for gamepads that report them
-  (DualSense, Switch Pro, Steam Deck), mapped through input actions with sensitivity and
-  smoothing settings.
 
 ## Wave 15: documentation and learning
 

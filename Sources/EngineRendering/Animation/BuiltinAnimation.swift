@@ -6,6 +6,7 @@ import Foundation
 import EngineAssets
 import EngineAudio
 import EngineCore
+import EngineGameplay
 import EngineGraphics
 import EnginePhysics
 import EngineScene

@@ -3127,6 +3127,46 @@ Not done:
 - The minimap (item 30) is a placeholder panel in the default layout; the chat slot is the real
   `chatBox` since item 28.
 
+### Touch and gyro input (Roadmap 14C)
+
+Touch, gestures, on-screen controls and gyro aiming in the input action system (docs/Gameplay.md
+"Touch, gestures and gyro"). `Input.touches` / `touchEvents` / `deviceMotion` (the platform API) gained
+`Input.gestures` (`TouchGestureRecognizer`: tap, double tap, long press, swipe with a direction,
+one-finger drag, two-finger pinch / twist / pan, thresholds in `Input.gestureSettings`),
+`Input.screenSize`, touch claiming (`claimTouch`; claimed touches make no gestures) and injected
+touches (`InputEvent.touch` / `.deviceMotion`, `InputStep.touch` / `touchTo` / `finger`). Input
+actions: `InputSource.touch(TouchInput, TouchRegion)` ("touch.tap@right", "touch.swipeLeft",
+"touch.press@0.5,0,0.5,1") and `.virtualButton(name)` ("virtual.jump"), also in `.input` keymaps;
+`VectorBinding.virtualStick(name:)`; a new `deltas` list of `DeltaBinding`s (mouse, touch drag,
+look area, pinch, twist, two-finger pan, stick rate, device gyro, gamepad gyro) read with
+`InputActions.delta(_:)`; gyro aiming with `GyroSettings` (sensitivity, vertical scale, invert,
+deadzone, smoothing, orientation) and `GyroAim`; listening binds taps and swipes. On-screen controls
+(EngineUI `VirtualJoystick` fixed / floating, `VirtualButton`, `TouchLookArea`; `.ui` types
+`virtualStick`, `virtualButton`, `touchArea`) claim their touches and report by name, and can emulate
+a gamepad stick or button so gamepad bindings work unchanged. `UIContext` hands touches to them and
+turns the first other touch into the pointer (taps press buttons). Gamepad motion
+(`GamepadSnapshot.motion`, `Gamepad.motion`) is read from GameController's `GCMotion` on Apple
+platforms (DualSense, DualShock 4, Switch Pro, Joy-Con). Editor: the Touch toolbar toggle /
+`play.touchSimulation` (left mouse = a finger, Option / Alt = a mirrored second finger), the UI
+tab's Touch group, `input.inject` touch steps, `input.state` touches and gestures. Tests:
+`TouchInputTests` (22), `PlayControlTests.touchStepsAndTouchSimulationReachTheGame`.
+
+Not done:
+- **No physical device has run it yet.** iOS and Android windows report touches and motion through
+  `reportTouch` / `reportDeviceMotion`. On the Android emulator an exported SampleGame gets taps
+  (`adb shell input tap`, logged with `debug.acro.log` = `input=debug`; docs/Android.md "Exporting"),
+  but no phone, multi-touch hardware or sensor has been tried, and Android text input still lacks an
+  IME (docs/Android.md "What's left"). The gyro axis mapping per
+  `GyroOrientation` and the gamepad gyro's frame follow the documented conventions but haven't been
+  checked against hardware. GLFW (Linux / Windows) and the web don't read pad gyros, and there is no
+  touch on desktop windows or in the browser yet (the web canvas could report touch events).
+- **Gesture timing is real time**, not game time: stepping a paused game can't make a long press.
+- **No haptics**, no 3D Touch / pencil tilt, no multi-finger taps (a two-finger tap reads as a short pinch).
+- **Virtual controls only show what they are**: no auto-hide on machines without a touch screen (use
+  `visibleWhen` with a value the game sets), no images for knobs or buttons.
+- Touch bindings in `.input` keymaps read the gesture at the region given; `Keybinds.listen` doesn't
+  capture touches (`InputActions.listen` does, for taps and swipes).
+
 ### Input remapping and keybinds (`KeybindMap`, `Keybinds`, `.input`, ACRO_NEEDS item 29)
 
 Bindable actions with a primary and secondary keyboard / mouse binding and two gamepad bindings,

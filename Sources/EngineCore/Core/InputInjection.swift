@@ -32,6 +32,11 @@ public enum InputEvent: Equatable, Sendable {
     case scroll(Vec2)
     /// Typed text. Like real typing it reaches `textEvents` only while text input is active.
     case text(String)
+    /// A touch goes down (`began`), moves, or lifts (`ended` / `cancelled`), in window points
+    /// (top-left origin): the editor's touch simulation and tests drive touches with it.
+    case touch(id: Int, phase: TouchPhase, position: Vec2)
+    /// The motion sensors' reading (it stays until the next one).
+    case deviceMotion(DeviceMotion)
 }
 
 extension Input {
@@ -70,6 +75,11 @@ extension Input {
             addScroll(delta)
         case .text(let text):
             commitText(text)
+        case .touch(let id, let phase, let position):
+            if phase.isFinished { touchState.injected.remove(id) } else { touchState.injected.insert(id) }
+            reportTouch(id: id, phase: phase, position: position)
+        case .deviceMotion(let motion):
+            reportDeviceMotion(motion)
         }
     }
 
@@ -78,6 +88,10 @@ extension Input {
     public func releaseInjected() {
         for key in injectedKeys.sorted(by: { $0.rawValue < $1.rawValue }) { inject(.key(key, down: false)) }
         for button in injectedButtons.sorted(by: { $0.rawValue < $1.rawValue }) { inject(.button(button, down: false)) }
+        for id in touchState.injected.sorted() {
+            if let touch = touch(id: id), !touch.phase.isFinished { inject(.touch(id: id, phase: .cancelled, position: touch.position)) }
+        }
+        touchState.injected.removeAll()
         injectedPointer = nil
     }
 
@@ -90,6 +104,9 @@ extension Input {
         releaseInjected()
         releaseAll()
         stopTextInput()
+        cancelAllTouches()
+        gestureRecognizer.reset()
+        virtualControls = VirtualControlState()
     }
 }
 
@@ -115,12 +132,25 @@ public struct InputStep: Codable, Equatable, Sendable {
     public var scroll: Vec2?
     /// Types text (reaches the game only while it has text input active).
     public var text: String?
+    /// A finger at this position ([x, y] window points; in the editor, relative to the game
+    /// view): with `down` nil a tap (lifted the next frame, or after `duration`), true puts it
+    /// down and keeps it there, false lifts it here.
+    public var touch: Vec2?
+    /// Moves a finger that is down to this position (drags, swipes: put it down with `touch`,
+    /// move it with `touchTo` steps, lift it with `touch` and `down` false).
+    public var touchTo: Vec2?
+    /// Which finger `touch` / `touchTo` move (default 0); use 0 and 1 for pinches.
+    public var finger: Int?
     /// Seconds from this step's start to the next step's (default: `duration`, else 0, the
     /// same frame).
     public var wait: Double?
 
     public init(key: Key? = nil, keys: [Key]? = nil, button: MouseButton? = nil, down: Bool? = nil, duration: Double? = nil,
-                mouseTo: Vec2? = nil, mouseBy: Vec2? = nil, scroll: Vec2? = nil, text: String? = nil, wait: Double? = nil) {
+                mouseTo: Vec2? = nil, mouseBy: Vec2? = nil, scroll: Vec2? = nil, text: String? = nil, wait: Double? = nil,
+                touch: Vec2? = nil, touchTo: Vec2? = nil, finger: Int? = nil) {
+        self.touch = touch
+        self.touchTo = touchTo
+        self.finger = finger
         self.key = key
         self.keys = keys
         self.button = button
@@ -188,8 +218,25 @@ public final class InputPlayer {
             if let delta = step.mouseBy { added.append(Scheduled(time: t, event: .mouseMotion(by: delta))); scheduledAny = true }
             if let delta = step.scroll { added.append(Scheduled(time: t, event: .scroll(delta))); scheduledAny = true }
             if let text = step.text { added.append(Scheduled(time: t, event: .text(text))); scheduledAny = true }
+            let finger = step.finger ?? 0
+            if let position = step.touch {
+                let press = InputEvent.touch(id: finger, phase: .began, position: position)
+                let release = InputEvent.touch(id: finger, phase: .ended, position: position)
+                switch step.down {
+                case true?: added.append(Scheduled(time: t, event: press))
+                case false?: added.append(Scheduled(time: t, event: release))
+                case nil:
+                    added.append(Scheduled(time: t, event: press))
+                    added.append(Scheduled(time: t + (step.duration ?? 0), event: release))
+                }
+                scheduledAny = true
+            }
+            if let position = step.touchTo {
+                added.append(Scheduled(time: t, event: .touch(id: finger, phase: .moved, position: position)))
+                scheduledAny = true
+            }
             if !scheduledAny && step.wait == nil && step.duration == nil {
-                throw InputScriptError("step \(index) does nothing (set key, keys, button, mouseTo, mouseBy, scroll, text or wait)")
+                throw InputScriptError("step \(index) does nothing (set key, keys, button, mouseTo, mouseBy, scroll, text, touch, touchTo or wait)")
             }
             t += step.wait ?? step.duration ?? 0
         }
@@ -221,6 +268,10 @@ public final class InputPlayer {
             case .button(let button, down: false) where pressedNow.contains("b" + button.rawValue):
                 queue.removeFirst(count)
                 return
+            case .touch(let id, let phase, _) where phase.isFinished && pressedNow.contains("t\(id)"):
+                queue.removeFirst(count)
+                return
+            case .touch(let id, .began, _): pressedNow.insert("t\(id)")
             case .key(let key, down: true): pressedNow.insert("k" + key.rawValue)
             case .button(let button, down: true): pressedNow.insert("b" + button.rawValue)
             default: break

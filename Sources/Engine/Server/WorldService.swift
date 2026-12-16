@@ -1,4 +1,22 @@
-#if canImport(Darwin) || canImport(Glibc)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Android)
+/// A request path's route and query parameters (`/v1/x?a=1` → `/v1/x`, `["a": "1"]`).
+enum ServerPath {
+    static func split(_ path: String) -> (String, [String: String]) {
+        guard let q = path.firstIndex(of: "?") else { return (path, [:]) }
+        var query: [String: String] = [:]
+        for pair in path[path.index(after: q)...].split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            guard let key = parts.first?.removingPercentEncoding else { continue }
+            query[key] = parts.count > 1 ? parts[1].replacingOccurrences(of: "+", with: " ").removingPercentEncoding : ""
+        }
+        return (String(path[..<q]), query)
+    }
+}
+#endif
+
+// Not on iOS: the world service supervises zone and instance-host processes (`Process`), which
+// iOS apps can't start (docs/iOS.md). Nor on Android (docs/Android.md).
+#if (canImport(Darwin) && !os(iOS)) || canImport(Glibc)
 #if canImport(Darwin)
 import Darwin
 #else
@@ -572,16 +590,7 @@ public final class WorldService {
         return .init(status: status, body: (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "{}")
     }
 
-    static func split(_ path: String) -> (String, [String: String]) {
-        guard let q = path.firstIndex(of: "?") else { return (path, [:]) }
-        var query: [String: String] = [:]
-        for pair in path[path.index(after: q)...].split(separator: "&") {
-            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
-            guard let key = parts.first?.removingPercentEncoding else { continue }
-            query[key] = parts.count > 1 ? parts[1].replacingOccurrences(of: "+", with: " ").removingPercentEncoding : ""
-        }
-        return (String(path[..<q]), query)
-    }
+    static func split(_ path: String) -> (String, [String: String]) { ServerPath.split(path) }
 
     // MARK: Heartbeats
 

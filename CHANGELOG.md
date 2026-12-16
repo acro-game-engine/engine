@@ -4,6 +4,117 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-12-16
+
+### Added
+
+- Touch and gyro input (Roadmap 14C; docs/Gameplay.md "Touch, gestures and gyro", Tools.md
+  "Touch and gyro input"). **Gestures:** `Input.gestures` recognizes taps, double taps, long presses,
+  swipes (with a direction), one-finger drags and two-finger pinch / twist / pan over the touches
+  nothing claimed (`TouchGestureRecognizer`, `TouchGestureSettings` via `Input.gestureSettings`);
+  `Input.screenSize` (the engine sets it from the window), `claimTouch` / `isTouchClaimed` /
+  `unclaimedTouches`, and `InputEvent.touch` / `.deviceMotion` to inject touches and motion.
+  `InputStep` takes `touch`, `touchTo` and `finger`. **Input actions:** `InputSource.touch(TouchInput,
+  TouchRegion)` (press, tap, doubleTap, longPress, swipe directions, drag; in a screen region:
+  "touch.tap@right", "touch.press@0.5,0,0.5,1") and `.virtualButton(name)` ("virtual.jump"), which
+  `.input` keymaps accept too; `VectorBinding.virtualStick(name:)`; a `deltas` list of `DeltaBinding`s
+  (mouse, touch drag, look area, pinch, twist, two-finger pan, stick rate, device gyro, gamepad gyro)
+  read with `InputActions.delta(_:)`; `InputActions.update(_:dt:)`; listening binds taps and swipes.
+  `InputBindings` decodes files without any of its lists and writes `deltas` only when there are some.
+  **Gyro:** `GyroSettings` (sensitivity, vertical scale, invert X / Y, deadzone, smoothing,
+  orientation) and `GyroAim`; `GamepadMotion` on `GamepadSnapshot` / `Gamepad.motion`, read from
+  GameController's `GCMotion` on Apple platforms (sensors switched on for pads that need it).
+  **On-screen controls:** EngineUI `VirtualJoystick` (fixed or floating), `VirtualButton` and
+  `TouchLookArea` (`TouchControl`, `TouchControlWidget`, `TouchControlDriver`, `VirtualStickMath`)
+  claim their touches and report by name (`Input.setVirtualStick` / `setVirtualButton` /
+  `addVirtualLook`); emulating a gamepad stick or button, they drive that stick's or button's
+  bindings too. `.ui` widget types `virtualStick`, `virtualButton` and `touchArea` (fields `emulates`,
+  `deadzone`). `UIContext` hands touches to them and makes the first other touch the pointer
+  (`touchesDrivePointer`). Tests: `TouchInputTests`.
+- iOS runtime (docs/iOS.md): the `Engine` product builds for iOS 17+ devices and the Simulator
+  (`platforms` gains `.iOS(.v17)`). Metal draws into `UIKitWindow` (a full-screen `UIWindow` with a
+  `CAMetalLayer`, status bar and home indicator hidden), with multi-touch (`Input.touches`; the UI's
+  pointer follows the first free touch), CoreMotion device motion, hardware keyboards, the software
+  keyboard for `startTextInput`, GameController gamepads, rotation and app life cycle (rendering
+  pauses in the background; touches are cancelled when the app deactivates). UIKit owns the run
+  loop: `Engine.runApp { ... }` starts the app and runs a frame per `CADisplayLink` refresh, and an
+  exported game's `GamePlayer.main(module:)` does so on iOS. `Engine.safeAreaInsets`
+  (`SafeAreaInsets`, points) reports the area clear of the notch and home indicator (zero
+  elsewhere). Audio uses AVAudioEngine with an `AVAudioSession` (`AVAudioEngineDevice.sessionCategory`,
+  `.ambient` by default) and restarts after interruptions; `Clipboard` uses `UIPasteboard`.
+  `Scripts/ios-sim-smoke.sh` builds an app (the `Spikes/IOSSmoke` scene, or a game's player with
+  its pack), runs it in the Simulator and takes a screenshot.
+- iOS export (docs/iOS.md "Exporting"): `CookPlatform.ios` (ASTC packs; `isMobile`; `CookPlatform.current`
+  on iOS), and `GameExporter` builds `<Name>.app` for the Simulator or devices (`GameExportOptions.ios`:
+  `IOSExportOptions`, `IOSExportTarget`), cross-compiled with Xcode's Swift for `arm64-apple-ios17.0[-simulator]`,
+  the SDK version fixed with `vtool`, Info.plist from the new `build.mobile` settings (`MobileAppSettings`:
+  identifier, display name, version, build number, orientation, icon, status bar; resolved by
+  `MobileAppMetadata`, shared with the Android export) with the UIScene manifest, the icon compiled
+  by actool (`MobileAppIcon` scales it), signed ad hoc for the Simulator or, for devices, with a keychain
+  identity and a provisioning profile found for the bundle identifier (`build.ios`: `IOSBuildSettings`,
+  `IOSSigning`), plus an `.ipa`. `IOSToolchain` reports a missing Xcode or iOS SDK. `IOSSimulator`,
+  `IOSDevices` and `IOSAppConsole` install, launch and follow the app (`simctl`, `devicectl`).
+  `GameExportReport` has `bundleIdentifier`, `signing`, `ipaPath` and `iosTarget`;
+  `GameExportError` has `iosToolchain`, `iosSigning` and `mobile`. The iOS view controller shows the status
+  bar when the Info.plist's `UIStatusBarHidden` is false. Tests: `IOSExportTests`.
+- Android runtime (docs/Android.md): with `ENGINE_ANDROID=1` the `Engine` product cross-compiles
+  for Android (arm64, API 28+; `swift build --swift-sdk aarch64-unknown-linux-android28`) with the
+  Vulkan backend on the NDK's `libvulkan`. A game is a `.dynamic` library that Android's
+  `NativeActivity` loads; its `@_cdecl("acro_android_main")` calls `Engine.runApp { ... }` (or, for an
+  exported game, `GamePlayer.androidMain(module:)`), which runs everything on the activity's main
+  thread: a frame per `AChoreographer` refresh, the main dispatch queue drained from its looper so
+  `@MainActor` tasks run. `AndroidWindow`: full screen and immersive, Vulkan surface via
+  `VK_KHR_android_surface` (released when the app goes to the background, recreated with the next
+  window), rotation, content scale from the display density, `safeAreaInsets` from the display
+  cutout and system bars, multi-touch (`reportTouch`, no mouse emulation), mouse, hardware keys
+  with Back as `Key.escape`, the soft keyboard for `startTextInput` (characters from key events),
+  gamepads from Android input events, device motion from the gravity, linear acceleration,
+  gyroscope and game rotation vector sensors. `EngineLog`, standard output and standard error go to
+  logcat (tag `Acro`). The APK's `assets/acro/` (shaders, fonts, the pack) is extracted to internal
+  storage on first launch (`AndroidAssets`); user data lives in internal storage. Audio is
+  miniaudio's AAudio / OpenSL ES output. `Scripts/android-emulator-smoke.sh` builds a library (the
+  `Spikes/AndroidSmoke` scene, or a game's player with its pack), packages an APK without Gradle
+  (aapt2, zipalign, apksigner), runs it on the emulator and checks frames, a tap, background and
+  foreground, rotation and Back.
+- Android export (docs/Android.md "Exporting"): `CookPlatform.android` (ASTC packs, `isMobile`,
+  `CookPlatform.current` on Android), and `GameExporter` builds `<Name>.apk` and/or `<Name>.aab`
+  (`GameExportOptions.android`: `AndroidExportOptions`, `AndroidPackageFormat`) without Gradle: the player
+  package as a `.dynamic` library exporting `acro_android_main`, built with `ENGINE_ANDROID=1` and the Swift
+  SDK for Android, 16 KB-aligned; the Swift runtime libraries it needs (`DT_NEEDED`) and `libc++_shared.so`;
+  the pack, shaders and fonts under `assets/acro/` (`AndroidPackager`); AndroidManifest.xml from
+  `build.mobile` (`AndroidManifest`: package name check, versionCode, screen orientation, every
+  configChange); launcher icon mipmaps; `aapt2`, stored libraries, `zipalign -P 16`, `apksigner`; App
+  Bundles with `aapt2 --proto-format`, bundletool and `jarsigner`. New `build.android` settings
+  (`AndroidBuildSettings`: keystore, key alias, password variables, minSdk, targetSdk, versionCode, format,
+  device, avd); release builds are signed with the keystore, passwords from the environment or the macOS
+  keychain (`AndroidSigning`, `AndroidSigningKey`), debug builds with the SDK's debug keystore.
+  `AndroidToolchain` finds the SDK, NDK, Swift SDK, swiftly's Swift, a JDK and bundletool and says how to
+  install what is missing. `AndroidDevices` lists devices and emulators, boots an AVD, installs, launches,
+  follows logcat for the app's process, takes screenshots and stops (AndroidRun.swift).
+  `GameExportReport` has `apkPath` and `aabPath`; `GameExportError` has `androidToolchain` and
+  `androidSigning`. On Android the system property `debug.acro.log` sets `ENGINE_LOG` (apps have no
+  environment), and `input=debug` logs each touch. `ACRO_BUILD_JOBS` limits an export's parallel
+  compile jobs. Tests: `AndroidExportTests`.
+
+### Changed
+
+- iOS builds leave out what iOS can't run: Vulkan and GLFW (target dependencies conditioned to
+  macOS, Linux and Windows), miniaudio's device output (`CAudio` stubs it; AVAudioEngine is used),
+  MetalFX in the Simulator (its upscalers report unsupported), `WorldService` (it starts
+  processes), and secondary windows. User data lives in the app container's Application Support.
+- Android builds leave out GLFW (windows, gamepads, clipboard: `Clipboard` is in-process there),
+  the terminal renderer's Vulkan host, the dedicated server and world services, PostgreSQL and the
+  bots. Engine modules get `import Android` implicitly there (`-import-module Android`; EngineCore
+  re-exports it), and the POSIX code paths (sockets, MCP, Steam loader) take Bionic beside Glibc.
+  `VulkanRenderDevice` can replace its surface (`surfaceLost`, `replaceSurface`) and presents with
+  the identity transform on Android.
+
+### Fixed
+
+- The `Engine` target builds for WebAssembly again: `RollbackLobby` no longer
+  needs `PunchTransport` there (`PunchToken.lobbyKey`), Steam depot exports list files with
+  `subpathsOfDirectory`, and files that missed imports the WASI toolchain enforces have them.
+
 ## [1.25.3] - 2026-12-15
 
 ### Fixed

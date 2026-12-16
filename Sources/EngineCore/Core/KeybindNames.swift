@@ -104,6 +104,8 @@ public enum KeybindNames {
                 return strings["pad.\(button.rawValue).\(style.rawValue)"] ?? lookup("pad.\(button.rawValue)", padName(button, style: style, short: false))
             case .gamepadAxis(let axis, let side):
                 return lookup(source.encoded, axisName(axis, side, style: style, short: false))
+            case .touch, .virtualButton:
+                return lookup(source.encoded, source.displayName)
             }
         }
     }
@@ -131,6 +133,8 @@ public enum KeybindNames {
                     ?? lookup("short.pad.\(button.rawValue)", padName(button, style: style, short: true))
             case .gamepadAxis(let axis, let side):
                 return lookup("short." + source.encoded, axisName(axis, side, style: style, short: true))
+            case .touch, .virtualButton:
+                return lookup("short." + source.encoded, source.displayName)
             }
         }
     }

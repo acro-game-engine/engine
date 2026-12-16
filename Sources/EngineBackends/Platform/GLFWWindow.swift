@@ -1,4 +1,4 @@
-#if ENGINE_VULKAN
+#if ENGINE_VULKAN && !os(Android)
 import CGLFW
 import CVulkan
 import EngineCore

@@ -16,9 +16,16 @@ let wasmBuild = ProcessInfo.processInfo.environment["ENGINE_WASM"] != nil
 // (docs/Server.md): the executable needs no libvulkan, libglfw or X11 on the machine that runs it.
 let headlessBuild = ProcessInfo.processInfo.environment["ENGINE_HEADLESS"].map { $0 != "0" && !$0.isEmpty } ?? false
 
+// ENGINE_ANDROID=1: building for Android (swift build --swift-sdk aarch64-unknown-linux-android28).
+// Like ENGINE_WASM, the manifest runs on the host and can't see the target. Vulkan comes from the
+// NDK (no pkg-config, no GLFW: AndroidWindow over NativeActivity instead), zlib from the NDK, and
+// the server-only packages (PostgreSQL, bots) are left out. See docs/Android.md.
+let androidBuild = ProcessInfo.processInfo.environment["ENGINE_ANDROID"].map { $0 != "0" && !$0.isEmpty } ?? false
+
 #if os(macOS)
 let vulkanEnabled: Bool = {
     if wasmBuild || headlessBuild { return false }
+    if androidBuild { return true }
     if ProcessInfo.processInfo.environment["ENGINE_DISABLE_VULKAN"] != nil { return false }
     let prefixes = ["/opt/homebrew", "/usr/local"]
     let sdk = ProcessInfo.processInfo.environment["VULKAN_SDK"].map { [$0] } ?? []
@@ -41,8 +48,21 @@ let vulkanEnabled = !headlessBuild
 var backendDependencies: [Target.Dependency] = []
 var engineSwiftSettings: [SwiftSetting] = []
 var vulkanTargets: [Target] = []
+// The platforms the Vulkan backend (and GLFW windows) exist on. iOS uses Metal and UIKitWindow
+// (docs/iOS.md).
+let vulkanPlatforms: [Platform] = [.macOS, .linux, .windows]
 
-if vulkanEnabled {
+if vulkanEnabled && androidBuild {
+    // The NDK's libvulkan.so and headers; CVulkan's shim defines VK_USE_PLATFORM_ANDROID_KHR.
+    // CAndroid: the NativeActivity entry point and the NDK's android/log/sensor headers.
+    vulkanTargets = [.systemLibrary(name: "CVulkan"),
+                     .target(name: "CAndroid", linkerSettings: [.linkedLibrary("android"), .linkedLibrary("log"), .linkedLibrary("dispatch")])]
+    backendDependencies += ["CVulkan", "CAndroid"]
+    engineSwiftSettings.append(.define("ENGINE_VULKAN"))
+    // Foundation on Android doesn't re-export the C library (Glibc does on Linux): every engine
+    // file gets `import Android` (sinf, signal, ...) implicitly. EngineCore re-exports it to games.
+    engineSwiftSettings.append(.unsafeFlags(["-Xfrontend", "-import-module", "-Xfrontend", "Android"]))
+} else if vulkanEnabled {
     #if os(Windows)
     // No pkg-config on Windows. Separate module maps (under Windows/) link vulkan-1 and
     // glfw3; header and library locations come from VULKAN_SDK / GLFW_DIR (see below).
@@ -64,8 +84,11 @@ if vulkanEnabled {
         ),
     ]
     #endif
-    backendDependencies += ["CVulkan", "CGLFW"]
-    engineSwiftSettings.append(.define("ENGINE_VULKAN"))
+    // Not on iOS: the manifest is evaluated on the macOS host, so `#if os(macOS)` above is true
+    // for an iOS build too; platform conditions keep Vulkan and GLFW to the desktop platforms.
+    backendDependencies += [.target(name: "CVulkan", condition: .when(platforms: vulkanPlatforms)),
+                            .target(name: "CGLFW", condition: .when(platforms: vulkanPlatforms))]
+    engineSwiftSettings.append(.define("ENGINE_VULKAN", .when(platforms: vulkanPlatforms)))
 }
 
 // Windows: point the compiler and linker at the Vulkan SDK ($VULKAN_SDK\Include, \Lib), GLFW
@@ -109,9 +132,10 @@ let zlibTarget: Target = .systemLibrary(
 
 // No zlib in the WASI sysroot: WebAssembly builds compile a vendored copy (Sources/CZlibWasm) as
 // the same `CZlib` module.
+// Android: the NDK's libz, without pkg-config (which would find the host's).
 let zlibModule: Target = wasmBuild
     ? .target(name: "CZlib", path: "Sources/CZlibWasm", exclude: ["LICENSE", "README.md"])
-    : zlibTarget
+    : androidBuild ? .systemLibrary(name: "CZlib") : zlibTarget
 let zlibDependency: [Target.Dependency] = ["CZlib"]
 // astc-encoder uses std::mutex and std::condition_variable, which single-threaded WASI's libc++
 // lacks. WebAssembly builds force-include no-op stand-ins (wasi/wasi_threads_shim.h) instead of
@@ -226,7 +250,7 @@ let cryptoDependencies: [Target.Dependency] = wasmBuild ? [] : [.product(name: "
 #if os(Windows)
 let databaseEnabled = false
 #else
-let databaseEnabled = !wasmBuild
+let databaseEnabled = !wasmBuild && !androidBuild
 #endif
 let databasePackages: [Package.Dependency] = databaseEnabled ? [
     .package(url: "https://github.com/vapor/postgres-nio.git", from: "1.21.0"),
@@ -296,6 +320,17 @@ let wasmSpikeTargets: [Target] = wasmBuild
        .executableTarget(name: "WebGPUSmoke", dependencies: ["EngineRendering", "EngineMeshBuild", "EngineUI", "EngineBackends"] + webDependencies,
                          path: "Spikes/WebGPUSmoke", exclude: ["web"], swiftSettings: wasmFoundationSettings)]
     : []
+// iOS smoke test: a scene with UI, touches and the safe area, started with Engine.runApp (see
+// Spikes/IOSSmoke/main.swift, Scripts/ios-sim-smoke.sh, docs/iOS.md). ENGINE_IOS_SMOKE=1 adds it.
+let iosSmokeTargets: [Target] = ProcessInfo.processInfo.environment["ENGINE_IOS_SMOKE"] != nil
+    ? [.executableTarget(name: "IOSSmoke", dependencies: ["Engine"], path: "Spikes/IOSSmoke")]
+    : []
+// Android smoke test: a scene with UI, touches and device motion in a NativeActivity, built as
+// libmain.so (see Spikes/AndroidSmoke/AndroidSmoke.swift, Scripts/android-emulator-smoke.sh).
+let androidProducts: [Product] = androidBuild ? [.library(name: "AndroidSmoke", type: .dynamic, targets: ["AndroidSmoke"])] : []
+let androidSpikeTargets: [Target] = androidBuild
+    ? [.target(name: "AndroidSmoke", dependencies: ["Engine"], path: "Spikes/AndroidSmoke")]
+    : []
 // Codec, PNG/zlib and layout checks whose output must match between a native and a wasm32 build
 // (see Spikes/WasmPortabilityCheck/main.swift). ENGINE_WASM_CHECK=1 adds it to a native build.
 // The NetZone tool (native only: sockets). Its zone logic is NetZoneKit, which the browser client shares.
@@ -307,15 +342,15 @@ let wasmCheckTargets: [Target] = wasmBuild || ProcessInfo.processInfo.environmen
 
 let package = Package(
     name: "Acro",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         .library(name: "Engine", type: engineProductType, targets: engineDLLs ? ["Engine"] : engineModules),
         .library(name: "EngineMCP", targets: ["EngineMCP"]),
         .executable(name: "GameRunner", targets: ["GameRunner"]),
-    ] + databaseProducts + botProducts + wasiFoundationProducts,
+    ] + databaseProducts + botProducts + wasiFoundationProducts + androidProducts,
     dependencies: webPackages + cryptoPackages + databasePackages,
     // `as [Target]`: without it Swift 6.0's type checker gives up on this expression.
-    targets: vulkanTargets + databaseTargets + botTargets + wasmSpikeTargets + wasmCheckTargets + netZoneTargets + wasiFoundationTargets + quicTargets + ([
+    targets: vulkanTargets + databaseTargets + botTargets + wasmSpikeTargets + iosSmokeTargets + androidSpikeTargets + wasmCheckTargets + netZoneTargets + wasiFoundationTargets + quicTargets + ([
         zlibModule,
         // Vendored stb_truetype (public domain): font parsing, kerning and SDF glyph rasterization.
         .target(name: "CStbTrueType"),
