@@ -53,6 +53,7 @@ package enum AndroidApp {
         installLogHandler()
         applyLogProperty()
         prepareFiles(activity)
+        applyEnvironmentProperty(activity)
         installCallbacks(activity)
         watchMainQueue()
         acro_android_set_immersive(activity)
@@ -212,6 +213,36 @@ package enum AndroidApp {
                        category: .engine)
     }
 
+    /// Apps get no environment either: the system property `debug.acro.env` sets engine variables
+    /// at launch, comma-separated `NAME=value` pairs where `ENGINE_` may be left off (a property
+    /// holds 91 characters): `adb shell setprop debug.acro.env quality=low,resolution=1.5x`, then
+    /// start the app; `setprop debug.acro.env ""` to clear it. Relative paths are in the app's
+    /// internal storage (`adb shell run-as <package> cat files/s.png`).
+    ///
+    /// Longer settings go in `acro.env` in the app's external files folder, one `NAME=value` a line
+    /// (`adb push acro.env /sdcard/Android/data/<package>/files/`); `adb pull` reads files the app
+    /// writes there (a release build's internal storage can't be read).
+    private static func applyEnvironmentProperty(_ activity: UnsafeMutablePointer<ANativeActivity>) {
+        var pairs: [Substring] = []
+        var value = [CChar](repeating: 0, count: 128)
+        if __system_property_get("debug.acro.env", &value) > 0 { pairs += String(cString: value).split(separator: ",") }
+        if let external = activity.pointee.externalDataPath.map({ String(cString: $0) }),
+           let text = try? String(contentsOfFile: external + "/acro.env", encoding: .utf8) {
+            pairs += text.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }
+        }
+        guard !pairs.isEmpty else { return }
+        var applied: [String] = []
+        for pair in pairs {
+            let parts = pair.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2, !parts[0].isEmpty else { continue }
+            let upper = parts[0].uppercased()
+            let name = upper.hasPrefix("ENGINE_") ? upper : "ENGINE_" + upper
+            setenv(name, parts[1], 1)
+            applied.append("\(name)=\(parts[1])")
+        }
+        EngineLog.info("Android: debug.acro.env / acro.env set \(applied.joined(separator: " "))", category: .engine)
+    }
+
     private static func installLogHandler() {
         EngineLog.setHandler { level, text in
             let priority: android_LogPriority = switch level {
@@ -237,6 +268,8 @@ package enum AndroidApp {
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         setenv("HOME", path, 1)
         setenv("TMPDIR", tmp.path, 1)
+        // The process starts in "/", which isn't writable: relative paths (ENGINE_SCREENSHOT=s.png) land here.
+        _ = FileManager.default.changeCurrentDirectoryPath(path)
         guard let manager = activity.pointee.assetManager else { return }
         let destination = home.appendingPathComponent("acro", isDirectory: true)
         do {

@@ -214,6 +214,29 @@ Apps get no environment variables, so `ENGINE_LOG` can't be set for them. The sy
 touch's start and end ("touch #0 began at 400, 205 pt"), which shows that taps reach the game.
 `Editor --build-game --platform android --run --log <spec>` sets it for the run.
 
+Other engine variables come from `debug.acro.env`: comma-separated `NAME=value` pairs, `ENGINE_`
+optional (a property holds 91 characters), read once at launch. The app's working directory is its
+internal storage, so relative paths land there:
+
+```sh
+adb shell setprop debug.acro.env quality=low,resolution=1.5x       # try settings without rebuilding
+adb shell setprop debug.acro.env screenshot=s.png,screenshot_frame=300  # 300 frames, then logcat
+                                                                         # prints frame time and GPU passes
+adb shell run-as dev.acro.samplegame cat files/s.png > s.png    # debug builds only
+adb shell setprop debug.acro.env ""
+```
+
+Longer settings go in a file, `acro.env` in the app's external files folder, one `NAME=value` a
+line. Files the app writes there can be pulled, unlike a release build's internal storage:
+
+```sh
+adb shell mkdir -p /sdcard/Android/data/dev.acro.samplegame/files
+printf 'profile_trace=/sdcard/Android/data/dev.acro.samplegame/files/t.json\nscreenshot=s.png\n' > acro.env
+adb push acro.env /sdcard/Android/data/dev.acro.samplegame/files/
+adb pull /sdcard/Android/data/dev.acro.samplegame/files/t.json     # after the run
+adb shell rm /sdcard/Android/data/dev.acro.samplegame/files/acro.env
+```
+
 ## Left out on Android
 
 | What | Why | How |

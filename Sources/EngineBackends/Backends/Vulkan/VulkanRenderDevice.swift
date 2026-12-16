@@ -1310,7 +1310,9 @@ package final class VulkanRenderDevice: RenderDevice {
 
         let frame = frames[frameIndex]
         var fence: VkFence? = frame.inFlight
+        Profiler.begin("wait frame fence")
         try vkCheck(vkWaitForFences(device, 1, &fence, VkBool32(VK_TRUE), UInt64.max), "vkWaitForFences")
+        Profiler.end()
 
         deliverBufferReadbacks(slot: frameIndex)
         // This slot's fence covers frame (serial - maxFramesInFlight), so every earlier frame is done too.
@@ -1337,7 +1339,9 @@ package final class VulkanRenderDevice: RenderDevice {
         resolveOcclusionQueries(frame.occlusion)
 
         var imageIndex: UInt32 = 0
+        Profiler.begin("acquire image")
         let acquire = vkAcquireNextImageKHR(device, swapchain.handle, UInt64.max, frame.imageAvailable, nil, &imageIndex)
+        Profiler.end()
         if acquire == VK_ERROR_OUT_OF_DATE_KHR {
             needsSwapchainRebuild = true
             return false
@@ -1869,11 +1873,19 @@ package final class VulkanRenderDevice: RenderDevice {
                 }
             }
         }
+        #if os(Android)
+        // Android reports SUBOPTIMAL for every present whose pre-transform isn't the display's
+        // rotation, and the swapchain uses the identity on purpose (see `createSwapchain`):
+        // rebuilding for it recreated the swapchain every frame in landscape (11 ms a frame on an
+        // Adreno 710). A rotation that matters changes the window's size, which `beginFrame` checks.
+        let outdated = { (result: VkResult) in result == VK_ERROR_OUT_OF_DATE_KHR }
+        #else
         let outdated = { (result: VkResult) in result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR }
+        #endif
         for (extra, result) in zip(extras, results.dropFirst()) where outdated(result) { extra.surface.needsRebuild = true }
         if outdated(results[0]) || (extras.isEmpty && outdated(presentResult)) {
             needsSwapchainRebuild = true
-        } else if !outdated(presentResult) {
+        } else if !outdated(presentResult) && presentResult != VK_SUBOPTIMAL_KHR {
             try vkCheck(presentResult, "vkQueuePresentKHR")
         }
 
@@ -2570,6 +2582,8 @@ package final class VulkanRenderDevice: RenderDevice {
 
         var handle: VkSwapchainKHR?
         try vkCheck(vkCreateSwapchainKHR(device, &info, nil, &handle), "vkCreateSwapchainKHR")
+        EngineLog.debug("Vulkan: swapchain \(info.imageExtent.width)x\(info.imageExtent.height), \(imageCount) images (min \(caps.minImageCount)), present mode \(info.presentMode.rawValue)",
+                        category: .rendering)
         let images: [VkImage?] = try vkEnumerate("vkGetSwapchainImagesKHR") {
             vkGetSwapchainImagesKHR(device, handle, $0, $1)
         }

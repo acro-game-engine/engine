@@ -95,13 +95,21 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
   `androidSigning`. On Android the system property `debug.acro.log` sets `ENGINE_LOG` (apps have no
   environment), and `input=debug` logs each touch. `ACRO_BUILD_JOBS` limits an export's parallel
   compile jobs. Tests: `AndroidExportTests`.
-
 - `CameraRig` orbits from touch: a one-finger drag orbits (`touchOrbit`, on by default;
   `touchSensitivity` degrees per point) and a two-finger pinch zooms, over touches no on-screen
   control or UI took.
+- Android: `debug.acro.env` (a system property) and `acro.env` (a file in the app's external files
+  folder) set engine variables at launch, such as `ENGINE_QUALITY`, `ENGINE_RESOLUTION`,
+  `ENGINE_SCREENSHOT` or `ENGINE_PROFILE_TRACE`. The app's working directory is its internal storage
+  (docs/Android.md).
+- Profiler markers `wait frame fence` and `acquire image` inside the Vulkan backend's `acquire`.
 
 ### Changed
 
+- Phones (iOS, Android) default to Medium quality at a 60% render scale (`GameSettings.defaultQuality`,
+  `.defaultRenderScale`, `EngineConfig.defaultQuality`, `.defaultRenderResolution`). On a Snapdragon
+  6 Gen 1 (Adreno 710, 2400x1080) the desktop defaults (High, full resolution) needed 31 ms of GPU
+  time a frame; these need 13.5 ms and hold 60 FPS.
 - iOS builds leave out what iOS can't run: Vulkan and GLFW (target dependencies conditioned to
   macOS, Linux and Windows), miniaudio's device output (`CAudio` stubs it; AVAudioEngine is used),
   MetalFX in the Simulator (its upscalers report unsupported), `WorldService` (it starts
@@ -115,6 +123,12 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ### Fixed
 
+- Android: the Vulkan swapchain was recreated every frame in landscape, because every present
+  reported `VK_SUBOPTIMAL_KHR` for the identity pre-transform the engine uses on purpose. That cost
+  about 11 ms a frame on an Adreno 710 (36 FPS where 60 fit). Android now rebuilds only when the
+  swapchain is out of date or the window's size changed.
+- `ENGINE_QUALITY` and `ENGINE_RESOLUTION` were replaced by the player's saved settings as soon as
+  the game UI started; they now take precedence.
 - The `Engine` target builds for WebAssembly again: `RollbackLobby` no longer
   needs `PunchTransport` there (`PunchToken.lobbyKey`), Steam depot exports list files with
   `subpathsOfDirectory`, and files that missed imports the WASI toolchain enforces have them.

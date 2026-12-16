@@ -50,8 +50,17 @@ public struct EngineConfig: Sendable {
     public var showDebugOverlay: Bool
     /// Key that toggles the overlay; nil disables the shortcut.
     public var debugOverlayKey: Key?
-    /// Quality preset (overridable with `ENGINE_QUALITY=low|medium|high|ultra`).
+    /// Quality preset (overridable with `ENGINE_QUALITY=low|medium|high|ultra`). Defaults to
+    /// `defaultQuality`.
     public var quality: RenderQuality
+    #if os(iOS) || os(Android)
+    /// Phones: medium at 60% of the screen's pixels (the same as `GameSettings`' defaults).
+    public static let defaultQuality = RenderQuality.medium
+    public static let defaultRenderResolution = RenderResolution.scaled(1 / 0.6)
+    #else
+    public static let defaultQuality = RenderQuality.high
+    public static let defaultRenderResolution = RenderResolution.native
+    #endif
     /// MSAA samples for the screen pass (clamped to what the GPU supports). nil uses
     /// `quality.sampleCount`.
     public var sampleCount: Int?
@@ -82,9 +91,9 @@ public struct EngineConfig: Sendable {
         clearColor: Vec4 = Vec4(0.05, 0.05, 0.08, 1),
         showDebugOverlay: Bool = true,
         debugOverlayKey: Key? = .grave,
-        quality: RenderQuality = .high,
+        quality: RenderQuality = EngineConfig.defaultQuality,
         sampleCount: Int? = nil,
-        renderResolution: RenderResolution = .native,
+        renderResolution: RenderResolution = EngineConfig.defaultRenderResolution,
         upscaler: Upscaler = .bilinear,
         vsync: Bool = true
     ) {

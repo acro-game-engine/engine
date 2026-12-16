@@ -32,9 +32,21 @@ public struct GameSettings: Settings, Sendable {
     public var effectsVolume: Float = 1
     public var voiceVolume: Float = 1
     /// 0 Low … 3 Ultra (`qualityNames`): `RenderQuality` in hosts that apply graphics.
-    public var quality: Int = 2
+    /// Starts at `defaultQuality`.
+    public var quality: Int = GameSettings.defaultQuality
     /// The share of the window's pixels the scene renders at (0.5–1; the upscaler fills the rest).
-    public var renderScale: Float = 1
+    /// Starts at `defaultRenderScale`.
+    public var renderScale: Float = GameSettings.defaultRenderScale
+    #if os(iOS) || os(Android)
+    /// Phones: Medium. On an Adreno 710 (Snapdragon 6 Gen 1, 2400x1080) High at full resolution
+    /// took 31 ms of GPU a frame; Medium at 60% holds 60 FPS with room for the phone to warm up.
+    public static let defaultQuality = 1
+    /// Phones: 60%. Their screens have far more pixels than their GPUs fill at 60 FPS.
+    public static let defaultRenderScale: Float = 0.6
+    #else
+    public static let defaultQuality = 2
+    public static let defaultRenderScale: Float = 1
+    #endif
     public var vsync = true
     /// Exposure offset in EV (−1…1).
     public var brightness: Float = 0
