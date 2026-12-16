@@ -42,6 +42,25 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
   `.ambient` by default) and restarts after interruptions; `Clipboard` uses `UIPasteboard`.
   `Scripts/ios-sim-smoke.sh` builds an app (the `Spikes/IOSSmoke` scene, or a game's player with
   its pack), runs it in the Simulator and takes a screenshot.
+- Android runtime (docs/Android.md): with `ENGINE_ANDROID=1` the `Engine` product cross-compiles
+  for Android (arm64, API 28+; `swift build --swift-sdk aarch64-unknown-linux-android28`) with the
+  Vulkan backend on the NDK's `libvulkan`. A game is a `.dynamic` library that Android's
+  `NativeActivity` loads; its `@_cdecl("acro_android_main")` calls `Engine.runApp { ... }` (or, for an
+  exported game, `GamePlayer.androidMain(module:)`), which runs everything on the activity's main
+  thread: a frame per `AChoreographer` refresh, the main dispatch queue drained from its looper so
+  `@MainActor` tasks run. `AndroidWindow`: full screen and immersive, Vulkan surface via
+  `VK_KHR_android_surface` (released when the app goes to the background, recreated with the next
+  window), rotation, content scale from the display density, `safeAreaInsets` from the display
+  cutout and system bars, multi-touch (`reportTouch`, no mouse emulation), mouse, hardware keys
+  with Back as `Key.escape`, the soft keyboard for `startTextInput` (characters from key events),
+  gamepads from Android input events, device motion from the gravity, linear acceleration,
+  gyroscope and game rotation vector sensors. `EngineLog`, standard output and standard error go to
+  logcat (tag `Acro`). The APK's `assets/acro/` (shaders, fonts, the pack) is extracted to internal
+  storage on first launch (`AndroidAssets`); user data lives in internal storage. Audio is
+  miniaudio's AAudio / OpenSL ES output. `Scripts/android-emulator-smoke.sh` builds a library (the
+  `Spikes/AndroidSmoke` scene, or a game's player with its pack), packages an APK without Gradle
+  (aapt2, zipalign, apksigner), runs it on the emulator and checks frames, a tap, background and
+  foreground, rotation and Back.
 
 ### Changed
 
@@ -49,6 +68,12 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
   macOS, Linux and Windows), miniaudio's device output (`CAudio` stubs it; AVAudioEngine is used),
   MetalFX in the Simulator (its upscalers report unsupported), `WorldService` (it starts
   processes), and secondary windows. User data lives in the app container's Application Support.
+- Android builds leave out GLFW (windows, gamepads, clipboard: `Clipboard` is in-process there),
+  the terminal renderer's Vulkan host, the dedicated server and world services, PostgreSQL and the
+  bots. Engine modules get `import Android` implicitly there (`-import-module Android`; EngineCore
+  re-exports it), and the POSIX code paths (sockets, MCP, Steam loader) take Bionic beside Glibc.
+  `VulkanRenderDevice` can replace its surface (`surfaceLost`, `replaceSurface`) and presents with
+  the identity transform on Android.
 
 ## [1.25.3] - 2026-12-15
 

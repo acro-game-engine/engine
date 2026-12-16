@@ -20,7 +20,8 @@ public struct AppMenuItem {
 
 /// An OS window the engine renders into. Each graphics backend pairs with a
 /// window implementation that can produce a surface for it
-/// (AppKit + CAMetalLayer for Metal, GLFW + VkSurfaceKHR for Vulkan).
+/// (AppKit + CAMetalLayer for Metal, GLFW + VkSurfaceKHR for Vulkan; on Android, AndroidWindow +
+/// VK_KHR_android_surface).
 @MainActor
 package protocol PlatformWindow: AnyObject {
     var shouldClose: Bool { get }
@@ -55,7 +56,7 @@ package protocol PlatformWindow: AnyObject {
     /// Brings the window to the front and gives it the keyboard.
     func activate()
     /// The insets, in points, of the area clear of rounded corners, notches and the home
-    /// indicator (iOS); zero elsewhere.
+    /// indicator (iOS), or the display cutout and system bars (Android); zero elsewhere.
     var safeAreaInsets: SafeAreaInsets { get }
 }
 

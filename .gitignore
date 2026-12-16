@@ -12,3 +12,4 @@ Assets/*
 # Build output (exports, release folders)
 /Build/
 ACRO_NEEDS.md
+.build-android/

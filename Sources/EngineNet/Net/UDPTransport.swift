@@ -3,7 +3,7 @@
 // (`UDPTransport.dualStack`), `0.0.0.0` / `127.0.0.1` for IPv4 only, `::1` for IPv6 loopback.
 // No encryption: see docs/Networking.md, "Transport". The socket calls are in NetSocket.swift.
 
-#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
 public final class UDPTransport: NetTransport {
     public enum Failure: Error, Equatable {
         case socket(Int32)

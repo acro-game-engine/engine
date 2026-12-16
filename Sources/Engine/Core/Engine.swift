@@ -327,8 +327,9 @@ public final class Engine {
     }
 
     /// The insets, in window points, of the area clear of the screen's rounded corners, notch or
-    /// Dynamic Island and home indicator: keep buttons and text inside it. Changes with rotation;
-    /// read it each frame. Zero on desktops and in browsers.
+    /// Dynamic Island and home indicator (on Android: the display cutout and any system bars):
+    /// keep buttons and text inside it. Changes with rotation; read it each frame. Zero on
+    /// desktops and in browsers.
     public var safeAreaInsets: SafeAreaInsets { window.safeAreaInsets }
     private var overlay: DebugOverlay?
     private var uiRenderer: UIRenderer?
@@ -562,7 +563,13 @@ public final class Engine {
             throw GraphicsError("The Metal backend is not available on this platform")
             #endif
         case .vulkan:
-            #if ENGINE_VULKAN
+            #if ENGINE_VULKAN && os(Android)
+            // Full screen in the activity's native window; the window size settings don't apply.
+            let androidWindow = try AndroidWindow(title: config.title)
+            let vulkanDevice = try VulkanRenderDevice(window: androidWindow, applicationName: config.title, sampleCount: sampleCount)
+            androidWindow.device = vulkanDevice
+            return (androidWindow, vulkanDevice)
+            #elseif ENGINE_VULKAN
             let size = config.openingWindowSize
             let glfwWindow = try GLFWWindow(title: config.title, width: size.width, height: size.height,
                                             minimumSize: config.minimumWindowSize)

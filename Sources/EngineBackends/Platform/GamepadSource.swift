@@ -17,7 +17,7 @@ protocol GamepadSource: AnyObject {
 func makePlatformGamepadSource() -> GamepadSource? {
     #if canImport(GameController)
     return GameControllerSource()
-    #elseif ENGINE_VULKAN
+    #elseif ENGINE_VULKAN && !os(Android)
     return GLFWGamepadSource()
     #elseif canImport(JavaScriptKit)
     return WebGamepadSource()
@@ -95,7 +95,7 @@ final class GameControllerSource: GamepadSource {
 }
 #endif
 
-#if ENGINE_VULKAN
+#if ENGINE_VULKAN && !os(Android)
 import CGLFW
 
 /// GLFW's gamepad API: joysticks with a mapping in GLFW's database (SDL_GameControllerDB format;

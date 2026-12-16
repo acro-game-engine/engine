@@ -13,11 +13,25 @@ extension Bundle {
         // SwiftPM's `Bundle.module` locates resources from `Bundle.main`, which traps under WASI.
         // Spike: the resource folder is mounted at `ENGINE_RESOURCES` (default /engine).
         wasmEngineResources
+        #elseif os(Android)
+        // No resource bundle accessor on Android (SwiftPM builds none for it), and Bundle.main is
+        // the system's app_process. The APK carries Shaders/ and Fonts/ under assets/acro/engine,
+        // which AndroidApp extracts to internal storage and names in `ENGINE_RESOURCES`.
+        androidEngineResources
         #else
         .module
         #endif
     }
 }
+
+#if os(Android)
+private let androidEngineResources: Bundle = {
+    guard let path = getenv("ENGINE_RESOURCES").map({ String(cString: $0) }), let bundle = Bundle(path: path) else {
+        fatalError("No engine resources: ENGINE_RESOURCES isn't set or doesn't exist (the APK needs assets/acro/engine, docs/Android.md)")
+    }
+    return bundle
+}()
+#endif
 
 #if os(WASI)
 private let wasmEngineResources: Bundle = {

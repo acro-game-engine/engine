@@ -59,7 +59,7 @@ public struct WebSocketURL: Equatable, Sendable, CustomStringConvertible {
     public var description: String { "\(secure ? "wss" : "ws")://\(hostHeader)\(path)" }
 }
 
-#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
 
 /// Monotonic seconds, for handshake timeouts.
 private func monotonicSeconds() -> Double {

@@ -354,7 +354,10 @@ package final class VulkanRenderDevice: RenderDevice {
     package var descriptorPoolCount: Int? { descriptorPools.poolCount + frames.reduce(0) { $0 + $1.descriptors.poolCount } }
 
     private let instance: VkInstance
-    private let surface: VkSurfaceKHR
+    /// Replaced when Android gives the app a new window (`replaceSurface`).
+    private var surface: VkSurfaceKHR
+    /// False between `surfaceLost` and `replaceSurface` (Android, while the app has no window).
+    private var hasSurface = true
     private let physicalDevice: VkPhysicalDevice
     let device: VkDevice
     private let queue: VkQueue
@@ -1292,7 +1295,7 @@ package final class VulkanRenderDevice: RenderDevice {
 
     package func beginFrame(framebufferSize: (width: Int, height: Int), renderSize: (width: Int, height: Int)?) throws -> Bool {
         precondition(current == nil, "beginFrame called twice without endFrame")
-        guard framebufferSize.width > 0, framebufferSize.height > 0 else { return false }
+        guard framebufferSize.width > 0, framebufferSize.height > 0, hasSurface else { return false }
 
         if needsSwapchainRebuild || swapchain.map({
             Int($0.extent.width) != framebufferSize.width || Int($0.extent.height) != framebufferSize.height
@@ -1937,7 +1940,7 @@ package final class VulkanRenderDevice: RenderDevice {
         if let singleSampleTargetPass { vkDestroyRenderPass(device, singleSampleTargetPass, nil) }
         vkDestroyRenderPass(device, depthRenderPass, nil)
         vkDestroyDevice(device, nil)
-        vkDestroySurfaceKHR(instance, surface, nil)
+        if hasSurface { vkDestroySurfaceKHR(instance, surface, nil) }
         VulkanDebugMessenger.uninstall(from: instance)
         vkDestroyInstance(instance, nil)
     }
@@ -2464,6 +2467,28 @@ package final class VulkanRenderDevice: RenderDevice {
 
     // MARK: - Swapchain
 
+    /// The window the surface was made for is going away (Android destroys an app's window when it
+    /// goes to the background): waits for the GPU, then destroys the swapchain and the surface.
+    /// Frames are skipped (`beginFrame` returns false) until `replaceSurface`.
+    package func surfaceLost() {
+        guard hasSurface else { return }
+        vkDeviceWaitIdle(device)
+        if let swapchain { destroy(swapchain, includingHandle: true) }
+        swapchain = nil
+        vkDestroySurfaceKHR(instance, surface, nil)
+        hasSurface = false
+    }
+
+    /// Makes a surface for `window`'s new native window (after `surfaceLost`, or to replace the
+    /// current one); the swapchain is rebuilt on the next frame. The physical device and queue
+    /// family stay: on Android every window of the app is presentable from the same queue.
+    package func replaceSurface(from window: VulkanSurfaceProvider) throws {
+        surfaceLost()
+        surface = try window.createSurface(instance: instance)
+        hasSurface = true
+        needsSwapchainRebuild = true
+    }
+
     private func rebuildSwapchain(width: Int, height: Int) throws {
         vkDeviceWaitIdle(device)
         let old = swapchain
@@ -2497,6 +2522,19 @@ package final class VulkanRenderDevice: RenderDevice {
         try vkCheck(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice, surface, &caps), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")
 
         var extent = caps.currentExtent
+        #if os(Android)
+        var preTransform = caps.currentTransform
+        // Android reports the extent in the display's natural orientation and the rotation as
+        // `currentTransform`. Presenting with the identity transform lets the compositor rotate
+        // (a small cost) so the engine never renders sideways; the swapchain is then the
+        // window's size, which `beginFrame` compares against.
+        if caps.supportedTransforms & vkFlags(VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) != 0 {
+            preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+            extent = VkExtent2D(width: UInt32(width), height: UInt32(height))
+        }
+        #else
+        let preTransform = caps.currentTransform
+        #endif
         if extent.width == UInt32.max {
             extent.width = UInt32(width).clamped(caps.minImageExtent.width, caps.maxImageExtent.width)
             extent.height = UInt32(height).clamped(caps.minImageExtent.height, caps.maxImageExtent.height)
@@ -2524,7 +2562,7 @@ package final class VulkanRenderDevice: RenderDevice {
         info.imageArrayLayers = 1
         info.imageUsage = usage
         info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE
-        info.preTransform = caps.currentTransform
+        info.preTransform = preTransform
         info.compositeAlpha = compositeAlpha
         info.presentMode = try presentMode(surface: surface, secondary: secondary)
         info.clipped = VkBool32(VK_TRUE)

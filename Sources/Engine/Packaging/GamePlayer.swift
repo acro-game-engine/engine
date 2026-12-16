@@ -279,7 +279,7 @@ public enum GamePlayer {
         #if os(WASI)
         client.deviceName = "browser"
         let browser = true
-        #elseif os(iOS)
+        #elseif os(iOS) || os(Android)
         client.deviceName = "mobile"
         let browser = false
         #else
@@ -315,7 +315,7 @@ public enum GamePlayer {
                 + "so those are decoded when they load\(hint)", true)
     }
 
-    #if !os(WASI) && !os(iOS)
+    #if !os(WASI) && !os(iOS) && !os(Android)
     /// The exported executable's whole `main`: parses the command line, mounts the pack,
     /// registers the module and runs the game. Exits with a message on failure.
     /// (In a browser, `main` starts the game and returns: see GamePlayerWeb.swift.)

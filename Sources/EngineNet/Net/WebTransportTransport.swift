@@ -13,11 +13,13 @@
 // proves the address), so a secure NetServer treats a WebTransport peer like a wss:// one: connect
 // token required, no second encryption layer. See docs/Networking.md, "WebTransport".
 
-#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(Android)
+import Android
 #elseif canImport(Musl)
 import Musl
 #elseif os(Windows)

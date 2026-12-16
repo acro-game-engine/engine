@@ -2,6 +2,8 @@
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(Android)
+import Android
 #elseif canImport(Musl)
 import Musl
 #elseif os(Windows)
@@ -30,7 +32,7 @@ import EngineScene
 // export writes one beside the executable, and keeps it out of the depots), or the app ID given to
 // `load(appID:)`, which sets SteamAppId for the process when there is no such file.
 
-#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
 
 /// The Steamworks flat API loaded at run time. See the notes at the top of SteamworksBackend.swift.
 @MainActor

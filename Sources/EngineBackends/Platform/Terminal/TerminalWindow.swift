@@ -3,6 +3,8 @@
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(Android)
+import Android
 #endif
 import Foundation
 import EngineCore
@@ -10,7 +12,7 @@ import EngineGraphics
 #if canImport(Metal) && canImport(AppKit)
 import QuartzCore
 #endif
-#if ENGINE_VULKAN
+#if ENGINE_VULKAN && !os(Android)
 import CGLFW
 #endif
 
@@ -112,7 +114,7 @@ package final class TerminalWindow: PlatformWindow {
             throw GraphicsError("The Metal backend is not available on this platform")
             #endif
         case .vulkan:
-            #if ENGINE_VULKAN
+            #if ENGINE_VULKAN && !os(Android)
             let size = framebufferSize
             let host = try GLFWWindow(title: title, width: size.width, height: size.height, visible: false)
             hostWindow = host
@@ -121,6 +123,8 @@ package final class TerminalWindow: PlatformWindow {
                 glfwSetWindowSize(host.handle, Int32(size.width), Int32(size.height))
             }
             return try VulkanRenderDevice(window: host, applicationName: title, sampleCount: sampleCount)
+            #elseif os(Android)
+            throw GraphicsError("The terminal renderer is not available on Android")
             #else
             throw GraphicsError("The Vulkan backend was not compiled in (install the Vulkan SDK and GLFW, then rebuild)")
             #endif
@@ -553,6 +557,8 @@ final class TerminalWriter: @unchecked Sendable {
 private func systemWrite(_ fd: Int32, _ buffer: UnsafeRawPointer?, _ count: Int) -> Int {
     #if canImport(Darwin)
     Darwin.write(fd, buffer, count)
+    #elseif canImport(Android)
+    Android.write(fd, buffer, count)
     #else
     Glibc.write(fd, buffer, count)
     #endif
