@@ -51,6 +51,7 @@ package enum AndroidApp {
         self.start = start
         looper = ALooper_forThread()
         installLogHandler()
+        applyLogProperty()
         prepareFiles(activity)
         installCallbacks(activity)
         watchMainQueue()
@@ -199,6 +200,18 @@ package enum AndroidApp {
 
     /// EngineLog to logcat at its level (standard output and error go there too, as info lines:
     /// glue.c). Tag "Acro".
+    /// Apps get no environment, so `ENGINE_LOG` can't be set for them: the system property
+    /// `debug.acro.log` stands in for it, read at launch (`adb shell setprop debug.acro.log input=debug`,
+    /// then start the app; `setprop debug.acro.log ""` to clear it).
+    private static func applyLogProperty() {
+        var value = [CChar](repeating: 0, count: 128)  // PROP_VALUE_MAX is 92
+        guard __system_property_get("debug.acro.log", &value) > 0 else { return }
+        let spec = String(cString: value)
+        let ignored = EngineLog.configure(spec)
+        EngineLog.info("Android: debug.acro.log = \(spec)\(ignored.isEmpty ? "" : " (ignored: \(ignored.joined(separator: ", ")))")",
+                       category: .engine)
+    }
+
     private static func installLogHandler() {
         EngineLog.setHandler { level, text in
             let priority: android_LogPriority = switch level {

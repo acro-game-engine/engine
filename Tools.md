@@ -3152,8 +3152,11 @@ tab's Touch group, `input.inject` touch steps, `input.state` touches and gesture
 `TouchInputTests` (22), `PlayControlTests.touchStepsAndTouchSimulationReachTheGame`.
 
 Not done:
-- **No device has run it yet.** iOS and Android windows report touches and motion through
-  `reportTouch` / `reportDeviceMotion` (the mobile series' other tasks); the gyro axis mapping per
+- **No physical device has run it yet.** iOS and Android windows report touches and motion through
+  `reportTouch` / `reportDeviceMotion`. On the Android emulator an exported SampleGame gets taps
+  (`adb shell input tap`, logged with `debug.acro.log` = `input=debug`; docs/Android.md "Exporting"),
+  but no phone, multi-touch hardware or sensor has been tried, and Android text input still lacks an
+  IME (docs/Android.md "What's left"). The gyro axis mapping per
   `GyroOrientation` and the gamepad gyro's frame follow the documented conventions but haven't been
   checked against hardware. GLFW (Linux / Windows) and the web don't read pad gyros, and there is no
   touch on desktop windows or in the browser yet (the web canvas could report touch events).

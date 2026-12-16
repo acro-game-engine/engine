@@ -158,8 +158,8 @@ What `GameExporterIOS.swift` does:
 
 ### The app's settings (`build.mobile`)
 
-Project.json's `build.mobile` is the app's identity on phones and tablets (shared with other mobile
-platforms); every field is optional:
+Project.json's `build.mobile` is the app's identity on phones and tablets (shared with the Android
+export, docs/Android.md "The manifest", which adds its own package name rules); every field is optional:
 
 | Field | Default | |
 | --- | --- | --- |

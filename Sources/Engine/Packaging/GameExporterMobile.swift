@@ -3,10 +3,10 @@ import Foundation
 import EngineAssets
 import EngineCore
 
-// What every mobile export shares (iOS now: GameExporterIOS.swift; Android next): the app's
+// What every mobile export shares (GameExporterIOS.swift, GameExporterAndroid.swift): the app's
 // identity resolved from `build.mobile` (`MobileAppMetadata`), and its icon drawn at the sizes a
 // platform asks for (`MobileAppIcon`). A platform's exporter adds its own options next to
-// `GameExportOptions.mobileApp` (`GameExportOptions.ios`), writes its own manifest from the
+// `GameExportOptions.mobileApp` (`GameExportOptions.ios`, `.android`), writes its own manifest from the
 // metadata (Info.plist, AndroidManifest.xml) and signs in its own way.
 
 /// The app's identity for a mobile export: `build.mobile` with the defaults filled in and checked.
