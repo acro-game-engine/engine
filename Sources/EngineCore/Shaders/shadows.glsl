@@ -93,6 +93,10 @@ float shadowDisk(vec2 uv, float ref, vec4 bounds, float radius, int taps) {
 // The frame's filter: disk PCF of shadowLocal.z taps over `radius` texels, or the tent
 // (`shadowPCF`, radius shadowAtlas.z) when shadowLocal.z is 0.
 float shadowFilter(vec2 uv, float ref, vec4 bounds, float radius) {
+#ifdef MESH_LITE
+    // mesh_lite.frag runs only in frames with neither (one hardware 2x2 tap).
+    return texture(shadowMap, vec3(clamp(uv, bounds.xy, bounds.zw), ref));
+#endif
     int taps = int(frame.shadowLocal.z);
     if (taps > 0) return shadowDisk(uv, ref, bounds, radius, taps);
     return shadowPCF(uv, ref, bounds);
@@ -104,6 +108,9 @@ float shadowFilter(vec2 uv, float ref, vec4 bounds, float radius) {
 // texel or two wide) aren't washed out. The ratio of texel sizes is read off the cascade
 // matrices (texture coordinates per world unit).
 float cascadeFilterRadius(int c) {
+#ifdef MESH_LITE
+    return 0.0;
+#endif
     if (frame.shadowLocal.z <= 0.0) return frame.shadowAtlas.z;
     mat4 m0 = frame.cascadeMatrices[0], m = frame.cascadeMatrices[c];
     float ratio = length(vec3(m[0][0], m[1][0], m[2][0])) / length(vec3(m0[0][0], m0[1][0], m0[2][0]));
@@ -194,6 +201,10 @@ const vec3 faceUp[6] = vec3[6](vec3(0, 1, 0), vec3(0, 1, 0), vec3(0, 0, -1), vec
 // Shadow of clustered light `index` (unit direction toward it `l`) at p with geometric normal
 // ng; 1 for lights without a shadow map.
 float localShadow(uint index, vec3 p, vec3 ng, vec3 l) {
+#ifdef MESH_LITE
+    // mesh_lite.frag runs only in frames without shadowed spot or point lights.
+    return 1.0;
+#endif
     uint spots = uint(frame.shadowInfo.z);
     if (index < spots) {
         vec4 params = frame.spotShadowParams[index];

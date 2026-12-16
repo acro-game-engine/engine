@@ -382,6 +382,8 @@ package final class VulkanRenderDevice: RenderDevice {
     private let comparisonSampler: VkSampler
     private let linearSampler: VkSampler
     private var blitPipeline: VulkanPipeline!
+    /// blit_upscale.frag: the blit when the image is no larger than the window (one bilinear tap).
+    private var blitUpscalePipeline: VulkanPipeline!
     /// UNORM counterpart of the sRGB swapchain format (nil if there isn't one: no FSR then).
     private let unormFormat: VkFormat?
     /// Single color attachment in `unormFormat`, left shader-readable: the FSR upscale pass.
@@ -576,6 +578,8 @@ package final class VulkanRenderDevice: RenderDevice {
         blit.depthTest = false
         blit.depthWrite = false
         blitPipeline = try makePipeline(blit) as? VulkanPipeline
+        blit.shader = try ShaderSource.load(vertex: "blit", fragment: "blit_upscale", bundle: .engineResources)
+        blitUpscalePipeline = try makePipeline(blit) as? VulkanPipeline
 
         if let upscaleRenderPass {
             var easu = PipelineDescriptor(shader: try ShaderSource.load(named: "fsr_easu", bundle: .engineResources), vertexLayout: .none)
@@ -1467,10 +1471,11 @@ package final class VulkanRenderDevice: RenderDevice {
             pass.draw(vertexCount: 3)
             setViewport(pass.commandBuffer, x: 0, y: 0, width: window.width, height: window.height)
         } else {
-            pass.setPipeline(blitPipeline)
+            let constants = BlitConstants(image: image, window: window)
+            pass.setPipeline(constants.upscales ? blitUpscalePipeline : blitPipeline)
             var set: VkDescriptorSet? = offscreen.descriptorSet
             vkCmdBindDescriptorSets(pass.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 1, 1, &set, 0, nil)
-            pass.setPushConstants(BlitConstants(image: image, window: window))
+            pass.setPushConstants(constants)
             pass.draw(vertexCount: 3)
         }
         return pass

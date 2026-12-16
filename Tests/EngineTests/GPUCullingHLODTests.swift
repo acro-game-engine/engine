@@ -167,6 +167,54 @@ import Testing
         }
     }
 
+    /// mesh_lite.frag draws what mesh.frag draws for the materials and frames it's picked for
+    /// (phones' Low quality: no screen-space lighting or contact shadows, one shadow tap), and
+    /// isn't picked for the rest.
+    @Test func liteShaderKeepsThePicture() throws {
+        var pictures: [Bool: [String: [UInt8]]] = [:]
+        for lite in [false, true] {
+            try TestDevices.forEachBackend { device, frames in
+                let host = GPUCullingHLODTestHost(device: device, quality: .low)
+                let renderer = try SceneRenderer(device: device, quality: .low)
+                renderer.usesLiteShader = lite
+                renderer.shadowFilterTaps = 0  // phones' Low: one hardware tap
+                let shiny = try renderer.registerMaterial(Material(baseColor: Vec4(0.9, 0.5, 0.2, 1), metallic: 1, roughness: 0.25),
+                                                          key: "LiteShaderTests.shiny")
+                var tri = Material(baseColor: Vec4(0.3, 0.7, 0.4, 1))
+                tri.triplanar = TriplanarMapping(scale: 2, grain: 1)
+                let triplanar = try renderer.registerMaterial(tri, key: "LiteShaderTests.triplanar")
+                let world = World()
+                world.spawn(Transform(rotation: .lookRotation(forward: -normalize(Vec3(0.3, 1, 0.2)))), DirectionalLight(intensity: 2))
+                world.spawn(SceneEnvironment(ambientIntensity: 0.3, fogDensity: 0.02))
+                world.spawn(Transform.looking(from: Vec3(0, 3, 8), at: Vec3(0, 0, 0)),
+                            Camera(fovY: 60 * .pi / 180, near: 0.1, far: 100, clearColor: Vec4(0.2, 0.3, 0.5, 1)))
+                world.spawn(Transform(position: Vec3(0, -0.5, 0), scale: Vec3(12, 1, 12)), MeshRenderer(mesh: .cube))
+                world.spawn(Transform(position: Vec3(-1.5, 0.8, 0)), MeshRenderer(mesh: .sphere, material: shiny))
+                world.spawn(Transform(position: Vec3(1.5, 0.5, 0)), MeshRenderer(mesh: .cube, material: triplanar))
+                world.propagateTransforms()
+                let target = try device.makeRenderTarget(RenderTargetDescriptor(width: 128, height: 96, multisampled: false))
+                var pixels: [UInt8]?
+                for _ in 0..<3 {
+                    try frames.run { frame in
+                        renderer.prepare(world: world, engine: host)
+                        renderer.renderShadows(frame: frame)
+                        frame.renderPass(into: target, clearColor: host.clearColor) { pass in renderer.draw(pass) }
+                        device.readBack(target) { pixels = $0.pixels }
+                    }
+                }
+                device.waitIdle()
+                // The plain materials draw with it; the triplanar one doesn't.
+                #expect(renderer.litePipelineCount == (lite ? 1 : 0), "\(device.backend)")
+                pictures[lite, default: [:]]["\(device.backend)"] = try #require(pixels)
+            }
+        }
+        for (backend, full) in pictures[false] ?? [:] {
+            let lite = try #require(pictures[true]?[backend])
+            let different = stride(from: 0, to: full.count, by: 4).filter { i in (0..<3).contains { abs(Int(full[i + $0]) - Int(lite[i + $0])) > 1 } }.count
+            #expect(different == 0, "\(backend): \(different) pixels differ with mesh_lite")
+        }
+    }
+
     /// Below `minimumInstances` the frame skips GPU culling and draws the CPU's batches.
     @Test func smallScenesSkipGPUCulling() throws {
         try TestDevices.forEachBackend { device, frames in

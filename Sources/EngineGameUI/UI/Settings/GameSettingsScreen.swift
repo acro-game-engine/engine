@@ -41,9 +41,9 @@ public struct GameSettings: Settings, Sendable {
     /// Phones: Low, aiming at the screen's full rate (120 Hz where it has it). On an Adreno 710
     /// (Snapdragon 6 Gen 1, 2400x1080) High at full resolution took 31 ms of GPU a frame.
     public static let defaultQuality = 0
-    /// Phones: 75%, the most dynamic resolution renders at; it goes lower while the GPU can't
+    /// Phones: 100%, the most dynamic resolution renders at; it goes lower while the GPU can't
     /// keep up with the screen (`EngineConfig.dynamicResolution`).
-    public static let defaultRenderScale: Float = 0.75
+    public static let defaultRenderScale: Float = 1
     #else
     public static let defaultQuality = 2
     public static let defaultRenderScale: Float = 1

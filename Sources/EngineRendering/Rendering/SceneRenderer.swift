@@ -148,6 +148,12 @@ public final class SceneRenderer {
     private var maskShader: ShaderSource?
     /// mesh.vert with mesh_lite.frag (`PipelineKey.lite`), loaded on first use.
     private var liteShader: ShaderSource?
+    /// False draws everything with the full shaders (tests compare the two).
+    var usesLiteShader = true
+    /// Replaces `quality.shadowFilterTaps` (tests use phones' single tap on desktops).
+    var shadowFilterTaps: Int?
+    /// Pipelines made with mesh_lite.frag so far.
+    var litePipelineCount: Int { pipelines.keys.filter(\.lite).count }
     /// Octahedral impostors' shaders (mesh_impostor.vert / .frag), loaded with the first impostor.
     private var impostorShader: ShaderSource?
     /// Impostors' depth pipelines by variant (mesh_shadow_impostor.vert / .frag).
@@ -509,13 +515,21 @@ public final class SceneRenderer {
         /// `skinned`, `painted`, `wind`, `probes` or `weather`.
         var impostor: Bool = false
         /// mesh_lite.frag: mesh.frag without the screen-space lighting and contact shadow lookups,
-        /// for plain meshes (none of the other variants) in frames that have neither.
+        /// triplanar mapping, worn edges, baked surfaces, planar reflections, shadow filters wider
+        /// than one tap and local-light shadows, for plain meshes (none of the other variants) of
+        /// materials without them, in passes that have none (phones' Low quality).
         var lite: Bool = false
 
         /// None of the variants that pick their own shader.
         var isPlain: Bool {
             !alphaTested && !skinned && graph == nil && !painted && !wind && fur == nil && !probes && !skin && !weather && !impostor
         }
+    }
+
+    /// Whether `material` can draw with mesh_lite.frag: none of what it leaves out (MESH_LITE in
+    /// mesh_surface.glsl) is used.
+    static func isLite(_ material: Material) -> Bool {
+        material.triplanar == nil && material.edgeWear == nil && !material.bakedSurface
     }
 
     /// The pipeline variant a batch of `material` draws with, in the transparent pass when `blending`.
@@ -908,7 +922,8 @@ public final class SceneRenderer {
         }
         impostorToLight = setup.toLight
         setup.shadows = ShadowSetup.build(light: found?.light, toLight: setup.toLight, focus: focus, lights: &punctualLights,
-                                          items: prep.items, quality: quality, showCascades: showsShadowCascades)
+                                          items: prep.items, quality: quality, showCascades: showsShadowCascades,
+                                          filterTaps: shadowFilterTaps)
         stats.shadows = setup.shadows?.stats ?? ShadowStats()
         return setup
     }
@@ -1465,8 +1480,12 @@ public final class SceneRenderer {
         bindScreenSpace(in: pass)
         bindWeather(in: pass)
         let weatherSurfaces = weatherState.surfacesActive && uniforms.weather != .zero
-        // Neither screen-space lighting nor contact shadows this frame: plain meshes use mesh_lite.
-        let liteFrame = uniforms.screenSpace.x < 0.5 && uniforms.shadows.info.y < 0.5
+        // Neither screen-space lighting, contact shadows nor a planar reflection in this pass, and
+        // shadows of one tap (no disk, no tent) with no shadowed spot or point lights: plain meshes of
+        // lite materials use mesh_lite.
+        let shadows = uniforms.shadows
+        let liteFrame = uniforms.screenSpace.x < 0.5 && shadows.info.y < 0.5 && reflection == nil
+            && shadows.local.z == 0 && shadows.atlas.z == 0 && shadows.info.z == 0 && shadows.info.w == 0
         var current: (pipeline: PipelineKey, material: Int, skin: Int)?
         for (batches, blending) in [(list.opaque, false), (list.transparent, true)] {
             if blending, drawProbeSpheres(in: pass, reversedZ: reversedZ, encoded: encodesSky) { current = nil }
@@ -1497,7 +1516,7 @@ public final class SceneRenderer {
                     key.probes = false
                     key.weather = false
                 }
-                key.lite = liteFrame && key.isPlain
+                key.lite = usesLiteShader && liteFrame && key.isPlain && Self.isLite(materials[batch.material].material)
                 if current?.pipeline != key {
                     var made = pipeline(key)
                     if made == nil && key.painted {

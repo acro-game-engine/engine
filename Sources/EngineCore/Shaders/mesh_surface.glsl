@@ -254,6 +254,22 @@ vec2 motionVector(vec4 current, vec4 previous) {
     return (previous.xy / previous.w - current.xy / current.w) * vec2(0.5, -0.5);
 }
 
+// mesh_lite.frag (MESH_LITE) is for materials without triplanar mapping, worn edges, a baked
+// surface or a planar reflection, in frames whose shadows take one tap and have no shadowed
+// spot or point lights (SceneRenderer picks it; shadows.glsl): that code is left out, not just
+// skipped. Skipped code still holds registers: on an Adreno 710 it made the lit pass take 70%
+// longer for materials that don't use any of it.
+#ifdef MESH_LITE
+#define MATERIAL_TRIPLANAR false
+#define MATERIAL_EDGE_WEAR false
+#define MATERIAL_BAKED false
+#define MATERIAL_PLANAR_REFLECTION false
+#else
+#define MATERIAL_TRIPLANAR (material.triplanar.x > 0.0)
+#define MATERIAL_EDGE_WEAR (material.uvRow1.w > 0.5)
+#define MATERIAL_BAKED (material.flags.w < -0.5)
+#define MATERIAL_PLANAR_REFLECTION (material.flags.w > 0.5 && frame.reflectionExtra.z > 0.5)
+#endif
 #include "shadows.glsl"
 #include "contact_shadows.glsl"
 #include "screen_space.glsl"
@@ -614,7 +630,7 @@ void main() {
 #else
     vec2 uv = vec2(dot(material.uvRow0.xy, vUV) + material.uvRow0.z, dot(material.uvRow1.xy, vUV) + material.uvRow1.z);
     // Triplanar looks project every texture from the object-space position instead (triplanarSetup).
-    bool triplanar = material.triplanar.x > 0.0;
+    bool triplanar = MATERIAL_TRIPLANAR;
     vec4 texel;
     if (triplanar) {
         triplanarSetup();
@@ -641,7 +657,7 @@ void main() {
     }
     float edgeWear = 0.0;
     vec2 edgeSurface = vec2(0.0);
-    if (material.uvRow1.w > 0.5) {
+    if (MATERIAL_EDGE_WEAR) {
         vec3 edgeColor;
         edgeWear = edgeWearMask(edgeColor, edgeSurface);
         // The worn surface keeps half the texture's detail (fresh material is more even).
@@ -663,7 +679,7 @@ void main() {
     // occlusion slot holds the full mesh's normal in this mesh's tangent space (RGB, the same frame
     // as below) and its occlusion (A), read with the mesh's own UVs. That normal is the surface the
     // look's normal map (triplanar or not) is then applied over.
-    bool baked = material.flags.w < -0.5;
+    bool baked = MATERIAL_BAKED;
     vec4 bakedTexel = vec4(0.5, 0.5, 1.0, 1.0);
     if (baked) {
         bakedTexel = texture(sampler2D(occlusionMap, materialSampler), vUV);
@@ -868,7 +884,7 @@ void main() {
             irradiance = hemisphere(n);
             reflected = mix(hemisphere(reflect(-v, sn)), irradiance, roughness);
         }
-        if (material.flags.w > 0.5 && frame.reflectionExtra.z > 0.5) reflected = planarReflected(reflected, n, ng, roughness);
+        if (MATERIAL_PLANAR_REFLECTION) reflected = planarReflected(reflected, n, ng, roughness);
         vec3 specularAmbient = f0 * dfg.x + dfg.y;
         vec3 ambient = ((vec3(1.0) - specularAmbient) * diffuseColor * irradiance + specularAmbient * reflected) * ao;
         color = direct + ambient;
@@ -883,7 +899,7 @@ void main() {
                 vec3 sky = frame.environment.x > 0.5 ? environmentRadiance(reflect(-v, sn), roughness)
                     : mix(hemisphere(reflect(-v, sn)), irradiance, roughness);
                 probeRefl = probeReflection(sky, vWorldPos, reflect(-v, sn), roughness);
-                if (material.flags.w > 0.5 && frame.reflectionExtra.z > 0.5) probeRefl = planarReflected(probeRefl, n, ng, roughness);
+                if (MATERIAL_PLANAR_REFLECTION) probeRefl = planarReflected(probeRefl, n, ng, roughness);
             }
             color += ((vec3(1.0) - specularAmbient) * diffuseColor * (probeIrr - irradiance) + specularAmbient * (probeRefl - reflected)) * ao;
             ambientIrradiance = probeIrr;

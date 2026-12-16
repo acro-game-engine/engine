@@ -58,11 +58,12 @@ public struct EngineConfig: Sendable {
     /// `defaultDynamicResolution`; `ENGINE_DYNAMIC_RESOLUTION=0|1` overrides it.
     public var dynamicResolution: DynamicResolution? = EngineConfig.defaultDynamicResolution
     #if os(iOS) || os(Android)
-    /// Phones: Low at up to 75% of the screen's pixels, with dynamic resolution holding the
+    /// Phones: Low at up to the screen's full resolution, with dynamic resolution holding the
     /// display's rate (the same as `GameSettings`' defaults). On a Snapdragon 6 Gen 1 (Adreno 710,
-    /// 2400x1080, 120 Hz) that holds 120 FPS; High at full resolution needed 31 ms of GPU a frame.
+    /// 2400x1080, 120 Hz) SampleGame holds 120 FPS at full resolution (6.2 ms of GPU a frame);
+    /// High needed 31 ms.
     public static let defaultQuality = RenderQuality.low
-    public static let defaultRenderResolution = RenderResolution.scaled(1 / 0.75)
+    public static let defaultRenderResolution = RenderResolution.native
     public static let defaultDynamicResolution: DynamicResolution? = DynamicResolution()
     #else
     public static let defaultQuality = RenderQuality.high

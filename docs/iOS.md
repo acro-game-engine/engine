@@ -90,7 +90,7 @@ which needs the exported Info.plist's `CADisableMinimumFrameDurationOnPhone`, an
 flagships and many mid-range phones), else 60. A phone screen has more pixels than a phone GPU
 fills that fast, so the defaults differ from the desktop's:
 
-- **Quality Low, render scale 75%** (`EngineConfig.defaultQuality`, `.defaultRenderResolution`,
+- **Quality Low, render scale 100%** (`EngineConfig.defaultQuality`, `.defaultRenderResolution`,
   `GameSettings.defaultQuality`, `.defaultRenderScale`). The player can change both in the
   settings menu.
 - **Dynamic resolution** (`EngineConfig.dynamicResolution`, `Engine.dynamicResolution`,
@@ -105,14 +105,19 @@ fills that fast, so the defaults differ from the desktop's:
   scale unless it's set to 1.
 
 Low on phones also filters the sun's shadow with a single hardware 2x2 tap
-(`RenderQuality.shadowFilterTaps`), skips GPU culling in scenes with fewer than 128 instances to
-test (`GPUCullingSettings.minimumInstances`), and, like Low anywhere, draws plain meshes with
-mesh_lite.frag, which leaves out the screen-space lighting and contact shadow lookups.
+(`RenderQuality.shadowFilterTaps`) and skips GPU culling in scenes with fewer than 128 instances
+to test (`GPUCullingSettings.minimumInstances`). Then plain meshes draw with mesh_lite.frag,
+which leaves out what such frames and most materials don't use: screen-space lighting, contact
+shadows, wider shadow filters, spot and point light shadows, triplanar mapping, worn edges,
+baked surfaces and planar reflections. Skipped code still costs a phone GPU registers; leaving
+it out nearly halved the lit pass on an Adreno 710. Materials that use any of it, and frames
+with those effects, draw with the full shaders. A scaled scene is drawn into the window with
+blit_upscale.frag (one bilinear tap) rather than blit.frag (which can also box-filter down).
 
 On a moto g stylus 5G (2024; Snapdragon 6 Gen 1, Adreno 710, 2400x1080 at 120 Hz) SampleGame
-holds 120 FPS at the 75% cap: 6.9 ms of GPU time a frame. At full resolution Low needs 8.6 ms
-(about 117 FPS). At the desktop defaults (High, full resolution) it ran at 30 FPS with 31 ms of
-GPU time a frame.
+holds 120 FPS at full resolution: 5.8 ms of GPU time a frame, so dynamic resolution never steps
+in. At the desktop defaults (High, full resolution) it ran at 30 FPS with 31 ms of GPU time a
+frame.
 
 ### Audio
 

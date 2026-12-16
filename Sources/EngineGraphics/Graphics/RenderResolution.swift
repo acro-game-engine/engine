@@ -152,4 +152,10 @@ package struct BlitConstants: BitwiseCopyable {
         outputSize = SIMD2(Int32(rect.width), Int32(rect.height))
         imageSize = SIMD2(Int32(image.width), Int32(image.height))
     }
+
+    /// blit.frag's one-bilinear-tap case (the image no larger than the rectangle, and not 1:1),
+    /// which the backends draw with blit_upscale.frag.
+    package var upscales: Bool {
+        imageSize != outputSize && imageSize.x <= outputSize.x && imageSize.y <= outputSize.y
+    }
 }

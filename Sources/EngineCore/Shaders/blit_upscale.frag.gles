@@ -1,0 +1,19 @@
+#version 300 es
+// Generated from blit_upscale.frag by Scripts/compile-shaders.sh — do not edit.
+// Edit the GLSL and rerun the script (needs glslc and spirv-cross).
+// spirv-fnv1a64: f782d339ce89f41b
+// glsl-fnv1a64: f06257ad2f0711fd
+// acro-sampler acro_t1_0 1 0 1 0 0
+precision highp float;
+precision highp int;
+
+uniform highp sampler2D acro_t1_0;
+
+layout(location = 0) out vec4 _9;
+in vec2 acro_v0;
+
+void main()
+{
+    _9 = vec4(texture(acro_t1_0, acro_v0).xyz, 1.0);
+}
+

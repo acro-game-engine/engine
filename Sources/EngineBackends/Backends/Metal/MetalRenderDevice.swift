@@ -227,6 +227,8 @@ package final class MetalRenderDevice: RenderDevice {
     private let linearSampler: MTLSamplerState
     private let samplerCache = SamplerCache<MetalSampler>()
     private var blitPipeline: MetalPipeline!
+    /// blit_upscale.frag: the blit when the image is no larger than the window (one bilinear tap).
+    private var blitUpscalePipeline: MetalPipeline!
     /// FSR 1 upscale pass, rendering into `UpscaleTargets.output`.
     private var easuPipeline: MTLRenderPipelineState!
     /// FSR 1 sharpen pass (also the plain copy after MetalFX), rendering into the window.
@@ -415,6 +417,8 @@ package final class MetalRenderDevice: RenderDevice {
         blit.depthTest = false
         blit.depthWrite = false
         blitPipeline = try makePipeline(blit) as? MetalPipeline
+        blit.shader = try ShaderSource.load(vertex: "blit", fragment: "blit_upscale", bundle: .engineResources)
+        blitUpscalePipeline = try makePipeline(blit) as? MetalPipeline
 
         var rcas = PipelineDescriptor(shader: try ShaderSource.load(named: "fsr_rcas", bundle: .engineResources), vertexLayout: .none)
         rcas.cullMode = .none
@@ -976,10 +980,11 @@ package final class MetalRenderDevice: RenderDevice {
                 originX: 0, originY: 0, width: Double(frame.windowSize.width), height: Double(frame.windowSize.height),
                 znear: 0, zfar: 1))
         } else {
-            metalPass.setPipeline(blitPipeline)
+            let constants = BlitConstants(image: image, window: frame.windowSize)
+            metalPass.setPipeline(constants.upscales ? blitUpscalePipeline : blitPipeline)
             metalPass.encoder.setFragmentTexture(scene.resolved, index: 0)
             metalPass.encoder.setFragmentSamplerState(linearSampler, index: 0)
-            metalPass.setPushConstants(BlitConstants(image: image, window: frame.windowSize))
+            metalPass.setPushConstants(constants)
             metalPass.draw(vertexCount: 3)
         }
         return pass

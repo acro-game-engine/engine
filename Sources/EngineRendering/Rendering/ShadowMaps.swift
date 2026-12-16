@@ -538,7 +538,7 @@ struct ShadowSetup {
     /// `shadowExtent` in front of the eye), and the selected local lights' maps (their
     /// `shadowSlot`s are set here). Nil if nothing casts shadows.
     static func build(light: DirectionalLight?, toLight: Vec3, focus: Focus, lights: inout [PunctualLight],
-                      items: [RenderItem], quality: RenderQuality, showCascades: Bool) -> ShadowSetup? {
+                      items: [RenderItem], quality: RenderQuality, showCascades: Bool, filterTaps: Int? = nil) -> ShadowSetup? {
         let inverse = focus.view.inverse
         let eye = Vec3(inverse.c3.x, inverse.c3.y, inverse.c3.z)
         let forward = normalize(-Vec3(inverse.c2.x, inverse.c2.y, inverse.c2.z))
@@ -576,7 +576,7 @@ struct ShadowSetup {
                        Float(layout.spotSize) / atlasSize.x, Float(layout.spotSize) / atlasSize.y)
         u.faces = Vec4(Float(layout.faceSize) / atlasSize.x, Float(layout.faceSize) / atlasSize.y,
                        LocalLightShadows.borderScale(size: layout.faceSize), 0)
-        u.local = Vec4(localNormalOffset, localDepthBias, Float(quality.shadowFilterTaps), quality.shadowFilterSoftness)
+        u.local = Vec4(localNormalOffset, localDepthBias, Float(filterTaps ?? quality.shadowFilterTaps), quality.shadowFilterSoftness)
         u.depthRow = Vec4(forward, -dot(forward, eye))
 
         // Directional light.

@@ -4,6 +4,27 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.26.2] - 2026-12-16
+
+Android performance, continued (Snapdragon 6 Gen 1, Adreno 710, SampleGame at Low): the lit pass
+takes 46% less GPU time (18.1 to 9.7 ms at 3600x1620), and phones now render at full resolution
+by default. SampleGame holds 120 FPS at 2400x1080 with 5.8 ms of GPU time a frame.
+
+### Changed
+
+- mesh_lite.frag also leaves out triplanar mapping, worn edges, baked surfaces, planar
+  reflections, shadow filters wider than one tap and spot and point light shadows (MESH_LITE in
+  mesh_surface.glsl and shadows.glsl). `SceneRenderer` picks it for plain meshes of materials
+  without those (`isLite`) in passes without them: phones' Low quality, not desktop Low (its
+  4-tap shadow disk). The code was skipped at runtime before, but still cost registers: triplanar
+  alone made the lit pass 60% slower on an Adreno 710.
+- Phones default to a 100% render scale (`GameSettings.defaultRenderScale`,
+  `EngineConfig.defaultRenderResolution`), up from 75%. Dynamic resolution still lowers it when
+  the GPU can't keep up.
+- A scaled scene is drawn into the window with blit_upscale.frag (one bilinear tap) on Vulkan
+  and Metal. blit.frag's downscaling box filter held registers the upscale doesn't need: the
+  window pass took 1.15 ms at 2400x1080 on an Adreno 710, now 0.64.
+
 ## [1.26.1] - 2026-12-16
 
 Android performance, measured on a Snapdragon 6 Gen 1 (Adreno 710) with SampleGame at the phone
