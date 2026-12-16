@@ -1,4 +1,4 @@
-#if canImport(Darwin) || canImport(Glibc)
+#if (canImport(Darwin) && !os(iOS)) || canImport(Glibc)  // Like WorldService: not on iOS.
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking

@@ -1,5 +1,7 @@
 #if canImport(AppKit)
 import AppKit
+#elseif os(iOS)
+import UIKit
 #elseif ENGINE_VULKAN
 import CGLFW
 #endif
@@ -16,6 +18,11 @@ public enum Clipboard {
             NSPasteboard.general.clearContents()
             if let newValue { NSPasteboard.general.setString(newValue, forType: .string) }
         }
+    }
+    #elseif os(iOS)
+    public static var string: String? {
+        get { UIPasteboard.general.string }
+        set { UIPasteboard.general.string = newValue }
     }
     #elseif ENGINE_VULKAN
     /// Needs the engine's window to exist (GLFW must be initialized).

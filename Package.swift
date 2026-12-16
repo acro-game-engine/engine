@@ -41,6 +41,9 @@ let vulkanEnabled = !headlessBuild
 var backendDependencies: [Target.Dependency] = []
 var engineSwiftSettings: [SwiftSetting] = []
 var vulkanTargets: [Target] = []
+// The platforms the Vulkan backend (and GLFW windows) exist on. iOS uses Metal and UIKitWindow
+// (docs/iOS.md).
+let vulkanPlatforms: [Platform] = [.macOS, .linux, .windows]
 
 if vulkanEnabled {
     #if os(Windows)
@@ -64,8 +67,11 @@ if vulkanEnabled {
         ),
     ]
     #endif
-    backendDependencies += ["CVulkan", "CGLFW"]
-    engineSwiftSettings.append(.define("ENGINE_VULKAN"))
+    // Not on iOS: the manifest is evaluated on the macOS host, so `#if os(macOS)` above is true
+    // for an iOS build too; platform conditions keep Vulkan and GLFW to the desktop platforms.
+    backendDependencies += [.target(name: "CVulkan", condition: .when(platforms: vulkanPlatforms)),
+                            .target(name: "CGLFW", condition: .when(platforms: vulkanPlatforms))]
+    engineSwiftSettings.append(.define("ENGINE_VULKAN", .when(platforms: vulkanPlatforms)))
 }
 
 // Windows: point the compiler and linker at the Vulkan SDK ($VULKAN_SDK\Include, \Lib), GLFW
@@ -296,6 +302,11 @@ let wasmSpikeTargets: [Target] = wasmBuild
        .executableTarget(name: "WebGPUSmoke", dependencies: ["EngineRendering", "EngineMeshBuild", "EngineUI", "EngineBackends"] + webDependencies,
                          path: "Spikes/WebGPUSmoke", exclude: ["web"], swiftSettings: wasmFoundationSettings)]
     : []
+// iOS smoke test: a scene with UI, touches and the safe area, started with Engine.runApp (see
+// Spikes/IOSSmoke/main.swift, Scripts/ios-sim-smoke.sh, docs/iOS.md). ENGINE_IOS_SMOKE=1 adds it.
+let iosSmokeTargets: [Target] = ProcessInfo.processInfo.environment["ENGINE_IOS_SMOKE"] != nil
+    ? [.executableTarget(name: "IOSSmoke", dependencies: ["Engine"], path: "Spikes/IOSSmoke")]
+    : []
 // Codec, PNG/zlib and layout checks whose output must match between a native and a wasm32 build
 // (see Spikes/WasmPortabilityCheck/main.swift). ENGINE_WASM_CHECK=1 adds it to a native build.
 // The NetZone tool (native only: sockets). Its zone logic is NetZoneKit, which the browser client shares.
@@ -307,7 +318,7 @@ let wasmCheckTargets: [Target] = wasmBuild || ProcessInfo.processInfo.environmen
 
 let package = Package(
     name: "Acro",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         .library(name: "Engine", type: engineProductType, targets: engineDLLs ? ["Engine"] : engineModules),
         .library(name: "EngineMCP", targets: ["EngineMCP"]),
@@ -315,7 +326,7 @@ let package = Package(
     ] + databaseProducts + botProducts + wasiFoundationProducts,
     dependencies: webPackages + cryptoPackages + databasePackages,
     // `as [Target]`: without it Swift 6.0's type checker gives up on this expression.
-    targets: vulkanTargets + databaseTargets + botTargets + wasmSpikeTargets + wasmCheckTargets + netZoneTargets + wasiFoundationTargets + quicTargets + ([
+    targets: vulkanTargets + databaseTargets + botTargets + wasmSpikeTargets + iosSmokeTargets + wasmCheckTargets + netZoneTargets + wasiFoundationTargets + quicTargets + ([
         zlibModule,
         // Vendored stb_truetype (public domain): font parsing, kerning and SDF glyph rasterization.
         .target(name: "CStbTrueType"),

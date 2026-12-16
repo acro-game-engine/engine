@@ -29,6 +29,26 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
   bindings too. `.ui` widget types `virtualStick`, `virtualButton` and `touchArea` (fields `emulates`,
   `deadzone`). `UIContext` hands touches to them and makes the first other touch the pointer
   (`touchesDrivePointer`). Tests: `TouchInputTests`.
+- iOS runtime (docs/iOS.md): the `Engine` product builds for iOS 17+ devices and the Simulator
+  (`platforms` gains `.iOS(.v17)`). Metal draws into `UIKitWindow` (a full-screen `UIWindow` with a
+  `CAMetalLayer`, status bar and home indicator hidden), with multi-touch (`Input.touches`; the UI's
+  pointer follows the first free touch), CoreMotion device motion, hardware keyboards, the software
+  keyboard for `startTextInput`, GameController gamepads, rotation and app life cycle (rendering
+  pauses in the background; touches are cancelled when the app deactivates). UIKit owns the run
+  loop: `Engine.runApp { ... }` starts the app and runs a frame per `CADisplayLink` refresh, and an
+  exported game's `GamePlayer.main(module:)` does so on iOS. `Engine.safeAreaInsets`
+  (`SafeAreaInsets`, points) reports the area clear of the notch and home indicator (zero
+  elsewhere). Audio uses AVAudioEngine with an `AVAudioSession` (`AVAudioEngineDevice.sessionCategory`,
+  `.ambient` by default) and restarts after interruptions; `Clipboard` uses `UIPasteboard`.
+  `Scripts/ios-sim-smoke.sh` builds an app (the `Spikes/IOSSmoke` scene, or a game's player with
+  its pack), runs it in the Simulator and takes a screenshot.
+
+### Changed
+
+- iOS builds leave out what iOS can't run: Vulkan and GLFW (target dependencies conditioned to
+  macOS, Linux and Windows), miniaudio's device output (`CAudio` stubs it; AVAudioEngine is used),
+  MetalFX in the Simulator (its upscalers report unsupported), `WorldService` (it starts
+  processes), and secondary windows. User data lives in the app container's Application Support.
 
 ## [1.25.3] - 2026-12-15
 

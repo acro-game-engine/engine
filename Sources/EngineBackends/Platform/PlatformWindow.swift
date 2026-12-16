@@ -54,12 +54,34 @@ package protocol PlatformWindow: AnyObject {
     func makeSecondaryWindow(title: String, width: Int, height: Int, input: Input) throws -> PlatformWindow?
     /// Brings the window to the front and gives it the keyboard.
     func activate()
+    /// The insets, in points, of the area clear of rounded corners, notches and the home
+    /// indicator (iOS); zero elsewhere.
+    var safeAreaInsets: SafeAreaInsets { get }
 }
 
 extension PlatformWindow {
     package func setAppMenuItems(_ items: [AppMenuItem]) {}
     package func makeSecondaryWindow(title: String, width: Int, height: Int, input: Input) throws -> PlatformWindow? { nil }
     package func activate() {}
+    package var safeAreaInsets: SafeAreaInsets { .zero }
+}
+
+/// Insets of the area that is safe from the screen's rounded corners, notch or Dynamic Island and
+/// home indicator, in window points (`Engine.safeAreaInsets`). Zero on desktops and in browsers.
+public struct SafeAreaInsets: Equatable, Sendable {
+    public var top: Float
+    public var left: Float
+    public var bottom: Float
+    public var right: Float
+
+    public init(top: Float = 0, left: Float = 0, bottom: Float = 0, right: Float = 0) {
+        self.top = top
+        self.left = left
+        self.bottom = bottom
+        self.right = right
+    }
+
+    public static let zero = SafeAreaInsets()
 }
 
 #if canImport(AppKit)

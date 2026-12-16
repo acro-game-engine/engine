@@ -917,7 +917,7 @@ public final class DedicatedServer {
         guard method == "GET" || method == "HEAD" else {
             return .init(status: 405, body: "{\"error\":\"GET only\"}")
         }
-        let (route, query) = WorldService.split(path)
+        let (route, query) = ServerPath.split(path)
         switch route {
         case "/metrics":
             return .init(status: 200, contentType: MetricsRegistry.contentType, body: metrics.render())
