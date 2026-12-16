@@ -4,6 +4,32 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- Touch and gyro input (Roadmap 14C; docs/Gameplay.md "Touch, gestures and gyro", Tools.md
+  "Touch and gyro input"). **Gestures:** `Input.gestures` recognizes taps, double taps, long presses,
+  swipes (with a direction), one-finger drags and two-finger pinch / twist / pan over the touches
+  nothing claimed (`TouchGestureRecognizer`, `TouchGestureSettings` via `Input.gestureSettings`);
+  `Input.screenSize` (the engine sets it from the window), `claimTouch` / `isTouchClaimed` /
+  `unclaimedTouches`, and `InputEvent.touch` / `.deviceMotion` to inject touches and motion.
+  `InputStep` takes `touch`, `touchTo` and `finger`. **Input actions:** `InputSource.touch(TouchInput,
+  TouchRegion)` (press, tap, doubleTap, longPress, swipe directions, drag; in a screen region:
+  "touch.tap@right", "touch.press@0.5,0,0.5,1") and `.virtualButton(name)` ("virtual.jump"), which
+  `.input` keymaps accept too; `VectorBinding.virtualStick(name:)`; a `deltas` list of `DeltaBinding`s
+  (mouse, touch drag, look area, pinch, twist, two-finger pan, stick rate, device gyro, gamepad gyro)
+  read with `InputActions.delta(_:)`; `InputActions.update(_:dt:)`; listening binds taps and swipes.
+  `InputBindings` decodes files without any of its lists and writes `deltas` only when there are some.
+  **Gyro:** `GyroSettings` (sensitivity, vertical scale, invert X / Y, deadzone, smoothing,
+  orientation) and `GyroAim`; `GamepadMotion` on `GamepadSnapshot` / `Gamepad.motion`, read from
+  GameController's `GCMotion` on Apple platforms (sensors switched on for pads that need it).
+  **On-screen controls:** EngineUI `VirtualJoystick` (fixed or floating), `VirtualButton` and
+  `TouchLookArea` (`TouchControl`, `TouchControlWidget`, `TouchControlDriver`, `VirtualStickMath`)
+  claim their touches and report by name (`Input.setVirtualStick` / `setVirtualButton` /
+  `addVirtualLook`); emulating a gamepad stick or button, they drive that stick's or button's
+  bindings too. `.ui` widget types `virtualStick`, `virtualButton` and `touchArea` (fields `emulates`,
+  `deadzone`). `UIContext` hands touches to them and makes the first other touch the pointer
+  (`touchesDrivePointer`). Tests: `TouchInputTests`.
+
 ## [1.25.3] - 2026-12-15
 
 ### Fixed

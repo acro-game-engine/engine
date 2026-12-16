@@ -42,7 +42,11 @@ the playtest's scene, plays it from the start, runs the steps and returns the re
   scene's visual scripts (their graphs' `actions`) and from `playtest.start {actions}`.
 - `input.gamepad {button | axis + value, duration?, down?}` drives a virtual gamepad. Game code
   sees it in `Input.gamepads` as "Playtest Pad".
-- `input.inject {steps}` plays raw keys, mouse and text, as before.
+- `input.inject {steps}` plays raw keys, mouse and text, as before, and touches: `{touch: [x, y]}`
+  taps a finger there, `{touch: [x, y], down: true}` puts it down, `{touchTo: [x, y]}` moves it and
+  `{touch: [x, y], down: false}` lifts it (`finger`: 0, 1… for pinches). `input.state` lists the
+  fingers down and the gestures of the last frame; `play.touchSimulation` turns the Game view's
+  mouse into a finger for people trying a touch game.
 - `input.clear` drops all scheduled input and releases everything held.
 
 ### Assertions

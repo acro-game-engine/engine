@@ -159,6 +159,14 @@ public final class UIContext {
     private var firstPointerPosition: Vec2?
     private var pointerHasMoved = false
 
+    /// The first touch that lands on no on-screen control acts as the mouse pointer with the
+    /// left button down (taps press buttons, drags move sliders), and a widget it lands on claims it.
+    public var touchesDrivePointer = true
+    /// The touch acting as the pointer (`touchesDrivePointer`).
+    private var pointerTouchID: Int?
+    /// Hands touches to the touch controls in the tree.
+    private let touchControls = TouchControlDriver()
+
     private var gameOwnsPointer = false
     private var captureButton: MouseButton?
     private var buttonsDown = Set<MouseButton>()
@@ -186,9 +194,12 @@ public final class UIContext {
         modifiers = input.modifiers
         layoutIfNeeded()
 
+        let touches = input.touches.isEmpty && pointerTouchID == nil && !touchControls.isActive ? [] : mappedTouches(input, zoom: zoom)
+        if !touches.isEmpty || touchControls.isActive { touchControls.update(roots: [root] + overlays, touches: touches, input: input) }
+
         var mouse = input.mousePosition
         if let pointerMapping { mouse = pointerMapping(mouse) ?? Vec2(-1e6, -1e6) }
-        pointerMoved(to: mouse / zoom)
+        if pointerTouchID == nil { pointerMoved(to: mouse / zoom) }
         for button in MouseButton.allCases {
             let pressed = input.wasPressed(button), released = input.wasReleased(button)
             if pressed && released && input.isDown(button) {
@@ -200,6 +211,7 @@ public final class UIContext {
             }
         }
         if input.scrollDelta != .zero { scrolled(by: input.scrollDelta) }
+        if touchesDrivePointer, !touches.isEmpty || pointerTouchID != nil { updateTouchPointer(touches, input: input) }
 
         if ownsTextInput && input.isTextInputActive {
             for event in input.textEvents {
@@ -217,6 +229,53 @@ public final class UIContext {
         syncTextInput(input)
         layoutIfNeeded()
         updateTooltip()
+    }
+
+    // MARK: Touch
+
+    /// This frame's touches in the context's points (dropped where `pointerMapping` says the
+    /// point isn't over this UI).
+    private func mappedTouches(_ input: Input, zoom: Float) -> [Touch] {
+        input.touches.compactMap { touch in
+            var t = touch
+            if let pointerMapping {
+                guard let position = pointerMapping(touch.position) else { return nil }
+                t.startPosition = pointerMapping(touch.startPosition) ?? position
+                t.delta = position - (pointerMapping(touch.position - touch.delta) ?? position)
+                t.position = position
+            }
+            t.position /= zoom
+            t.startPosition /= zoom
+            t.delta /= zoom
+            return t
+        }
+    }
+
+    /// The pointer follows the first touch no control took (`touchesDrivePointer`).
+    private func updateTouchPointer(_ touches: [Touch], input: Input) {
+        if let id = pointerTouchID {
+            guard let touch = touches.first(where: { $0.id == id }) else {
+                pointerTouchID = nil
+                pointerButton(.left, down: false)
+                return
+            }
+            pointerMoved(to: touch.position)
+            if touch.phase.isFinished {
+                pointerTouchID = nil
+                pointerButton(.left, down: false)
+            }
+            return
+        }
+        guard let touch = touches.first(where: { $0.phase == .began && !input.isTouchClaimed($0.id) }) else { return }
+        pointerTouchID = touch.id
+        pointerMoved(to: touch.position)
+        pointerButton(.left, down: true)
+        // On a widget: the UI has it, so gestures and game touch bindings leave it alone.
+        if !gameOwnsPointer { input.claimTouch(touch.id) }
+        if touch.phase.isFinished {
+            pointerTouchID = nil
+            pointerButton(.left, down: false)
+        }
     }
 
     /// Lets go of `input` before the context is dropped or hidden: clears focus and capture,

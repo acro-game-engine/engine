@@ -290,7 +290,8 @@ public final class Keybinds {
         trackDevice(input)
         // Inputs down now; presses are the ones that weren't. Tracked while listening or off too,
         // so a key still held when a rebind ends (or the map changes) doesn't fire.
-        let nowDown = Self.sourcesDown(input, threshold: pressThreshold)
+        var nowDown = Self.sourcesDown(input, threshold: pressThreshold)
+        for source in touchSources where source.value(in: input) >= pressThreshold { nowDown.insert(source) }
         let newlyDown = nowDown.subtracting(sourcesDown)
         sourcesDown = nowDown
         if listening != nil {
@@ -424,6 +425,12 @@ public final class Keybinds {
 
     private func rebuildIndex() {
         byPart.removeAll()
+        touchSources = Array(Set(map.allBindings.flatMap { $0.keybind.parts }.filter {
+            switch $0 {
+            case .touch, .virtualButton: true
+            default: false
+            }
+        })).sorted { $0.encoded < $1.encoded }
         toggleActions = Set(map.actions.filter { $0.pressMode == .toggle }.map(\.id))
         toggledOn.formIntersection(toggleActions)
         for (index, action) in map.actions.enumerated() {
@@ -551,6 +558,7 @@ public final class Keybinds {
             case .mouseButton(let button): return input.wasPressed(button)
             case .gamepadButton(let button): return button != cancelPadButton && input.gamepads.contains { $0.wasPressed(button) }
             case .gamepadAxis: return state.pending?.source != source && !(sourcesListenedDown.contains(source))
+            case .touch, .virtualButton: return false
             }
         }.sorted { $0.encoded < $1.encoded }
         sourcesListenedDown = downNow
@@ -615,6 +623,8 @@ public final class Keybinds {
     }
 
     private var sourcesListenedDown = Set<InputSource>()
+    /// The touch gestures and on-screen buttons the map binds (they are read only when bound).
+    private var touchSources: [InputSource] = []
 
     /// Every key, mouse button, pad button and axis direction down now.
     static func sourcesDown(_ input: Input, threshold: Float) -> Set<InputSource> {
@@ -624,6 +634,8 @@ public final class Keybinds {
         for pad in input.gamepads {
             for button in GamepadButton.allCases where pad.isDown(button) { result.insert(.gamepadButton(button)) }
         }
+        // On-screen buttons that emulate pad buttons (VirtualControls.swift).
+        for button in GamepadButton.allCases where input.isVirtualPadButtonDown(button) { result.insert(.gamepadButton(button)) }
         for axis in GamepadAxis.allCases {
             for side in [AxisSide.positive, .negative] {
                 let source = InputSource.gamepadAxis(axis, side)

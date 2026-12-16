@@ -63,7 +63,7 @@ extension InputSource {
     public var isGamepad: Bool {
         switch self {
         case .gamepadButton, .gamepadAxis: true
-        case .key, .mouseButton: false
+        case .key, .mouseButton, .touch, .virtualButton: false
         }
     }
 

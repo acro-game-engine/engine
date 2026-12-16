@@ -128,6 +128,12 @@ public final class Input {
     var injectedPointer: Vec2?
     /// Touches and device motion (InputTouch.swift).
     var touchState = TouchState()
+    /// Gestures over the unclaimed touches (TouchGestures.swift), run by `endEvents()`.
+    var gestureRecognizer = TouchGestureRecognizer()
+    /// Virtual sticks, buttons and look areas on the screen this frame (VirtualControls.swift).
+    var virtualControls = VirtualControlState()
+    /// The clock touches are stamped with, seconds (tests replace it).
+    var touchClock: () -> Double = { Double(monotonicNanoseconds()) / 1e9 }
 
     /// An input no window fills yet: `Engine` has one (`engine.input`); make others for input
     /// that only injected events drive (the editor's play mode, tests).
@@ -275,7 +281,8 @@ public final class Input {
         buttonsReleased.removeAll(keepingCapacity: true)
         gamepadEvents.removeAll(keepingCapacity: true)
         for pad in gamepads { pad.beginFrame() }
-        touchState.beginFrame(now: Double(monotonicNanoseconds()) / 1e9)
+        touchState.beginFrame(now: touchClock())
+        virtualControls.beginFrame()
     }
 
     /// Platforms report the state of every connected gamepad once per frame. Pads are matched by
@@ -302,6 +309,9 @@ public final class Input {
     public func endEvents() {
         if let injectedPointer { mousePosition = injectedPointer }
         mouseDelta = motion.endFrame(position: mousePosition, captured: capture.isActive)
+        let claimed = touchState.claimed
+        gestureRecognizer.update(touches: claimed.isEmpty ? touchState.touches : touchState.touches.filter { !claimed.contains($0.id) },
+                                 now: touchClock())
     }
 
     /// Platforms report the motion of every mouse-move event, in points (used while captured).

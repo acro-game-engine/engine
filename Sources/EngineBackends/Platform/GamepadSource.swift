@@ -70,9 +70,26 @@ final class GameControllerSource: GamepadSource {
                 id: ids[key]!, name: controller.vendorName ?? "Gamepad", buttons: buttons,
                 leftStick: Vec2(pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value),
                 rightStick: Vec2(pad.rightThumbstick.xAxis.value, pad.rightThumbstick.yAxis.value),
-                leftTrigger: pad.leftTrigger.value, rightTrigger: pad.rightTrigger.value))
+                leftTrigger: pad.leftTrigger.value, rightTrigger: pad.rightTrigger.value,
+                motion: Self.motion(of: controller)))
         }
         ids = ids.filter { live.contains($0.key) }
+        return result
+    }
+
+    /// The pad's gyro and accelerometer (DualSense, DualShock 4, Switch Pro, Joy-Con), switching
+    /// the sensors on for pads that need it (they cost battery, so they start off). nil without a gyro.
+    static func motion(of controller: GCController) -> GamepadMotion? {
+        guard let motion = controller.motion else { return nil }
+        if motion.sensorsRequireManualActivation && !motion.sensorsActive { motion.sensorsActive = true }
+        guard motion.hasRotationRate else { return nil }
+        let r = motion.rotationRate
+        var result = GamepadMotion(rotationRate: Vec3(Float(r.x), Float(r.y), Float(r.z)))
+        if motion.hasGravityAndUserAcceleration {
+            let g = motion.gravity, a = motion.userAcceleration
+            result.gravity = Vec3(Float(g.x), Float(g.y), Float(g.z))
+            result.userAcceleration = Vec3(Float(a.x), Float(a.y), Float(a.z))
+        }
         return result
     }
 }
