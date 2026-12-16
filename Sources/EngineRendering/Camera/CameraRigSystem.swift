@@ -265,6 +265,17 @@ public final class CameraRigSystem {
             c.orbit += Vec2(-input.mouseDelta.x * sx, input.mouseDelta.y * sy) * rig.mouseSensitivity
         }
         c.zoom = actions.value(rig.zoomAction) * rig.zoomSpeed * dt + input.scrollDelta.y * rig.zoomSpeed * 0.01
+        if rig.touchOrbit {
+            // Gestures leave out touches an on-screen control or the UI took (Input.claimTouch).
+            let gestures = input.gestures
+            if let drag = gestures.drag, gestures.pinch == nil {
+                c.orbit += Vec2(-drag.delta.x * sx, drag.delta.y * sy) * rig.touchSensitivity
+            }
+            if let pinch = gestures.pinch, pinch.scaleDelta > 0 {
+                // Spreading the fingers by 10% moves in about half a second's worth of zoom.
+                c.zoom += (pinch.scaleDelta - 1) * rig.zoomSpeed * 5
+            }
+        }
         c.recenter = actions.wasPressed(rig.recenterAction)
         return c
     }

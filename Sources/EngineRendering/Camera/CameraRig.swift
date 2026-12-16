@@ -108,6 +108,8 @@ public struct CameraRig: Component, Equatable, Sendable {
          "mouseOrbit": FieldHints(tooltip: "Mouse motion orbits while the mouse is captured or the right button is held"),
          "orbitSpeed": FieldHints(range: 0...1000, step: 5, tooltip: "Degrees per second at full stick"),
          "mouseSensitivity": FieldHints(range: 0...5, step: 0.01, tooltip: "Degrees per point of mouse motion"),
+         "touchOrbit": FieldHints(tooltip: "A one-finger drag orbits and a two-finger pinch zooms (touch screens)"),
+         "touchSensitivity": FieldHints(range: 0...5, step: 0.01, tooltip: "Degrees per point of one-finger drag"),
          "zoomSpeed": FieldHints(range: 0...100, step: 0.1, tooltip: "Meters per second at full zoom axis"),
          "isLive": FieldHints(readOnly: true, tooltip: "Written by the system: this rig drives the camera"),
          "blendWeight": FieldHints(readOnly: true, tooltip: "Written by the system: how far the blend to this rig is (1: done)"),
@@ -177,6 +179,11 @@ public struct CameraRig: Component, Equatable, Sendable {
     public var mouseOrbit: Bool
     public var orbitSpeed: Float
     public var mouseSensitivity: Float
+    /// A one-finger drag (`Input.gestures.drag`, touches no on-screen control or UI took) orbits,
+    /// and a two-finger pinch zooms.
+    public var touchOrbit: Bool
+    /// Degrees per point of one-finger drag.
+    public var touchSensitivity: Float
     public var zoomSpeed: Float
     public var invertX: Bool
     public var invertY: Bool
@@ -204,7 +211,8 @@ public struct CameraRig: Component, Equatable, Sendable {
                 pullInTime: Float = 0.04, easeOutTime: Float = 0.5,
                 positionDamping: Vec3? = nil, rotationDamping: Vec2? = nil,
                 inputEnabled: Bool = true, orbitAction: String = "look", zoomAction: String = "zoom", recenterAction: String = "recenter",
-                mouseOrbit: Bool = true, orbitSpeed: Float = 150, mouseSensitivity: Float = 0.2, zoomSpeed: Float = 4,
+                mouseOrbit: Bool = true, orbitSpeed: Float = 150, mouseSensitivity: Float = 0.2,
+                touchOrbit: Bool = true, touchSensitivity: Float = 0.3, zoomSpeed: Float = 4,
                 invertX: Bool = false, invertY: Bool = false) {
         self.mode = mode
         self.target = target
@@ -247,6 +255,8 @@ public struct CameraRig: Component, Equatable, Sendable {
         self.mouseOrbit = mouseOrbit
         self.orbitSpeed = orbitSpeed
         self.mouseSensitivity = mouseSensitivity
+        self.touchOrbit = touchOrbit
+        self.touchSensitivity = touchSensitivity
         self.zoomSpeed = zoomSpeed
         self.invertX = invertX
         self.invertY = invertY
@@ -285,7 +295,7 @@ public struct CameraRig: Component, Equatable, Sendable {
         case distance, minDistance, maxDistance, shoulderOffset, yaw, pitch, minPitch, maxPitch, autoRecenter, recenterDelay, recenterTime
         case headBob, headBobFrequency, rotateTarget, sideDirection, deadZone, lookAhead, lookAheadTime
         case collision, collisionRadius, collisionMask, pullInTime, easeOutTime, positionDamping, rotationDamping
-        case inputEnabled, orbitAction, zoomAction, recenterAction, mouseOrbit, orbitSpeed, mouseSensitivity, zoomSpeed, invertX, invertY
+        case inputEnabled, orbitAction, zoomAction, recenterAction, mouseOrbit, orbitSpeed, mouseSensitivity, touchOrbit, touchSensitivity, zoomSpeed, invertX, invertY
         case isLive, blendWeight, cameraPosition, probeStart, probeEnd, probeHit
     }
 
@@ -314,7 +324,8 @@ public struct CameraRig: Component, Equatable, Sendable {
         try readOptional(.positionDamping, &positionDamping); try readOptional(.rotationDamping, &rotationDamping)
         try read(.inputEnabled, &inputEnabled); try read(.orbitAction, &orbitAction); try read(.zoomAction, &zoomAction)
         try read(.recenterAction, &recenterAction); try read(.mouseOrbit, &mouseOrbit); try read(.orbitSpeed, &orbitSpeed)
-        try read(.mouseSensitivity, &mouseSensitivity); try read(.zoomSpeed, &zoomSpeed); try read(.invertX, &invertX)
+        try read(.mouseSensitivity, &mouseSensitivity); try read(.touchOrbit, &touchOrbit)
+        try read(.touchSensitivity, &touchSensitivity); try read(.zoomSpeed, &zoomSpeed); try read(.invertX, &invertX)
         try read(.invertY, &invertY)
         try read(.isLive, &isLive); try read(.blendWeight, &blendWeight); try read(.cameraPosition, &cameraPosition)
         try read(.probeStart, &probeStart); try read(.probeEnd, &probeEnd); try read(.probeHit, &probeHit)
@@ -344,6 +355,7 @@ public struct CameraRig: Component, Equatable, Sendable {
         try c.encode(zoomAction, forKey: .zoomAction); try c.encode(recenterAction, forKey: .recenterAction)
         try c.encode(mouseOrbit, forKey: .mouseOrbit); try c.encode(orbitSpeed, forKey: .orbitSpeed)
         try c.encode(mouseSensitivity, forKey: .mouseSensitivity); try c.encode(zoomSpeed, forKey: .zoomSpeed)
+        try c.encode(touchOrbit, forKey: .touchOrbit); try c.encode(touchSensitivity, forKey: .touchSensitivity)
         try c.encode(invertX, forKey: .invertX); try c.encode(invertY, forKey: .invertY)
         try c.encode(isLive, forKey: .isLive); try c.encode(blendWeight, forKey: .blendWeight)
         try c.encode(cameraPosition, forKey: .cameraPosition); try c.encode(probeStart, forKey: .probeStart)

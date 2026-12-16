@@ -96,6 +96,10 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
   environment), and `input=debug` logs each touch. `ACRO_BUILD_JOBS` limits an export's parallel
   compile jobs. Tests: `AndroidExportTests`.
 
+- `CameraRig` orbits from touch: a one-finger drag orbits (`touchOrbit`, on by default;
+  `touchSensitivity` degrees per point) and a two-finger pinch zooms, over touches no on-screen
+  control or UI took.
+
 ### Changed
 
 - iOS builds leave out what iOS can't run: Vulkan and GLFW (target dependencies conditioned to

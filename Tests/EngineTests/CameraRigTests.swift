@@ -194,6 +194,35 @@ import Testing
         #expect(abs(length(scene.cameraPosition - Vec3(0, 1.6, 0)) - 3) < 0.05)
     }
 
+    @Test func oneFingerDragOrbitsAndPinchZooms() {
+        let scene = Scene(rig: CameraRig(shoulderOffset: .zero, autoRecenter: false, collision: false, rotationDamping: .zero))
+        scene.step()
+        let pivot = Vec3(0, 1.6, 0)
+        let before = scene.cameraPosition
+        func frame(_ events: [InputEvent]) {
+            scene.input.beginFrame()
+            for event in events { scene.input.inject(event) }
+            scene.input.endEvents()
+            scene.world.update(dt: 1.0 / 60)
+        }
+        // One finger dragged 100 points right over a few frames orbits the camera.
+        frame([.touch(id: 0, phase: .began, position: Vec2(100, 100))])
+        for x in stride(from: Float(120), through: 200, by: 20) { frame([.touch(id: 0, phase: .moved, position: Vec2(x, 100))]) }
+        frame([.touch(id: 0, phase: .ended, position: Vec2(200, 100))])
+        let after = scene.cameraPosition
+        let turned = acosf(min(dot(normalize(before - pivot), normalize(after - pivot)), 1)) * 180 / .pi
+        #expect(turned > 10 && turned < 35, "\(turned)")
+        let distance = length(after - pivot)
+        // Two fingers spreading apart zoom in.
+        frame([.touch(id: 0, phase: .began, position: Vec2(300, 200)), .touch(id: 1, phase: .began, position: Vec2(400, 200))])
+        for step in 1...5 {
+            let d = Float(step) * 10
+            frame([.touch(id: 0, phase: .moved, position: Vec2(300 - d, 200)), .touch(id: 1, phase: .moved, position: Vec2(400 + d, 200))])
+        }
+        frame([.touch(id: 0, phase: .ended, position: Vec2(250, 200)), .touch(id: 1, phase: .ended, position: Vec2(450, 200))])
+        #expect(length(scene.cameraPosition - pivot) < distance - 0.5, "\(length(scene.cameraPosition - pivot)) vs \(distance)")
+    }
+
     @Test func firstPersonLooksFromTheEyesAndBobsWhileWalking() {
         let scene = Scene(rig: CameraRig(mode: .firstPerson))
         scene.step()
