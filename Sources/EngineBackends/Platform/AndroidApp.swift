@@ -57,6 +57,17 @@ package enum AndroidApp {
         installCallbacks(activity)
         watchMainQueue()
         acro_android_set_immersive(activity)
+        requestMaxRefreshRate()
+    }
+
+    /// The display's refresh rate the app asked for (its highest at the current resolution: 120 Hz
+    /// on phones that have it, where Android otherwise keeps apps at 60); 0 until known.
+    package private(set) static var refreshRate: Float = 0
+
+    private static func requestMaxRefreshRate() {
+        guard let activity else { return }
+        refreshRate = acro_android_request_max_refresh_rate(activity)
+        if refreshRate > 0 { EngineLog.info("Android: display refresh \(Int(refreshRate.rounded())) Hz", category: .engine) }
     }
 
     // MARK: Callbacks
@@ -105,7 +116,10 @@ package enum AndroidApp {
     private static func setResumed(_ resumed: Bool) {
         isResumed = resumed
         window?.lifecycleChanged()
-        if resumed, let activity { acro_android_set_immersive(activity) }
+        if resumed, let activity {
+            acro_android_set_immersive(activity)
+            requestMaxRefreshRate()
+        }
         AndroidFrameDriver.update()
     }
 

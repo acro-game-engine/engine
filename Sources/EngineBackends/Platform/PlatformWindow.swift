@@ -58,6 +58,9 @@ package protocol PlatformWindow: AnyObject {
     /// The insets, in points, of the area clear of rounded corners, notches and the home
     /// indicator (iOS), or the display cutout and system bars (Android); zero elsewhere.
     var safeAreaInsets: SafeAreaInsets { get }
+    /// The display's refresh rate in Hz: the most frames a second it shows (120 on phones with
+    /// such screens). nil where the window doesn't know (desktop windows).
+    var displayRefreshRate: Double? { get }
 }
 
 extension PlatformWindow {
@@ -65,6 +68,7 @@ extension PlatformWindow {
     package func makeSecondaryWindow(title: String, width: Int, height: Int, input: Input) throws -> PlatformWindow? { nil }
     package func activate() {}
     package var safeAreaInsets: SafeAreaInsets { .zero }
+    package var displayRefreshRate: Double? { nil }
 }
 
 /// Insets of the area that is safe from the screen's rounded corners, notch or Dynamic Island and

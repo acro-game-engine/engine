@@ -43,6 +43,10 @@ void acro_android_set_soft_keyboard(ANativeActivity *activity, int visible);
 /// shows them for a moment), draws under the display cutout, keeps the screen on.
 void acro_android_set_immersive(ANativeActivity *activity);
 
+/// Asks for the display's highest refresh rate at its current resolution (the window's
+/// `preferredDisplayModeId`); returns it in Hz, or 0 when it couldn't be read.
+float acro_android_request_max_refresh_rate(ANativeActivity *activity);
+
 /// The insets, in pixels, of the area clear of the display cutout and any system bars still on
 /// screen (WindowInsets through JNI): top, left, bottom, right. Returns 0 (and zeros) when the
 /// window isn't attached yet.

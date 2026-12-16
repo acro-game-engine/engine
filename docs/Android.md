@@ -174,6 +174,13 @@ device has them. The emulator's SwiftShader (`-gpu swiftshader_indirect`) is Vul
 CPU. It renders correctly but slowly (a few frames a second at 1080x2400 in a debug build). Phones
 have ASTC rather than BC, so cook packs with `--gpu astc`.
 
+The app asks for the display's highest refresh rate (the window's `preferredDisplayModeId`, at
+the current resolution). Without that, Android keeps apps at 60 Hz even on 90 and 120 Hz screens.
+The rate is `Engine.displayRefreshRate`, and the log says `Android: display refresh 120 Hz`.
+
+Frame rate on phones: see "Phone defaults and dynamic resolution" in docs/iOS.md (the same on
+both).
+
 ### Audio
 
 miniaudio's Android backends (AAudio, else OpenSL ES), loaded at run time, as on Linux. Nothing

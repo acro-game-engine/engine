@@ -62,6 +62,7 @@ package final class AndroidWindow: PlatformWindow, VulkanSurfaceProvider {
     package var contentScale: Float { scale }
 
     package var safeAreaInsets: SafeAreaInsets { insets }
+    package var displayRefreshRate: Double? { AndroidApp.refreshRate > 0 ? Double(AndroidApp.refreshRate) : nil }
 
     package func pollEvents(into input: Input) {
         if cancelTouchesPending {

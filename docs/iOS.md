@@ -83,6 +83,31 @@ Creating an `Engine` outside `runApp` throws, because there is no window scene y
   pauses, because Metal can't render there. It resumes in the foreground; the first frame's `dt`
   is clamped to 0.25 s, as after any stall. When the scene disconnects, the main loop ends.
 
+### Phone defaults and dynamic resolution
+
+Phones (iOS and Android) aim for the screen's full rate: 120 FPS on 120 Hz screens (ProMotion,
+which needs the exported Info.plist's `CADisableMinimumFrameDurationOnPhone`, and most Android
+flagships and many mid-range phones), else 60. A phone screen has more pixels than a phone GPU
+fills that fast, so the defaults differ from the desktop's:
+
+- **Quality Low, render scale 75%** (`EngineConfig.defaultQuality`, `.defaultRenderResolution`,
+  `GameSettings.defaultQuality`, `.defaultRenderScale`). The player can change both in the
+  settings menu.
+- **Dynamic resolution** (`EngineConfig.dynamicResolution`, `Engine.dynamicResolution`,
+  `DynamicResolution`). While the GPU takes more than 85% of the refresh interval
+  (`gpuBudget`), the engine lowers the render scale, in 5% steps, down to `minimumScale` (50%
+  of the screen's width and height). When there's room again, it raises the scale back toward
+  the requested one, more slowly. `targetFrameRate` holds a fixed rate instead of the display's.
+  A `.fixed` render resolution is left alone. `Engine.dynamicResolutionScale` reads the current
+  share. Changes are logged at debug level under `rendering`
+  (`Dynamic resolution: 56% (1350x608) for 120 FPS`). `ENGINE_DYNAMIC_RESOLUTION=0|1` turns it
+  off or on anywhere, desktops included. Screenshot runs (`ENGINE_SCREENSHOT`) keep the full
+  scale unless it's set to 1.
+
+On a moto g stylus 5G (2024; Snapdragon 6 Gen 1, Adreno 710, 2400x1080 at 120 Hz) SampleGame
+holds 119 FPS: about 7 ms of GPU time a frame at 56% of the screen. At the desktop defaults
+(High, full resolution) it ran at 30 FPS with 31 ms of GPU time a frame.
+
 ### Audio
 
 `AVAudioEngineDevice` is the default device, as on macOS. On iOS it first sets up the app's

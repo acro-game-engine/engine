@@ -75,6 +75,9 @@ package final class UIKitWindow: NSObject, PlatformWindow {
 
     package var contentScale: Float { Float(view.window?.screen.nativeScale ?? window.screen.nativeScale) }
 
+    /// The screen's top rate: 120 on ProMotion iPhones (Info.plist's
+    /// `CADisableMinimumFrameDurationOnPhone` lets apps use it), else 60.
+    package var displayRefreshRate: Double? { (UIKitApp.windowScene?.screen.maximumFramesPerSecond).map(Double.init) }
     package var safeAreaInsets: SafeAreaInsets {
         let insets = view.safeAreaInsets
         return SafeAreaInsets(top: Float(insets.top), left: Float(insets.left), bottom: Float(insets.bottom), right: Float(insets.right))

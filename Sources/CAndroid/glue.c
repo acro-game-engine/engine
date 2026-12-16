@@ -189,6 +189,74 @@ void acro_android_set_immersive(ANativeActivity *activity) {
     clear_exception(env);
 }
 
+/* Asks for the display's highest refresh rate at its current resolution: the window's
+   `preferredDisplayModeId` (API 23), which Android honors over its default 60 Hz for apps that
+   don't ask. Returns that refresh rate (Hz), or 0 when it couldn't be read. */
+float acro_android_request_max_refresh_rate(ANativeActivity *activity) {
+    JNIEnv *env = main_env(activity);
+    if (!env) return 0;
+    float best_rate = 0;
+    jobject act = activity->clazz;
+    jclass activity_class = (*env)->GetObjectClass(env, act);
+    jmethodID get_wm = (*env)->GetMethodID(env, activity_class, "getWindowManager", "()Landroid/view/WindowManager;");
+    jobject wm = get_wm ? (*env)->CallObjectMethod(env, act, get_wm) : NULL;
+    clear_exception(env);
+    jobject display = NULL;
+    if (wm) {
+        jclass wm_class = (*env)->GetObjectClass(env, wm);
+        jmethodID get_display = (*env)->GetMethodID(env, wm_class, "getDefaultDisplay", "()Landroid/view/Display;");
+        display = get_display ? (*env)->CallObjectMethod(env, wm, get_display) : NULL;
+        clear_exception(env);
+    }
+    if (!display) return 0;
+    jclass display_class = (*env)->GetObjectClass(env, display);
+    jmethodID get_mode = (*env)->GetMethodID(env, display_class, "getMode", "()Landroid/view/Display$Mode;");
+    jmethodID get_modes = (*env)->GetMethodID(env, display_class, "getSupportedModes", "()[Landroid/view/Display$Mode;");
+    jobject current = get_mode ? (*env)->CallObjectMethod(env, display, get_mode) : NULL;
+    jobjectArray modes = get_modes ? (jobjectArray)(*env)->CallObjectMethod(env, display, get_modes) : NULL;
+    clear_exception(env);
+    if (!current || !modes) return 0;
+    jclass mode_class = (*env)->GetObjectClass(env, current);
+    jmethodID mode_id = (*env)->GetMethodID(env, mode_class, "getModeId", "()I");
+    jmethodID mode_rate = (*env)->GetMethodID(env, mode_class, "getRefreshRate", "()F");
+    jmethodID mode_width = (*env)->GetMethodID(env, mode_class, "getPhysicalWidth", "()I");
+    jmethodID mode_height = (*env)->GetMethodID(env, mode_class, "getPhysicalHeight", "()I");
+    if (!mode_id || !mode_rate || !mode_width || !mode_height) { clear_exception(env); return 0; }
+    jint width = (*env)->CallIntMethod(env, current, mode_width), height = (*env)->CallIntMethod(env, current, mode_height);
+    jint best_id = (*env)->CallIntMethod(env, current, mode_id);
+    best_rate = (*env)->CallFloatMethod(env, current, mode_rate);
+    jsize count = (*env)->GetArrayLength(env, modes);
+    for (jsize i = 0; i < count; i++) {
+        jobject mode = (*env)->GetObjectArrayElement(env, modes, i);
+        if (!mode) continue;
+        if ((*env)->CallIntMethod(env, mode, mode_width) == width && (*env)->CallIntMethod(env, mode, mode_height) == height) {
+            float rate = (*env)->CallFloatMethod(env, mode, mode_rate);
+            if (rate > best_rate + 0.5f) { best_rate = rate; best_id = (*env)->CallIntMethod(env, mode, mode_id); }
+        }
+        (*env)->DeleteLocalRef(env, mode);
+    }
+    clear_exception(env);
+    jobject window = NULL;
+    decor_view(env, act, &window);
+    clear_exception(env);
+    if (window) {
+        jclass window_class = (*env)->GetObjectClass(env, window);
+        jmethodID get_attributes = (*env)->GetMethodID(env, window_class, "getAttributes", "()Landroid/view/WindowManager$LayoutParams;");
+        jmethodID set_attributes = (*env)->GetMethodID(env, window_class, "setAttributes", "(Landroid/view/WindowManager$LayoutParams;)V");
+        jobject attributes = get_attributes ? (*env)->CallObjectMethod(env, window, get_attributes) : NULL;
+        if (attributes && set_attributes) {
+            jclass params_class = (*env)->GetObjectClass(env, attributes);
+            jfieldID preferred = (*env)->GetFieldID(env, params_class, "preferredDisplayModeId", "I");
+            if (preferred) {
+                (*env)->SetIntField(env, attributes, preferred, best_id);
+                (*env)->CallVoidMethod(env, window, set_attributes, attributes);
+            }
+        }
+    }
+    clear_exception(env);
+    return best_rate;
+}
+
 static jint call_int(JNIEnv *env, jobject object, const char *name) {
     if (!object) return 0;
     jclass cls = (*env)->GetObjectClass(env, object);

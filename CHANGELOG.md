@@ -98,6 +98,14 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 - `CameraRig` orbits from touch: a one-finger drag orbits (`touchOrbit`, on by default;
   `touchSensitivity` degrees per point) and a two-finger pinch zooms, over touches no on-screen
   control or UI took.
+- Dynamic resolution (`DynamicResolution`, `EngineConfig.dynamicResolution`,
+  `Engine.dynamicResolution`, `.dynamicResolutionScale`, `.effectiveRenderResolution`;
+  `ENGINE_DYNAMIC_RESOLUTION=0|1`). It lowers the render scale while the GPU can't keep up with
+  the display, down to 50% of the screen, and raises it back when there's room. On by default on
+  phones.
+- `Engine.displayRefreshRate`: the display's rate in Hz on iOS and Android. Android apps ask for
+  the display's highest refresh rate (`preferredDisplayModeId`); Android otherwise keeps them at
+  60 Hz.
 - Android: `debug.acro.env` (a system property) and `acro.env` (a file in the app's external files
   folder) set engine variables at launch, such as `ENGINE_QUALITY`, `ENGINE_RESOLUTION`,
   `ENGINE_SCREENSHOT` or `ENGINE_PROFILE_TRACE`. The app's working directory is its internal storage
@@ -106,10 +114,12 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ### Changed
 
-- Phones (iOS, Android) default to Medium quality at a 60% render scale (`GameSettings.defaultQuality`,
-  `.defaultRenderScale`, `EngineConfig.defaultQuality`, `.defaultRenderResolution`). On a Snapdragon
-  6 Gen 1 (Adreno 710, 2400x1080) the desktop defaults (High, full resolution) needed 31 ms of GPU
-  time a frame; these need 13.5 ms and hold 60 FPS.
+- Phones (iOS, Android) aim for the screen's full rate (120 FPS on 120 Hz screens): they default
+  to Low quality at a 75% render scale, with dynamic resolution on (`GameSettings.defaultQuality`,
+  `.defaultRenderScale`, `EngineConfig.defaultQuality`, `.defaultRenderResolution`,
+  `.defaultDynamicResolution`; docs/iOS.md "Phone defaults and dynamic resolution"). On a
+  Snapdragon 6 Gen 1 (Adreno 710, 2400x1080 at 120 Hz) SampleGame holds 119 FPS; the desktop
+  defaults (High, full resolution) needed 31 ms of GPU time a frame.
 - iOS builds leave out what iOS can't run: Vulkan and GLFW (target dependencies conditioned to
   macOS, Linux and Windows), miniaudio's device output (`CAudio` stubs it; AVAudioEngine is used),
   MetalFX in the Simulator (its upscalers report unsupported), `WorldService` (it starts

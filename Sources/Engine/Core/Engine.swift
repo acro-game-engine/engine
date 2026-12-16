@@ -53,13 +53,21 @@ public struct EngineConfig: Sendable {
     /// Quality preset (overridable with `ENGINE_QUALITY=low|medium|high|ultra`). Defaults to
     /// `defaultQuality`.
     public var quality: RenderQuality
+    /// Lowers the render scale when the GPU can't keep up with the display, and raises it back
+    /// (`DynamicResolution`); nil renders at `renderResolution` always. Defaults to
+    /// `defaultDynamicResolution`; `ENGINE_DYNAMIC_RESOLUTION=0|1` overrides it.
+    public var dynamicResolution: DynamicResolution? = EngineConfig.defaultDynamicResolution
     #if os(iOS) || os(Android)
-    /// Phones: medium at 60% of the screen's pixels (the same as `GameSettings`' defaults).
-    public static let defaultQuality = RenderQuality.medium
-    public static let defaultRenderResolution = RenderResolution.scaled(1 / 0.6)
+    /// Phones: Low at up to 75% of the screen's pixels, with dynamic resolution holding the
+    /// display's rate (the same as `GameSettings`' defaults). On a Snapdragon 6 Gen 1 (Adreno 710,
+    /// 2400x1080, 120 Hz) that holds 120 FPS; High at full resolution needed 31 ms of GPU a frame.
+    public static let defaultQuality = RenderQuality.low
+    public static let defaultRenderResolution = RenderResolution.scaled(1 / 0.75)
+    public static let defaultDynamicResolution: DynamicResolution? = DynamicResolution()
     #else
     public static let defaultQuality = RenderQuality.high
     public static let defaultRenderResolution = RenderResolution.native
+    public static let defaultDynamicResolution: DynamicResolution? = nil
     #endif
     /// MSAA samples for the screen pass (clamped to what the GPU supports). nil uses
     /// `quality.sampleCount`.
@@ -159,6 +167,18 @@ public final class Engine {
     /// Size the scene renders at. Changes take effect next frame; a size larger than
     /// `device.maxTextureSize`, or too big for the MSAA memory budget at the current sample
     /// count, is rejected (printed) and the previous value kept.
+    /// Lowers the render scale below `renderResolution` while the GPU can't keep up with the
+    /// display (`DynamicResolution`); nil turns it off (the scale goes back to 1).
+    public var dynamicResolution: DynamicResolution? {
+        didSet { if dynamicResolution == nil { dynamicController = DynamicResolutionController() } }
+    }
+    /// The share of `renderResolution`'s scale dynamic resolution renders at now (1: all of it).
+    public var dynamicResolutionScale: Float { dynamicResolution == nil ? 1 : dynamicController.scale }
+    var dynamicController = DynamicResolutionController()
+    /// `renderResolution` scaled by dynamic resolution: what this frame renders at.
+    public var effectiveRenderResolution: RenderResolution {
+        dynamicResolution == nil ? renderResolution : DynamicResolution.apply(dynamicController.scale, to: renderResolution)
+    }
     public var renderResolution: RenderResolution {
         didSet {
             if let error = validate(renderResolution) {
@@ -202,14 +222,14 @@ public final class Engine {
     /// Whether a temporal upscaler is in use this frame (selected, and the scene renders
     /// offscreen). Then `jitter` is nonzero and the scene pass has a motion-vector attachment.
     public var temporalUpscaling: Bool {
-        upscaler.isTemporal && renderResolution.size(window: window.framebufferSize) != nil
+        upscaler.isTemporal && effectiveRenderResolution.size(window: window.framebufferSize) != nil
     }
 
     /// This frame's sub-pixel projection jitter in render pixels (Halton 2, 3; see
     /// `TemporalJitter`), or zero without temporal upscaling. Apply it with `jittered(_:)`.
     public var jitter: Vec2 {
         let window = window.framebufferSize
-        guard upscaler.isTemporal, let render = renderResolution.size(window: window) else { return .zero }
+        guard upscaler.isTemporal, let render = effectiveRenderResolution.size(window: window) else { return .zero }
         let output = letterboxRect(image: render, window: window)
         let phases = TemporalJitter.phaseCount(renderWidth: render.width, outputWidth: output.width)
         return TemporalJitter.offset(frame: frameCount, phaseCount: phases)
@@ -340,6 +360,9 @@ public final class Engine {
     /// keep buttons and text inside it. Changes with rotation; read it each frame. Zero on
     /// desktops and in browsers.
     public var safeAreaInsets: SafeAreaInsets { window.safeAreaInsets }
+    /// The display's refresh rate in Hz (120 on phones with such screens); nil where the window
+    /// doesn't know (desktop windows).
+    public var displayRefreshRate: Double? { window.displayRefreshRate }
     private var overlay: DebugOverlay?
     private var uiRenderer: UIRenderer?
     /// The main loop's state from `start` on (nil before it).
@@ -421,10 +444,24 @@ public final class Engine {
         lastTitleUpdate = time
     }
 
+    /// Feeds the last GPU time to dynamic resolution. Screenshot runs keep the full scale (so
+    /// they're reproducible) unless `ENGINE_DYNAMIC_RESOLUTION=1` asked for it.
+    private func updateDynamicResolution() {
+        guard let settings = dynamicResolution else { return }
+        if automatedScreenshot != nil && !dynamicResolutionForced { return }
+        guard let base = DynamicResolution.baseScale(renderResolution) else { return }
+        let rate = settings.targetFrameRate ?? window.displayRefreshRate ?? 60
+        if dynamicController.update(gpuSeconds: stats.gpuTime, frameRate: rate, baseScale: base, settings: settings) {
+            let size = effectiveRenderResolution.size(window: window.framebufferSize) ?? window.framebufferSize
+            EngineLog.debug("Dynamic resolution: \(Int((base * dynamicController.scale * 100).rounded()))% (\(size.width)x\(size.height)) for \(Int(rate.rounded())) FPS", category: .rendering)
+        }
+    }
+    private var dynamicResolutionForced = false
+
     /// The size the scene renders at: the fixed or scaled render resolution, or the window's framebuffer.
     public var renderSize: (width: Int, height: Int) {
         let window = window.framebufferSize
-        return renderResolution.size(window: window) ?? window
+        return effectiveRenderResolution.size(window: window) ?? window
     }
 
     /// Render width / height. Use this for projection matrices.
@@ -457,6 +494,13 @@ public final class Engine {
             return resolution
         } ?? config.renderResolution
         renderResolution = resolution
+        switch ProcessInfo.processInfo.environment["ENGINE_DYNAMIC_RESOLUTION"] {
+        case "0"?: dynamicResolution = nil
+        case "1"?:
+            dynamicResolution = config.dynamicResolution ?? DynamicResolution()
+            dynamicResolutionForced = true
+        default: dynamicResolution = config.dynamicResolution
+        }
         let envUpscaler = ProcessInfo.processInfo.environment["ENGINE_UPSCALER"]
         let upscaler = try envUpscaler.map {
             guard let upscaler = Upscaler($0) else { throw GraphicsError("Invalid ENGINE_UPSCALER '\($0)'") }
@@ -767,6 +811,7 @@ public final class Engine {
             }
             stats.gpuTime = device.gpuFrameTime
             stats.gpuPassTimes = device.gpuPassTimes
+            updateDynamicResolution()
             stats.descriptorPools = device.descriptorPoolCount
 
             if let shot = automatedScreenshot, frameCount == shot.frame {
@@ -801,7 +846,7 @@ public final class Engine {
             #endif
 
             let framebufferSize = window.framebufferSize
-            let renderSize = renderResolution.size(window: framebufferSize)
+            let renderSize = effectiveRenderResolution.size(window: framebufferSize)
             let temporalInputs = nextTemporalInputs(renderSize: renderSize, window: framebufferSize)
             device.temporalInputs = temporalInputs
             let hdrFrame = postProcess != nil && postProcessor != nil
