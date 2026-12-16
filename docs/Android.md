@@ -2,9 +2,10 @@
 
 The `Engine` product cross-compiles for Android (arm64, API 28 and later), and games run there
 with Vulkan, multi-touch, device motion, gamepads, keyboards and audio. This page covers how the
-runtime works, the toolchain, what Android builds leave out, and the smoke script
-(`Scripts/android-emulator-smoke.sh`), which builds, packages and runs an APK on the emulator.
-Packaging for release (Gradle project, AAB, signing, the editor's Export dialog) builds on it.
+runtime works, the toolchain, what Android builds leave out, exporting a project as an APK or App
+Bundle (the editor's Export Game dialog, `game.build`, `Editor --build-game --platform android`), and
+the smoke script (`Scripts/android-emulator-smoke.sh`), which builds, packages and runs an APK on
+the emulator.
 
 ## Toolchain
 
@@ -27,6 +28,10 @@ Packaging for release (Gradle project, AAB, signing, the editor's Export dialog)
   `platform-tools` (adb) and, for the emulator, `emulator` and an arm64 system image
   (`system-images;android-35;google_apis;arm64-v8a`) with an AVD (`avdmanager create avd -n acro_phone
   -k "system-images;android-35;google_apis;arm64-v8a" -d pixel_8`). A JDK for apksigner/keytool.
+  build-tools 35 or later: `zipalign -P` (16 KB page alignment) is new there.
+- **bundletool**, for App Bundles only: `bundletool-all-<version>.jar` from
+  github.com/google/bundletool/releases (check it against the SHA-256 the release lists) into
+  `$ANDROID_HOME/bundletool/`, or `brew install bundletool`, or `BUNDLETOOL=<jar>`.
 
 ## Building
 
@@ -142,8 +147,9 @@ Everything runs on the app's main thread: the activity callbacks, the input queu
   and work with hardware keyboards and with soft keyboards that send key events (the emulator's,
   many others for Latin letters). Soft keyboards that commit whole words or compose (most CJK
   IMEs, swipe typing) send text through an `InputConnection`, and a NativeActivity has no view to
-  give them one. That text doesn't arrive. Proper IME support needs a small Java/Kotlin view (task
-  E's Gradle project can add one).
+  give them one. That text doesn't arrive. Proper IME support needs a small Java/Kotlin view: a
+  `NativeActivity` subclass with an `InputConnection`, which means `javac`/`d8` (or Gradle) in the
+  export and `hasCode="true"`. Not done yet (see "Exporting", What's left).
 - **Gamepads**: from input events (`AndroidGamepads`): `AKEYCODE_BUTTON_*` and d-pad keys from
   gamepad sources, sticks, triggers and the hat from joystick motion events, one pad per input
   device id. Gamepad motion sensors aren't read.
@@ -202,6 +208,12 @@ changed for Android. The smoke test logs the device it opened ("Default Playback
 output and error (`print`, `FileHandle.standardError`) go there too, as info lines:
 `adb logcat -s Acro`.
 
+Apps get no environment variables, so `ENGINE_LOG` can't be set for them. The system property
+`debug.acro.log` stands in for it: `adb shell setprop debug.acro.log input=debug` before launching
+(read once at launch; `setprop debug.acro.log ""` clears it). With `input=debug` the window logs each
+touch's start and end ("touch #0 began at 400, 205 pt"), which shows that taps reach the game.
+`Editor --build-game --platform android --run --log <spec>` sets it for the run.
+
 ## Left out on Android
 
 | What | Why | How |
@@ -222,6 +234,129 @@ output and error (`print`, `FileHandle.standardError`) go there too, as info lin
 Networking works: UDP, WebSocket, TLS, WebTransport and the HTTP client use Bionic's sockets
 (`canImport(Android)` beside `canImport(Glibc)`). Add `android.permission.INTERNET` to the
 manifest, as the smoke script does.
+
+## Exporting
+
+A project exports to Android like to any other platform: **Android** in the editor's Export Game
+dialog, `game.build {platform: "android"}`, or `Editor --build-game <project> --platform android`. It
+needs macOS or Linux with the toolchain above; without it the dialog's note and the error list what is
+missing and how to install it (`AndroidToolchain`). The result is `<out>/<Name>.apk` and/or
+`<Name>.aab` (default `Build/android`, `Build/android-debug` for debug builds), arm64-v8a, with
+textures cooked as ASTC (`CookPlatform.android`), and the pack beside it for inspection.
+
+```sh
+# Debug APK, installed and run on the acro_phone emulator (started headless when nothing is connected):
+# its log for 60 s, a screenshot, then the app stopped and the emulator shut down
+Editor --build-game ../samples/Projects/SampleGame --platform android --config debug \
+    --run --avd acro_phone --log input=debug --seconds 60 --screenshot /tmp/SampleGame.png --shutdown
+# Release APK and App Bundle signed with your key (passwords from the environment or the keychain)
+ACRO_ANDROID_KEYSTORE_PASSWORD=… Editor --build-game MyGame --platform android --format both \
+    --keystore ../keys/release.jks --key-alias upload
+# On a phone: its adb serial
+Editor --build-game MyGame --platform android --run --device R5CT1234ABC
+```
+
+What `GameExporterAndroid.swift` does:
+
+1. Cooks the pack and writes the generated player package (`.build/game-export-android/<Target>`):
+   a `.dynamic` library product, `lib<Target>Player.so`, whose only source exports
+   `acro_android_main` and calls `GamePlayer.androidMain` with the game module's entry points (no
+   `main.swift`). It links with `-z max-page-size=16384` (Google Play requires 16 KB page
+   alignment; the Swift SDK's runtime libraries and the NDK's libc++ are aligned so already). It's
+   built with `ENGINE_ANDROID=1 swift build --swift-sdk aarch64-unknown-linux-android28` and
+   swiftly's Swift (`SWIFT` overrides it), release by default. The first build compiles the engine
+   for Android: minutes. `ACRO_BUILD_JOBS=4` limits the parallel compile jobs of any export.
+2. Stages `lib/arm64-v8a/` (the library stripped of debug info with the NDK's `llvm-strip
+   --strip-debug`, then the Swift runtime libraries it needs, found by following `DT_NEEDED` with
+   `llvm-readelf -d` into the Swift SDK, and `libc++_shared.so`) and `assets/acro/` (the pack first,
+   region packs, the SPIR-V shaders and fonts of `Acro_EngineCore.bundle`, `manifest.txt` with a
+   stamp hashed from every file, so a new APK's files are extracted again).
+3. Writes AndroidManifest.xml (below) and, with `build.mobile.icon`, the launcher icon as
+   `res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png` (48 to 192 px), compiled with
+   `aapt2 compile`.
+4. APK: `aapt2 link` (manifest, assets with the pack stored, icon), the libraries added stored
+   (`zip -0`), `zipalign -P 16 4` (16 KB-aligned libraries, which Android maps from the APK:
+   `extractNativeLibs="false"`), then `apksigner sign` (v2/v3 signatures).
+5. App Bundle (`format: aab` or `both`, `--format`): `aapt2 link --proto-format`, the module laid out
+   as `manifest/`, `resources.pb`, `res/`, `assets/`, `lib/`, `bundletool build-bundle` (with a
+   BundleConfig that keeps libraries stored and 16 KB-aligned and the pack stored in the APKs Play
+   makes), then `jarsigner` with the same key. Running needs an APK: `run` with `aab` writes both.
+6. With **Run after export** / `run: true` / `--run`: picks the device (`--device` / `build.android.device`,
+   an adb serial; else the running emulator of `--avd`; else the only connected device; else it
+   starts an emulator, `--avd` or the first installed, with `-gpu swiftshader_indirect`, in a window
+   from the editor and headless from the CLI), wakes it, `adb install -r`, `am start` of
+   `android.app.NativeActivity`, and follows `adb logcat --pid` for the app (the Acro tag and the
+   system's warnings) into the editor's console (`Android: ...` lines) or the terminal. `--seconds`,
+   `--screenshot` and `--shutdown` make the CLI run end on its own.
+
+Verify an APK with `apksigner verify --verbose <apk>` and `zipalign -c -P 16 -v 4 <apk>`; an App Bundle
+with `bundletool validate --bundle=<aab>` (and `bundletool build-apks --bundle=<aab> --output=x.apks
+--connected-device` / `install-apks` to try it on a device).
+
+### The manifest
+
+From `build.mobile` (the same settings as iOS; docs/iOS.md "The app's settings"):
+
+| Manifest | From |
+| --- | --- |
+| `package` | `identifier` (default `dev.acro.<name>`); Android also wants no hyphens, each part starting with a letter and no Java keywords (`AndroidManifest.packageNameProblem`) |
+| `android:label` | `displayName` |
+| `android:versionName` | `version` |
+| `android:versionCode` | `build.android.versionCode`, else `buildNumber`: "7" is 7, a dotted one is major.minor.patch, up to 999 each ("1.2.3" is 1002003) |
+| `android:screenOrientation` | `orientation`: `sensorLandscape`, `sensorPortrait` or `fullUser` (both) |
+| `android:icon` | `icon` (`@mipmap/ic_launcher`) |
+
+`showsStatusBar` doesn't apply: the game always runs in immersive mode. The rest is fixed:
+`hasCode="false"` and NativeActivity with `android.app.lib_name` = `<Target>Player`, `configChanges`
+for every change (the newest flags when the platform `aapt2` links against knows them),
+`launchMode="singleTask"`, Vulkan 1.1 (`android.hardware.vulkan.version` 0x401000) required,
+touchscreen and gamepad optional, `INTERNET`, `extractNativeLibs="false"`, `appCategory="game"`,
+`debuggable="true"` in debug builds, `minSdkVersion` / `targetSdkVersion` from `build.android`
+(defaults 28 and the newest installed platform).
+
+### Signing and the other settings (`build.android`)
+
+| Field | Default | |
+| --- | --- | --- |
+| `keystore` | none | the release keystore (`.jks`/PKCS12), relative to the project or absolute; release builds are signed with it |
+| `keyAlias` | the keystore's first key | |
+| `keystorePasswordVariable` | `ACRO_ANDROID_KEYSTORE_PASSWORD` | the environment variable with the keystore's password |
+| `keyPasswordVariable` | `ACRO_ANDROID_KEY_PASSWORD` | the key's, if it differs from the keystore's |
+| `minSdk`, `targetSdk` | 28, the newest installed platform | Play wants a recent `targetSdk` |
+| `versionCode` | from `build.mobile.buildNumber` | |
+| `format` | `apk` | `apk`, `aab` or `both` |
+| `device` | the only connected device | an adb serial for Run |
+| `avd` | the first emulator | the emulator Run starts when nothing is connected |
+
+Passwords are never stored in Project.json. The export reads them from the environment variables
+above, else (macOS) from the keychain: `security add-generic-password -s acro.android.keystore -a
+<alias> -w` for the keystore's and `-s acro.android.key` for the key's (default: the keystore's).
+They reach `apksigner`, `keytool` and `jarsigner` through the environment (`env:` / `:env`
+options), not the command line. A release build without a keystore, and every debug build, is
+signed with the SDK's debug keystore (`~/.android/debug.keystore`, made with `keytool` when
+missing), which installs anywhere for testing but which Google Play rejects. A missing keystore or
+password fails before anything is built. To make an upload key:
+
+```sh
+keytool -genkeypair -keystore release.jks -storetype PKCS12 -alias upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Keep it (and its password) out of the project's repository. With Play App Signing, Google re-signs
+the APKs it makes from the bundle; this key only proves uploads are yours.
+
+The Export Game dialog edits these: **Format**, **Run on** (Automatic, a connected device or an
+installed emulator), **Run after export**, **Bundle ID**, **Version** and build, **Orientation**,
+**Keystore** and **Key alias**. They are saved to Project.json when the export starts.
+
+### What's left
+
+- **IME text**: NativeActivity takes characters from key events only (see "Text input"). Composing
+  keyboards (CJK, swipe typing) need a Java `NativeActivity` subclass with an `InputConnection`,
+  compiled with `javac`/`d8` into `classes.dex`.
+- **Devices**: exports have run on the arm64 emulator (SwiftShader Vulkan) only, not on a phone.
+  Real GPUs, 16 KB-page devices, thermals and the Play pre-launch report are untested.
+- No `x86_64` ABI (the x86_64 emulator), no native debug symbols for Play (`.so` with DWARF zipped
+  beside the bundle), no Play upload, no reading the pack in place from the APK (it is extracted once).
 
 ## The smoke script
 
@@ -268,7 +403,5 @@ Variables: `CONFIG` (debug or release), `PRODUCT`, `PACKAGE`, `APP_ID`, `APP_LAB
    `adb logcat -s Acro`. It sets `immersive_mode_confirmations` so the "Viewing full screen"
    hint doesn't cover the first frames.
 
-For a release export (task E): build with `-c release`; use uncompressed, 16 KB-aligned libraries
-(`extractNativeLibs="false"`, `zipalign -P 16`) instead of extraction; sign with a release key;
-and produce an AAB with bundletool or a Gradle project, which can also add an IME-capable view and
-an app icon.
+The export ("Exporting") does the same with release builds, stored 16 KB-aligned libraries
+(`extractNativeLibs="false"`, `zipalign -P 16`), release signing, App Bundles and the icon.

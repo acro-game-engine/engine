@@ -84,6 +84,9 @@ public enum CookPlatform: String, Codable, Sendable, CaseIterable {
     case web
     /// iPhone and iPad, devices and the Simulator (arm64; GameExporterIOS.swift, docs/iOS.md).
     case ios
+    /// Android phones and tablets, devices and the emulator (arm64-v8a; GameExporterAndroid.swift,
+    /// docs/Android.md).
+    case android
 
     /// The platform this program runs on.
     public static var current: CookPlatform {
@@ -95,6 +98,8 @@ public enum CookPlatform: String, Codable, Sendable, CaseIterable {
         .web
         #elseif os(iOS)
         .ios
+        #elseif os(Android)
+        .android
         #else
         .linux
         #endif
@@ -108,17 +113,19 @@ public enum CookPlatform: String, Codable, Sendable, CaseIterable {
         case .windows: "Windows"
         case .web: "Web"
         case .ios: "iOS"
+        case .android: "Android"
         }
     }
 
-    /// The texture family its GPUs are best served by: ASTC on macOS (Apple silicon) and iOS (every
-    /// Apple GPU since the A8 samples it; BC only Apple silicon iPads), BC elsewhere (and the web's
-    /// pack when only one is cooked: WebGPU on desktop GPUs, Apple silicon Macs included, has BC).
-    public var defaultTextureFamily: TextureFamily { self == .macos || self == .ios ? .astc : .bc }
+    /// The texture family its GPUs are best served by: ASTC on macOS (Apple silicon), iOS (every
+    /// Apple GPU since the A8 samples it; BC only Apple silicon iPads) and Android (every Vulkan
+    /// phone GPU samples ASTC; BC almost none), BC elsewhere (and the web's pack when only one is
+    /// cooked: WebGPU on desktop GPUs, Apple silicon Macs included, has BC).
+    public var defaultTextureFamily: TextureFamily { self == .macos || self == .ios || self == .android ? .astc : .bc }
 
     /// Phones and tablets (an app bundle with an identifier, a version, orientations and an icon:
     /// `MobileAppSettings`).
-    public var isMobile: Bool { self == .ios }
+    public var isMobile: Bool { self == .ios || self == .android }
 
     /// The families an export ships by default: every one for the web (a page is opened from any
     /// device, so the export has a pack per family and the page downloads the one the GPU samples:

@@ -18,6 +18,7 @@
 #include <android/window.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/system_properties.h>
 
 #ifdef __cplusplus
 extern "C" {

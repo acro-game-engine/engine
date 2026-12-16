@@ -6,12 +6,31 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ### Added
 
+- Android export (docs/Android.md "Exporting"): `CookPlatform.android` (ASTC packs, `isMobile`,
+  `CookPlatform.current` on Android), and `GameExporter` builds `<Name>.apk` and/or `<Name>.aab`
+  (`GameExportOptions.android`: `AndroidExportOptions`, `AndroidPackageFormat`) without Gradle: the player
+  package as a `.dynamic` library exporting `acro_android_main`, built with `ENGINE_ANDROID=1` and the Swift
+  SDK for Android, 16 KB-aligned; the Swift runtime libraries it needs (`DT_NEEDED`) and `libc++_shared.so`;
+  the pack, shaders and fonts under `assets/acro/` (`AndroidPackager`); AndroidManifest.xml from
+  `build.mobile` (`AndroidManifest`: package name check, versionCode, screen orientation, every
+  configChange); launcher icon mipmaps; `aapt2`, stored libraries, `zipalign -P 16`, `apksigner`; App
+  Bundles with `aapt2 --proto-format`, bundletool and `jarsigner`. New `build.android` settings
+  (`AndroidBuildSettings`: keystore, key alias, password variables, minSdk, targetSdk, versionCode, format,
+  device, avd); release builds are signed with the keystore, passwords from the environment or the macOS
+  keychain (`AndroidSigning`, `AndroidSigningKey`), debug builds with the SDK's debug keystore.
+  `AndroidToolchain` finds the SDK, NDK, Swift SDK, swiftly's Swift, a JDK and bundletool and says how to
+  install what is missing. `AndroidDevices` lists devices and emulators, boots an AVD, installs, launches,
+  follows logcat for the app's process, takes screenshots and stops (AndroidRun.swift).
+  `GameExportReport` has `apkPath` and `aabPath`; `GameExportError` has `androidToolchain` and
+  `androidSigning`. On Android the system property `debug.acro.log` sets `ENGINE_LOG` (apps have no
+  environment), and `input=debug` logs each touch. `ACRO_BUILD_JOBS` limits an export's parallel
+  compile jobs. Tests: `AndroidExportTests`.
 - iOS export (docs/iOS.md "Exporting"): `CookPlatform.ios` (ASTC packs; `isMobile`; `CookPlatform.current`
   on iOS), and `GameExporter` builds `<Name>.app` for the Simulator or devices (`GameExportOptions.ios`:
   `IOSExportOptions`, `IOSExportTarget`), cross-compiled with Xcode's Swift for `arm64-apple-ios17.0[-simulator]`,
   the SDK version fixed with `vtool`, Info.plist from the new `build.mobile` settings (`MobileAppSettings`:
   identifier, display name, version, build number, orientation, icon, status bar; resolved by
-  `MobileAppMetadata`, shared with the Android export to come) with the UIScene manifest, the icon compiled
+  `MobileAppMetadata`, shared with the Android export) with the UIScene manifest, the icon compiled
   by actool (`MobileAppIcon` scales it), signed ad hoc for the Simulator or, for devices, with a keychain
   identity and a provisioning profile found for the bundle identifier (`build.ios`: `IOSBuildSettings`,
   `IOSSigning`), plus an `.ipa`. `IOSToolchain` reports a missing Xcode or iOS SDK. `IOSSimulator`,

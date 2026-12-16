@@ -78,6 +78,10 @@ package final class AndroidWindow: PlatformWindow, VulkanSurfaceProvider {
                 if phase == .began { activeTouches.insert(id) }
                 guard activeTouches.contains(id) else { continue }
                 if phase.isFinished { activeTouches.remove(id) }
+                // `debug.acro.log input=debug` (AndroidApp): each touch's start and end, e.g. to see taps arrive.
+                if phase == .began || phase.isFinished, EngineLog.isEnabled(.debug, category: .input) {
+                    EngineLog.debug("touch #\(id) \(phase) at \(Int(position.x)), \(Int(position.y)) pt", category: .input)
+                }
                 input.reportTouch(id: id, phase: phase, position: position, pressure: pressure)
             case .mouseMove(let position):
                 input.mousePosition = position
