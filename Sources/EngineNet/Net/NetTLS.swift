@@ -2,6 +2,8 @@
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(Android)
+import Android
 #elseif canImport(Musl)
 import Musl
 #elseif os(Windows)
@@ -17,7 +19,7 @@ import ucrt
 // Windows; `ACRO_OPENSSL` (a path to libssl) overrides the search. Sockets stay non-blocking:
 // the handshake, reads and writes return "want more" and are retried on the next poll.
 
-#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
 
 public enum NetTLSError: Error, CustomStringConvertible, Equatable {
     case unavailable(String)

@@ -3,6 +3,8 @@ import Foundation
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(Android)
+import Android
 #elseif canImport(Musl)
 import Musl
 #elseif os(Windows)
@@ -170,7 +172,7 @@ struct Socket: @unchecked Sendable {
                 let pointer = raw.baseAddress! + offset
                 #if os(Windows)
                 let sent = Int(WinSDK.send(handle, pointer.assumingMemoryBound(to: CChar.self), Int32(raw.count - offset), 0))
-                #elseif canImport(Glibc) || canImport(Musl)
+                #elseif canImport(Glibc) || canImport(Musl) || canImport(Android)
                 let sent = cSend(handle, pointer, raw.count - offset, Int32(MSG_NOSIGNAL))
                 #else
                 let sent = cSend(handle, pointer, raw.count - offset, 0)
@@ -207,6 +209,11 @@ private let cListen = Glibc.listen
 private let cAccept = Glibc.accept
 private let cSend = Glibc.send
 private let cClose = Glibc.close
+#elseif canImport(Android)
+private let cListen = Android.listen
+private let cAccept = Android.accept
+private let cSend = Android.send
+private let cClose = Android.close
 #elseif canImport(Musl)
 private let cListen = Musl.listen
 private let cAccept = Musl.accept

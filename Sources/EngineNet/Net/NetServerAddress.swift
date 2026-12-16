@@ -94,7 +94,7 @@ public enum NetServerAddress: Equatable, Sendable, CustomStringConvertible {
                 guard let fallback else { throw error }
                 return try NetServerAddress.webSocket(fallback).clientTransport(verifyCertificate: verifyCertificate)
             }
-            #elseif canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+            #elseif canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
             do {
                 let transport = try WebTransportClientTransport(url: url.description, verifyCertificate: verifyCertificate)
                 return (transport, transport.server)
@@ -106,14 +106,14 @@ public enum NetServerAddress: Equatable, Sendable, CustomStringConvertible {
             throw Failure.unsupported("WebTransport isn't available on this platform")
             #endif
         case .webSocket(let url):
-            #if (os(WASI) && canImport(JavaScriptKit)) || canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+            #if (os(WASI) && canImport(JavaScriptKit)) || canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
             let transport = try WebSocketClientTransport(url: url.description, verifyCertificate: verifyCertificate)
             return (transport, transport.server)
             #else
             throw Failure.unsupported("WebSocket isn't available on this platform")
             #endif
         case .udp(let host, let port):
-            #if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+            #if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
             let transport = try UDPTransport.dualStack()
             return (transport, try transport.peer(host: host, port: port))
             #else

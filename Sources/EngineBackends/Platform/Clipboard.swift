@@ -2,7 +2,7 @@
 import AppKit
 #elseif os(iOS)
 import UIKit
-#elseif ENGINE_VULKAN
+#elseif ENGINE_VULKAN && !os(Android)
 import CGLFW
 #endif
 import EngineCore
@@ -24,7 +24,7 @@ public enum Clipboard {
         get { UIPasteboard.general.string }
         set { UIPasteboard.general.string = newValue }
     }
-    #elseif ENGINE_VULKAN
+    #elseif ENGINE_VULKAN && !os(Android)
     /// Needs the engine's window to exist (GLFW must be initialized).
     public static var string: String? {
         get { glfwGetClipboardString(nil).map { String(cString: $0) } }

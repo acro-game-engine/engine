@@ -101,7 +101,7 @@ public final class NetPlayerGame: Game {
 
     /// The WebSocket close code and reason, once the connection closed ("closed (1001 server shutting down)").
     private var closeDescription: String? {
-        #if (os(WASI) && canImport(JavaScriptKit)) || canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+        #if (os(WASI) && canImport(JavaScriptKit)) || canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
         if let socket = client.transport as? WebSocketClientTransport, let code = socket.closeCode {
             return socket.closeReason.isEmpty ? "closed (\(code))" : "closed (\(code) \(socket.closeReason))"
         }
@@ -276,7 +276,7 @@ public final class NetPlayerGame: Game {
     /// What the client runs over: "udp", "websocket", "webtransport" (or "websocket" after a
     /// WebTransport fallback).
     private var transportName: String {
-        #if (os(WASI) && canImport(JavaScriptKit)) || canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+        #if (os(WASI) && canImport(JavaScriptKit)) || canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
         if let session = client.transport as? WebTransportClientTransport {
             #if os(WASI)
             if session.fallback != nil { return "websocket" }

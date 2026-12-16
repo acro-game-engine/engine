@@ -91,7 +91,7 @@ public enum PunchToken {
     public static func matchAddress(_ token: UInt64) -> String { "punch:" + text(token) }
 }
 
-#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || os(Windows)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
 
 /// The self-hostable rendezvous server: the lobby service (`lobby`), introductions for NAT
 /// punch-through and the relay fallback, on one UDP port. Poll it from a loop

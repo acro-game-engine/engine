@@ -1,4 +1,4 @@
-#if canImport(Darwin) || canImport(Glibc)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Android)
 /// A request path's route and query parameters (`/v1/x?a=1` → `/v1/x`, `["a": "1"]`).
 enum ServerPath {
     static func split(_ path: String) -> (String, [String: String]) {
@@ -15,7 +15,7 @@ enum ServerPath {
 #endif
 
 // Not on iOS: the world service supervises zone and instance-host processes (`Process`), which
-// iOS apps can't start (docs/iOS.md).
+// iOS apps can't start (docs/iOS.md). Nor on Android (docs/Android.md).
 #if (canImport(Darwin) && !os(iOS)) || canImport(Glibc)
 #if canImport(Darwin)
 import Darwin
