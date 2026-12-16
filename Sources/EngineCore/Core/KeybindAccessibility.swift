@@ -146,7 +146,7 @@ public enum KeybindLayout: String, Hashable, Sendable, Codable, CaseIterable {
     func isFar(_ source: InputSource) -> Bool {
         switch (self, source) {
         case (.standard, _): false
-        case (_, .mouseButton): false
+        case (_, .mouseButton), (_, .touch), (_, .virtualButton): false
         case (.oneHandedLeft, .key(let key)): Self.isRightKey(key)
         case (.oneHandedRight, .key(let key)): !Self.isRightKey(key) && key != .space
         case (.oneHandedLeft, .gamepadButton(let button)): !Self.leftPad.contains(button) && button != .guide
@@ -181,7 +181,7 @@ public enum KeybindLayout: String, Hashable, Sendable, Codable, CaseIterable {
             }
         case .gamepadButton(let button): return .gamepadButton(Self.padMirror[button] ?? button)
         case .gamepadAxis(let axis, let side): return .gamepadAxis(Self.padAxisMirror(axis), side)
-        case .mouseButton: return source
+        case .mouseButton, .touch, .virtualButton: return source
         }
     }
 

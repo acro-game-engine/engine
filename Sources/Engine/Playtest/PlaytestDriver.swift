@@ -343,6 +343,7 @@ public final class PlaytestDriver {
         case .gamepadButton(let button): (.padButton(button, down: true), .padButton(button, down: false))
         case .gamepadAxis(let axis, let side):
             (.padAxis(axis, side == .negative ? -1 : 1), .padAxis(axis, 0))
+        case .touch, .virtualButton: nil
         }
     }
 

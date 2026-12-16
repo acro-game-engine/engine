@@ -26,6 +26,23 @@ public enum GamepadEvent {
     case disconnected(Gamepad)
 }
 
+/// A gamepad's motion sensors (DualSense, DualShock 4, Switch Pro, Joy-Con), in the pad's own
+/// frame held level in both hands: +x right, +y up, +z toward the player.
+public struct GamepadMotion: Equatable, Sendable {
+    /// Radians per second around each axis.
+    public var rotationRate: Vec3
+    /// Gravity's direction in g (about (0, -1, 0) held level), zero when the pad doesn't report it.
+    public var gravity: Vec3
+    /// Acceleration without gravity, in g.
+    public var userAcceleration: Vec3
+
+    public init(rotationRate: Vec3 = .zero, gravity: Vec3 = .zero, userAcceleration: Vec3 = .zero) {
+        self.rotationRate = rotationRate
+        self.gravity = gravity
+        self.userAcceleration = userAcceleration
+    }
+}
+
 /// One pad's raw state as a platform reads it, before deadzones: sticks with y up, triggers 0 to 1.
 public struct GamepadSnapshot: Sendable {
     public var id: Int
@@ -35,9 +52,12 @@ public struct GamepadSnapshot: Sendable {
     public var rightStick: Vec2
     public var leftTrigger: Float
     public var rightTrigger: Float
+    /// The pad's gyro and accelerometer; nil when it has none (or the platform can't read them).
+    public var motion: GamepadMotion?
 
     public init(id: Int, name: String = "Gamepad", buttons: Set<GamepadButton> = [], leftStick: Vec2 = .zero,
-                rightStick: Vec2 = .zero, leftTrigger: Float = 0, rightTrigger: Float = 0) {
+                rightStick: Vec2 = .zero, leftTrigger: Float = 0, rightTrigger: Float = 0, motion: GamepadMotion? = nil) {
+        self.motion = motion
         self.id = id
         self.name = name
         self.buttons = buttons
@@ -71,6 +91,8 @@ public final class Gamepad {
     public private(set) var rawRightStick = Vec2.zero
     public private(set) var rawLeftTrigger: Float = 0
     public private(set) var rawRightTrigger: Float = 0
+    /// The pad's gyro and accelerometer (gyro aiming: `DeltaBinding.gamepadGyro`); nil when it has none.
+    public private(set) var motion: GamepadMotion?
 
     private var down = Set<GamepadButton>()
     private var pressed = Set<GamepadButton>()
@@ -136,6 +158,7 @@ public final class Gamepad {
         rawRightStick = snapshot.rightStick
         rawLeftTrigger = snapshot.leftTrigger
         rawRightTrigger = snapshot.rightTrigger
+        motion = snapshot.motion
     }
 
     /// Starts a frame: last frame's edges are forgotten.
@@ -153,5 +176,6 @@ public final class Gamepad {
         rawRightStick = .zero
         rawLeftTrigger = 0
         rawRightTrigger = 0
+        motion = nil
     }
 }

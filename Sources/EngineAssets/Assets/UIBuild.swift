@@ -104,12 +104,31 @@ public enum UIBuildWidgetType: String, Codable, CaseIterable, Sendable {
     /// "timestamps" shows times; "log" is a read-only log (the combat log window).
     case chatBox
 
+    // Touch controls (Roadmap 14C): they read touches, not the mouse, and report to the input
+    // action system by their `event` name (default the id). See TouchControls.swift (EngineUI).
+
+    /// An on-screen joystick: `variant` "fixed" (in the middle of its frame) or "floating" (under
+    /// the finger, anywhere in its frame); `emulates` "left" / "right" also drives that gamepad stick.
+    case virtualStick
+    /// An on-screen button with a `text` label, held while touched; `emulates` a gamepad button
+    /// ("south", "east"…) also drives it. Sends its event when pressed.
+    case virtualButton
+    /// An invisible area where a finger dragging moves the camera (`DeltaBinding.virtualLook`).
+    case touchArea
+
+    /// Whether it is an on-screen touch control (virtual stick, button, look area).
+    public var isTouchControl: Bool { self == .virtualStick || self == .virtualButton || self == .touchArea }
+    /// The touch control types.
+    public static let touchTypes: [UIBuildWidgetType] = [.virtualStick, .virtualButton, .touchArea]
+
     /// Whether the player changes its value (slider, toggle, text field): it writes its bound key and sends its event.
     public var isInput: Bool { self == .slider || self == .toggle || self == .textField }
     /// Whether keyboard / gamepad focus can land on it (buttons and inputs).
     public var isFocusable: Bool { self == .button || isInput || self == .keybindList }
     /// Whether it sends an event (a button, an input or a HUD widget that can be clicked).
-    public var sendsEvents: Bool { self == .button || isInput || self == .keybindList || (isHUD && self != .castBar && self != .combatText) }
+    public var sendsEvents: Bool {
+        self == .button || isInput || self == .keybindList || self == .virtualButton || (isHUD && self != .castBar && self != .combatText)
+    }
     /// Whether it is one of the MMO HUD widgets, which show structured gameplay values (UIBuildHUD.swift).
     public var isHUD: Bool { Self.hudTypes.contains(self) }
     /// The MMO HUD widget types.
@@ -434,6 +453,13 @@ public struct UIBuildWidget: Codable, Equatable, Sendable {
     /// A minimap's view: meters from its middle to its edge (0: 90); the world map's starting zoom (0: the whole zone).
     public var mapRadius: Float
 
+    // Touch controls.
+    /// The gamepad stick ("left", "right") a virtual stick also drives, or the gamepad button
+    /// ("south", "east", "west", "north", "leftShoulder"…) a virtual button does; "": none.
+    public var emulates: String
+    /// A virtual stick's deadzone, a fraction of its travel (0: 0.1).
+    public var deadzone: Float
+
     // Bindings.
     /// The value key this widget shows: a bar's fill, a label's / button's text (unless the text has `{…}` placeholders), an image's path.
     /// A HUD widget's data ("target", "actionBar1", "loot.items"); dotted paths reach into objects and arrays.
@@ -453,7 +479,9 @@ public struct UIBuildWidget: Codable, Equatable, Sendable {
                 show: UIBuildTransition? = nil, hide: UIBuildTransition? = nil, tween: Float = 0, navUp: String = "",
                 navDown: String = "", navLeft: String = "", navRight: String = "", slots: Int = 0, columns: Int = 0, cellSize: Float = 0,
                 filter: String = "", variant: String = "", maxBind: String = "", tableColumns: [UIBuildColumn] = [], keybinds: String = "",
-                follow: Bool = false, mapRadius: Float = 0, textKey: String = "") {
+                follow: Bool = false, mapRadius: Float = 0, textKey: String = "", emulates: String = "", deadzone: Float = 0) {
+        self.emulates = emulates
+        self.deadzone = deadzone
         self.textKey = textKey
         self.mapRadius = mapRadius
         self.slots = slots
@@ -519,7 +547,7 @@ public struct UIBuildWidget: Codable, Equatable, Sendable {
              cornerRadius, opacity, hidden, text, fontSize, color, textAlign, wrap, shadow, image, fit, value, max, kind, segments,
              trail, primary, event, bind, visibleWhen, min, step, on, toggleStyle, placeholder, maxLength, show, hide, tween,
              navUp, navDown, navLeft, navRight, slots, columns, cellSize, filter, variant, maxBind, tableColumns, keybinds, follow, mapRadius,
-             textKey
+             textKey, emulates, deadzone
     }
 
     /// Every key is optional.
@@ -550,6 +578,7 @@ public struct UIBuildWidget: Codable, Equatable, Sendable {
         try read(.variant, &w.variant); try read(.maxBind, &w.maxBind); try read(.tableColumns, &w.tableColumns)
         try read(.keybinds, &w.keybinds); try read(.follow, &w.follow); try read(.mapRadius, &w.mapRadius)
         try read(.textKey, &w.textKey)
+        try read(.emulates, &w.emulates); try read(.deadzone, &w.deadzone)
         self = w
     }
 
@@ -584,6 +613,7 @@ public struct UIBuildWidget: Codable, Equatable, Sendable {
         try write(.tableColumns, tableColumns, d.tableColumns); try write(.keybinds, keybinds, d.keybinds); try write(.follow, follow, d.follow)
         try write(.mapRadius, mapRadius, d.mapRadius)
         try write(.textKey, textKey, d.textKey)
+        try write(.emulates, emulates, d.emulates); try write(.deadzone, deadzone, d.deadzone)
     }
 
     /// The text to show: `textKey`'s text in `localization`'s language when it has the key,
@@ -978,6 +1008,18 @@ public struct UIBuild: Codable, Equatable, Sendable {
             if w.tween < 0 { issues.append(UIBuildIssue(widget: name, "tween can't be negative")) }
             if w.type == .textField, w.maxLength < 0 { issues.append(UIBuildIssue(widget: name, "maxLength can't be negative")) }
             if w.type == .image, w.image.isEmpty, w.bind.isEmpty { issues.append(UIBuildIssue(widget: name, "no image set")) }
+            if w.type == .virtualStick {
+                if !w.emulates.isEmpty, GamepadStick(rawValue: w.emulates) == nil {
+                    issues.append(UIBuildIssue(widget: name, "emulates '\(w.emulates)' isn't a gamepad stick (left or right)"))
+                }
+                if !w.variant.isEmpty, !["fixed", "floating"].contains(w.variant) {
+                    issues.append(UIBuildIssue(widget: name, "variant '\(w.variant)' isn't fixed or floating"))
+                }
+                if !(0..<1).contains(w.deadzone) { issues.append(UIBuildIssue(widget: name, "deadzone must be 0 or more and below 1")) }
+            }
+            if w.type == .virtualButton, !w.emulates.isEmpty, GamepadButton(rawValue: w.emulates) == nil {
+                issues.append(UIBuildIssue(widget: name, "emulates '\(w.emulates)' isn't a gamepad button (\(GamepadButton.allCases.map(\.rawValue).joined(separator: ", ")))"))
+            }
             if w.type == .image, !w.image.isEmpty, let imageExists, !imageExists(w.image) {
                 issues.append(UIBuildIssue(widget: name, "no image asset '\(w.image)'"))
             }

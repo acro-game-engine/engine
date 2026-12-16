@@ -690,6 +690,8 @@ public final class Engine {
             if stepping { pendingSteps -= 1 }
             let advancing = !isPaused || stepping
             if advancing { inputPlayer.apply(to: input) }
+            let framebuffer = window.framebufferSize, contentScale = max(window.contentScale, 0.01)
+            input.screenSize = Vec2(Float(framebuffer.width), Float(framebuffer.height)) / contentScale
             input.endEvents()
 
             let now = clock.now

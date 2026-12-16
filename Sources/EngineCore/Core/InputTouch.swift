@@ -86,11 +86,18 @@ struct TouchState {
     var touches: [Touch] = []
     var events: [TouchEvent] = []
     var motion = DeviceMotion()
+    /// Touches a virtual control or UI widget took (`Input.claimTouch`): gestures skip them.
+    var claimed = Set<Int>()
+    /// The screen's size in points (`Input.screenSize`).
+    var screenSize = Vec2.zero
+    /// Touches injected events hold down (`Input.releaseInjected` lifts them).
+    var injected = Set<Int>()
 
     /// Drops touches that finished last frame, turns `began`/`moved` into `stationary` and
     /// clears the per-frame deltas and events.
     mutating func beginFrame(now: Double) {
         touches.removeAll { $0.phase.isFinished }
+        if !claimed.isEmpty { claimed = claimed.filter { id in touches.contains { $0.id == id } } }
         for i in touches.indices {
             touches[i].delta = .zero
             if touches[i].phase == .began || touches[i].phase == .moved { touches[i].phase = .stationary }
@@ -114,6 +121,7 @@ struct TouchState {
             }
             touches[i] = touch
         } else if phase == .began || phase == .moved || phase == .stationary {
+            claimed.remove(id)  // a new touch reusing a lifted one's id
             touches.append(Touch(id: id, position: position, phase: .began, pressure: pressure, startTime: now))
         }
         // An `ended` for a touch never seen (it began before the window had focus) is only an event.
@@ -135,12 +143,43 @@ extension Input {
     /// Platforms report each touch change (`began`, `moved`, `ended`, `cancelled`) in window
     /// points, origin at the top-left.
     package func reportTouch(id: Int, phase: TouchPhase, position: Vec2, pressure: Float = 1) {
-        touchState.report(id: id, phase: phase, position: position, pressure: pressure, now: Double(monotonicNanoseconds()) / 1e9)
+        touchState.report(id: id, phase: phase, position: position, pressure: pressure, now: touchClock())
     }
 
     /// Platforms with motion sensors report them once per frame.
     package func reportDeviceMotion(_ motion: DeviceMotion) {
         touchState.motion = motion
+    }
+
+    /// The screen (window) size in points, for touch regions (`TouchRegion`) and virtual
+    /// controls. `Engine` sets it every frame from the window; set it yourself for an `Input`
+    /// no window drives (the editor's Game view sets its size). Zero while unknown.
+    public var screenSize: Vec2 {
+        get { touchState.screenSize }
+        set { touchState.screenSize = newValue }
+    }
+
+    /// This frame's gestures over the touches nothing claimed (TouchGestures.swift).
+    public var gestures: TouchGestures { gestureRecognizer.current }
+
+    /// The recognizer's thresholds (tap time, slop, long-press time, swipe distance…).
+    public var gestureSettings: TouchGestureSettings {
+        get { gestureRecognizer.settings }
+        set { gestureRecognizer.settings = newValue }
+    }
+
+    /// Takes touch `id` for a virtual control or a UI widget: from the next frame gesture
+    /// recognition, touch drags and `unclaimedTouches` leave it out, until it lifts.
+    public func claimTouch(_ id: Int) {
+        touchState.claimed.insert(id)
+    }
+
+    /// Whether a control or widget took touch `id` (`claimTouch`).
+    public func isTouchClaimed(_ id: Int) -> Bool { touchState.claimed.contains(id) }
+
+    /// The touches no virtual control or UI widget took.
+    public var unclaimedTouches: [Touch] {
+        touchState.claimed.isEmpty ? touchState.touches : touchState.touches.filter { !touchState.claimed.contains($0.id) }
     }
 
     /// Cancels every touch (the app lost focus or went to the background).
