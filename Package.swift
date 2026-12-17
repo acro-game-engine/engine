@@ -148,8 +148,8 @@ let textureCodecWasmFlags: [CXXSetting] = wasmBuild
 // WebAssembly: `import Foundation` links all of Foundation, FoundationInternationalization and ICU
 // (~35 MB of data) even when nothing from them is used, so the runtime modules import
 // WASIFoundation there instead (FoundationEssentials plus the few Foundation-only APIs the engine
-// uses). See docs/wasm-spike.md, "Size". One import remains: EngineCore's generated resource
-// accessor (`Bundle.module`, unused on WASI and dead-stripped). So that it costs nothing:
+// uses). See docs/wasm-spike.md, "Size". EngineCore has no resources there, so SwiftPM generates
+// no resource accessor (`Bundle.module`) that would import Foundation. So that a stray import costs nothing:
 // - Foundation isn't autolinked by the modules on top of EngineCore (its swiftmodule records
 //   Foundation as a library to link). Code that really used Foundation would fail to link.
 // - MemberImportVisibility keeps Foundation's extension members (`String(format:)`,
@@ -376,7 +376,12 @@ let package = Package(
         // The C targets above have Windows copies in Sources/Package.swift and Windows/Package.swift,
         // and the engine modules below (but Engine) in Sources/<Module>/Package.swift, which is why
         // they exclude it (see "Engine DLLs on Windows"): keep those in step.
-        .target(name: "EngineCore", dependencies: zlibDependency + ["CStbImage"] + wasiFoundationDependency, exclude: ["Package.swift"], resources: [.copy("Shaders"), .copy("Fonts")],
+        // WebAssembly: no resource bundle (the web export copies Shaders/ and Fonts/ from here and the
+        // page mounts them, `Bundle.engineResources`), so there is no generated `Bundle.module`
+        // accessor either: it references Foundation's Bundle, which debug builds don't dead-strip.
+        .target(name: "EngineCore", dependencies: zlibDependency + ["CStbImage"] + wasiFoundationDependency,
+                exclude: wasmBuild ? ["Package.swift", "Shaders", "Fonts"] : ["Package.swift"],
+                resources: wasmBuild ? [] : [.copy("Shaders"), .copy("Fonts")],
                 swiftSettings: engineSwiftSettings, linkerSettings: windowsLinkerSettings),
         .target(name: "EngineScene", dependencies: ["EngineCore"], exclude: ["Package.swift"], swiftSettings: engineSwiftSettings, linkerSettings: windowsLinkerSettings),
         // The gameplay systems (items, loot, quests, social, instances, NPCs, weather...). Only the

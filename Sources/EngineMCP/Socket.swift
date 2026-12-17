@@ -14,26 +14,30 @@ import WinSDK
 // A blocking TCP socket over BSD sockets (macOS, Linux) or Winsock (Windows): just what a
 // loopback HTTP server needs. Each connection is served by its own thread.
 
-enum SocketError: Error, CustomStringConvertible {
+package enum SocketError: Error, CustomStringConvertible {
     case failed(String, Int32)
 
-    var description: String {
+    package var description: String {
         switch self {
         case .failed(let call, let code): "\(call) failed (error \(code))"
         }
     }
 }
 
-struct Socket: @unchecked Sendable {
+package struct Socket: @unchecked Sendable {
     #if os(Windows)
-    typealias Handle = SOCKET
+    package typealias Handle = SOCKET
     static let invalid: Handle = SOCKET.max
     #else
-    typealias Handle = Int32
+    package typealias Handle = Int32
     static let invalid: Handle = -1
     #endif
 
-    let handle: Handle
+    package let handle: Handle
+
+    package init(handle: Handle) {
+        self.handle = handle
+    }
 
     private static var lastError: Int32 {
         #if os(Windows)
@@ -46,7 +50,7 @@ struct Socket: @unchecked Sendable {
     /// A socket listening on 127.0.0.1:`port` (0: any free port).
     /// Listens on `host` (an IPv4 address; 127.0.0.1 by default: nothing off the machine connects)
     /// and `port` (0: any free port).
-    static func listen(port: UInt16, host: String = "127.0.0.1") throws -> Socket {
+    package static func listen(port: UInt16, host: String = "127.0.0.1") throws -> Socket {
         #if os(Windows)
         var wsa = WSADATA()
         _ = WSAStartup(0x0202, &wsa)
@@ -71,14 +75,9 @@ struct Socket: @unchecked Sendable {
         #endif
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = port.bigEndian
-        var ipv4: UInt32 = 0x7F00_0001
-        if host != "127.0.0.1" {
-            let parts = host.split(separator: ".").compactMap { UInt32($0) }
-            guard parts.count == 4, parts.allSatisfy({ $0 < 256 }) else {
-                socket.close()
-                throw SocketError.failed("'\(host)' isn't an IPv4 address", 0)
-            }
-            ipv4 = parts.reduce(0) { $0 << 8 | $1 }
+        guard let ipv4 = Self.ipv4(host) else {
+            socket.close()
+            throw SocketError.failed("'\(host)' isn't an IPv4 address", 0)
         }
         #if os(Windows)
         address.sin_addr.S_un.S_addr = ipv4.bigEndian
@@ -108,8 +107,89 @@ struct Socket: @unchecked Sendable {
         return socket
     }
 
+    /// `host` ("192.168.1.5") as a host-order IPv4 address, or nil.
+    static func ipv4(_ host: String) -> UInt32? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt32($0) }
+        guard parts.count == 4, parts.allSatisfy({ $0 != nil && $0! < 256 }) else { return nil }
+        return parts.reduce(0) { $0 << 8 | $1! }
+    }
+
+    /// A connection to `host` (an IPv4 address) : `port`; throws when nothing accepts it.
+    package static func connect(host: String = "127.0.0.1", port: UInt16) throws -> Socket {
+        #if os(Windows)
+        var wsa = WSADATA()
+        _ = WSAStartup(0x0202, &wsa)
+        let handle = WinSDK.socket(AF_INET, SOCK_STREAM, IPPROTO_TCP.rawValue)
+        #elseif canImport(Glibc) || canImport(Musl)
+        let handle = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+        #else
+        let handle = socket(AF_INET, SOCK_STREAM, 0)
+        #endif
+        guard handle != invalid else { throw SocketError.failed("socket", lastError) }
+        let socket = Socket(handle: handle)
+        guard let ipv4 = ipv4(host) else {
+            socket.close()
+            throw SocketError.failed("'\(host)' isn't an IPv4 address", 0)
+        }
+        var address = sockaddr_in()
+        #if canImport(Darwin)
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        #endif
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        #if os(Windows)
+        address.sin_addr.S_un.S_addr = ipv4.bigEndian
+        #else
+        address.sin_addr.s_addr = ipv4.bigEndian
+        #endif
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                cConnect(handle, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard connected == 0 else {
+            let code = lastError
+            socket.close()
+            throw SocketError.failed("connect to \(host):\(port)", code)
+        }
+        #if canImport(Darwin)
+        var yes: Int32 = 1
+        setsockopt(handle, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
+        #endif
+        return socket
+    }
+
+    /// Whether something accepts connections on the IPv6 loopback address [::1]:`port` (a server
+    /// there takes `localhost` from browsers that try IPv6 first). False on Windows.
+    package static func acceptsOnIPv6Loopback(port: UInt16) -> Bool {
+        #if os(Windows)
+        return false
+        #else
+        #if canImport(Glibc) || canImport(Musl)
+        let handle = socket(AF_INET6, Int32(SOCK_STREAM.rawValue), 0)
+        #else
+        let handle = socket(AF_INET6, SOCK_STREAM, 0)
+        #endif
+        guard handle != invalid else { return false }
+        defer { _ = cClose(handle) }
+        var address = sockaddr_in6()
+        #if canImport(Darwin)
+        address.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        #endif
+        address.sin6_family = sa_family_t(AF_INET6)
+        address.sin6_port = port.bigEndian
+        address.sin6_addr = in6addr_loopback
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                cConnect(handle, $0, socklen_t(MemoryLayout<sockaddr_in6>.size))
+            }
+        }
+        return connected == 0
+        #endif
+    }
+
     /// The local port (after binding to port 0).
-    var port: UInt16 {
+    package var port: UInt16 {
         var address = sockaddr_in()
         var length = socklen_t(MemoryLayout<sockaddr_in>.size)
         let result = withUnsafeMutablePointer(to: &address) {
@@ -119,7 +199,7 @@ struct Socket: @unchecked Sendable {
     }
 
     /// Waits for a connection; nil once the socket was closed.
-    func accept() -> Socket? {
+    package func accept() -> Socket? {
         #if os(Windows)
         let client = WinSDK.accept(handle, nil, nil)
         #else
@@ -135,7 +215,7 @@ struct Socket: @unchecked Sendable {
     }
 
     /// Makes `receive` give up after `seconds` without data.
-    func setReceiveTimeout(_ seconds: Int) {
+    package func setReceiveTimeout(_ seconds: Int) {
         #if os(Windows)
         var milliseconds = DWORD(seconds * 1000)
         _ = withUnsafePointer(to: &milliseconds) {
@@ -151,7 +231,7 @@ struct Socket: @unchecked Sendable {
 
     /// Reads what is available (blocking until something is): nil at end of stream, on an
     /// error or after the receive timeout.
-    func receive(maxLength: Int = 64 * 1024) -> Data? {
+    package func receive(maxLength: Int = 64 * 1024) -> Data? {
         var buffer = [UInt8](repeating: 0, count: maxLength)
         let count = buffer.withUnsafeMutableBytes { raw -> Int in
             #if os(Windows)
@@ -165,7 +245,7 @@ struct Socket: @unchecked Sendable {
 
     /// Writes all of `data`; false if the connection broke.
     @discardableResult
-    func send(_ data: Data) -> Bool {
+    package func send(_ data: Data) -> Bool {
         data.withUnsafeBytes { raw -> Bool in
             var offset = 0
             while offset < raw.count {
@@ -184,7 +264,7 @@ struct Socket: @unchecked Sendable {
         }
     }
 
-    func close() {
+    package func close() {
         #if os(Windows)
         _ = closesocket(handle)
         #else
@@ -196,6 +276,7 @@ struct Socket: @unchecked Sendable {
 
 #if os(Windows)
 private typealias socklen_t = Int32
+private let cConnect = WinSDK.connect
 private typealias sa_family_t = ADDRESS_FAMILY
 #else
 // The C functions under names that don't collide with `Socket`'s methods.
@@ -204,20 +285,24 @@ private let cListen = Darwin.listen
 private let cAccept = Darwin.accept
 private let cSend = Darwin.send
 private let cClose = Darwin.close
+private let cConnect = Darwin.connect
 #elseif canImport(Glibc)
 private let cListen = Glibc.listen
 private let cAccept = Glibc.accept
 private let cSend = Glibc.send
 private let cClose = Glibc.close
+private let cConnect = Glibc.connect
 #elseif canImport(Android)
 private let cListen = Android.listen
 private let cAccept = Android.accept
 private let cSend = Android.send
 private let cClose = Android.close
+private let cConnect = Android.connect
 #elseif canImport(Musl)
 private let cListen = Musl.listen
 private let cAccept = Musl.accept
 private let cSend = Musl.send
 private let cClose = Musl.close
+private let cConnect = Musl.connect
 #endif
 #endif

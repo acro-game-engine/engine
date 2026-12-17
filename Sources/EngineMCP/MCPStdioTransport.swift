@@ -134,7 +134,7 @@ public final class MCPStdioTransport: @unchecked Sendable {
 
     /// Writing to a pipe or socket whose reader went away raises SIGPIPE, which kills the
     /// process by default; transports want the EPIPE error instead.
-    static func ignoreBrokenPipes() {
+    package static func ignoreBrokenPipes() {
         #if !os(Windows)
         signal(SIGPIPE, SIG_IGN)
         #endif
