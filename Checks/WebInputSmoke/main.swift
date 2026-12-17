@@ -1,12 +1,12 @@
-// Browser check of the web platform layer (docs/wasm-spike.md, lane W1C): a CanvasWindow feeding
+// Browser check of the web platform layer (docs/WebInternals.md): a CanvasWindow feeding
 // an Input, the Gamepad API source, and a WebAudioDevice playing a test tone through the
 // engine's AudioSystem. Every animation frame it polls events and logs what the engine saw, as
 // one JSON object per console line prefixed "[acro]". smoke.mjs drives it with Playwright.
 //
 //   ENGINE_WASM=1 ~/.swiftly/bin/swift package --swift-sdk swift-6.4.2-RELEASE_wasm \
 //       --scratch-path .build-wasm js --product WebInputSmoke -c release
-//   cp Spikes/WebInputSmoke/index.html .build-wasm/plugins/PackageToJS/outputs/Package/
-//   (cd ~/.acro-webtools && node <repo>/Spikes/WebInputSmoke/smoke.mjs <repo>/.build-wasm/plugins/PackageToJS/outputs/Package)
+//   cp Checks/WebInputSmoke/index.html .build-wasm/plugins/PackageToJS/outputs/Package/
+//   (cd ~/.acro-webtools && node <repo>/Checks/WebInputSmoke/smoke.mjs <repo>/.build-wasm/plugins/PackageToJS/outputs/Package)
 //
 // Keys: C asks for mouse capture (pointer lock on the next click), F2 toggles text input.
 // Touches are logged as they change (touch.mjs drives them in mobile emulation); `?emulate=1`

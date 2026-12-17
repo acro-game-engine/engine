@@ -4,7 +4,7 @@
 // wss:// with a throwaway self-signed certificate (needs the openssl command and an OpenSSL
 // libssl the server can load; skipped otherwise).
 //
-//   node Spikes/WebNetClient/check.mjs <PackageToJS output dir> <NetZone binary> [log file]
+//   node Checks/WebNetClient/check.mjs <PackageToJS output dir> <NetZone binary> [log file]
 //
 // Environment: ACRO_WEBTOOLS (default ~/.acro-webtools) has playwright; WASI_SHIM_DIR is the
 // dist/ folder of @bjorn3/browser_wasi_shim (default: resolved from ACRO_WEBTOOLS).

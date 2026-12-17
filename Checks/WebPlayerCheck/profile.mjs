@@ -1,7 +1,7 @@
 // Measures and profiles an assembled web player (Scripts/web-player.sh --no-serve, or a Web export)
-// in Playwright's Chromium with WebGPU (docs/wasm-spike.md, "Performance").
+// in Playwright's Chromium with WebGPU (docs/WebInternals.md, "Performance").
 //
-//   node Spikes/WebPlayerCheck/profile.mjs <site dir> <out dir> [--name <n>] [--query <a=b&c=d>]
+//   node Checks/WebPlayerCheck/profile.mjs <site dir> <out dir> [--name <n>] [--query <a=b&c=d>]
 //        [--warmup <s>] [--seconds <s>] [--frames <first>:<end>] [--profile] [--interval <µs>] [--top <n>]
 //        [--width <px>] [--height <px>]
 //

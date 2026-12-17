@@ -4,7 +4,7 @@
 // and that a real mouse still works on the same page. Touches go through CDP's
 // Input.dispatchTouchEvent, which can hold several fingers at once.
 //
-//   node Spikes/WebInputSmoke/touch.mjs <PackageToJS output dir> [log file]
+//   node Checks/WebInputSmoke/touch.mjs <PackageToJS output dir> [log file]
 //
 // Build and environment as smoke.mjs. Exits non-zero when a check fails.
 import { createRequire } from 'node:module';

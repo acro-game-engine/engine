@@ -11,7 +11,7 @@ extension Bundle {
     public static var engineResources: Bundle {
         #if os(WASI)
         // SwiftPM's `Bundle.module` locates resources from `Bundle.main`, which traps under WASI.
-        // Spike: the resource folder is mounted at `ENGINE_RESOURCES` (default /engine).
+        // The web loader mounts the resource folder at `ENGINE_RESOURCES` (default /engine).
         wasmEngineResources
         #elseif os(Android)
         // No resource bundle accessor on Android (SwiftPM builds none for it), and Bundle.main is

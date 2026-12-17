@@ -1,6 +1,6 @@
 // Drives WebInputSmoke in Playwright's Chromium and checks what the engine saw (see main.swift).
 //
-//   node Spikes/WebInputSmoke/smoke.mjs <PackageToJS output dir> [log file]
+//   node Checks/WebInputSmoke/smoke.mjs <PackageToJS output dir> [log file]
 //
 // Environment: ACRO_WEBTOOLS (default ~/.acro-webtools) has playwright; WASI_SHIM_DIR is the
 // dist/ folder of @bjorn3/browser_wasi_shim 0.3.0 (default: resolved from ACRO_WEBTOOLS);

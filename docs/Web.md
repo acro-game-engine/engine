@@ -5,7 +5,7 @@ game runs in any browser with WebGPU, or with WebGL 2 where WebGPU is missing: C
 Firefox and Safari, on desktops and phones. This page covers the toolchain, exporting from the
 editor (`game.build`, `Editor --build-game --platform web`), running an export from the editor,
 phones and touch, and hosting the folder. The engine's side of the port (backends, frame loop,
-size, performance) is documented in [wasm-spike.md](wasm-spike.md).
+size, performance) is documented in [WebInternals.md](WebInternals.md).
 
 ## Toolchain
 
@@ -207,10 +207,10 @@ The export fills `orientation` from the project's `build.mobile.orientation`.
 **Testing.**
 - `swift test --filter "WebTouchTrackerTests|PlatformTraitsTests|WebInputMappingTests"` runs the
   mapping's unit tests natively.
-- `Spikes/WebInputSmoke/touch.mjs` drives the input harness in Chromium's phone emulation
+- `Checks/WebInputSmoke/touch.mjs` drives the input harness in Chromium's phone emulation
   (`hasTouch`, `isMobile`), with several fingers through CDP's `Input.dispatchTouchEvent`.
-- `Spikes/WebInputSmoke/smoke.mjs` is the desktop mouse and keyboard check.
-- `Spikes/WebPlayerCheck/phone.mjs` starts an export (or `Scripts/web-player.sh`'s folder) as a
+- `Checks/WebInputSmoke/smoke.mjs` is the desktop mouse and keyboard check.
+- `Checks/WebPlayerCheck/phone.mjs` starts an export (or `Scripts/web-player.sh`'s folder) as a
   phone and as a desktop, and checks the defaults each gets.
 
 On an Android phone over USB:

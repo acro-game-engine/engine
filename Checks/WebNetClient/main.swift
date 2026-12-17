@@ -11,7 +11,7 @@
 //
 //   ENGINE_WASM=1 ~/.swiftly/bin/swift package --swift-sdk swift-6.4.2-RELEASE_wasm \
 //       --scratch-path .build-wasm js --product WebNetClient -c release   (debug links fail: Foundation.Bundle)
-//   (cd ~/.acro-webtools && node <repo>/Spikes/WebNetClient/check.mjs \
+//   (cd ~/.acro-webtools && node <repo>/Checks/WebNetClient/check.mjs \
 //       <repo>/.build-wasm/plugins/PackageToJS/outputs/Package <repo>/.build/debug/NetZone)
 import JavaScriptKit
 import EngineNet

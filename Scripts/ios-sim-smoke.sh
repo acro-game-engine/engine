@@ -5,11 +5,11 @@
 #                            [--package <dir>] [--product <executable>] [--pack <file.pack>] [--release]
 #                            [--device-build] [-- <launch arguments>]
 #
-# Default: the IOSSmoke spike (Spikes/IOSSmoke, ENGINE_IOS_SMOKE=1), which needs no pack. With
+# Default: the IOSSmoke smoke check (Checks/IOSSmoke, ENGINE_IOS_SMOKE=1), which needs no pack. With
 # --product <name> --pack <file>, any executable whose main calls `GamePlayer.main(module:)` or
 # `Engine.runApp` (an exported game's player), with the pack copied into the app; --package
 # builds it in another package (default: the engine). A real game, SampleGame from the samples
-# checkout beside the engine (its IOSPlayer spike, ACRO_IOS_PLAYER=1):
+# checkout beside the engine (its IOSPlayer, ACRO_IOS_PLAYER=1):
 #
 #   ../editor/.build/debug/Editor --cook ../samples/Projects/SampleGame --platform macos --gpu astc --out /tmp/sg
 #   Scripts/ios-sim-smoke.sh --package ../samples --product IOSPlayer --pack /tmp/sg/SampleGame.pack
@@ -53,7 +53,7 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 cd "$package"
-# The spikes' targets are only in their packages with these set.
+# The smoke check and player targets are only in their packages with these set.
 [[ $product == IOSSmoke ]] && export ENGINE_IOS_SMOKE=1
 [[ $product == IOSPlayer ]] && export ACRO_IOS_PLAYER=1
 

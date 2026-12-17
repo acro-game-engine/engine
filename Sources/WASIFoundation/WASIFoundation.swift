@@ -6,7 +6,7 @@
 // FoundationEssentials (Data, URL, Date, JSON coders, FileManager, ProcessInfo...) and the C
 // library, and adds the few Foundation-only APIs the engine uses, with the same names and
 // signatures so call sites need no `#if`. Native builds never build this module and import
-// Foundation as before (see docs/wasm-spike.md, "Size").
+// Foundation as before (see docs/WebInternals.md, "Size").
 //
 // wasm32-unknown-wasip1 has no threads, so locks are no-ops, and waiting on a condition that
 // nothing else can signal is a fatal error rather than a hang.

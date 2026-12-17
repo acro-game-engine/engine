@@ -24,7 +24,7 @@ import EngineGameUI
 //   `.build/game-export-web/<Target>`), built with the open-source Swift toolchain (swiftly,
 //   `~/.swiftly/bin/swift`) and the Swift SDK for WebAssembly, `ENGINE_WASM=1` (the engine's
 //   manifest then leaves out what WASI lacks), and packaged by `swift package js` (JavaScriptKit,
-//   a dependency of the generated package). docs/wasm-spike.md has the details.
+//   a dependency of the generated package). docs/WebInternals.md has the details.
 // - **Size.** Release: the linker drops DWARF (`--strip-debug`), then `wasm-opt -Oz` (binaryen,
 //   when installed) shrinks the module. Without wasm-opt the export says so and ships it as built.
 //   SampleGame (2026-11-23): 79.0 MB linked, 54.5 MB after -Oz (-Os: 55.0 MB, same 45-60 s), 21.5 MB
@@ -49,7 +49,7 @@ import EngineGameUI
 /// The tools a Web export needs: the open-source Swift toolchain with the WebAssembly SDK, and
 /// optionally binaryen's `wasm-opt`, `npm` (to fetch the WASI shim once) and gzip / brotli (sizes).
 public struct WebToolchain: Sendable, Equatable {
-    /// The Swift SDK the engine is built with for the web (docs/wasm-spike.md).
+    /// The Swift SDK the engine is built with for the web (docs/WebInternals.md).
     public static let defaultSDK = "swift-6.4.2-RELEASE_wasm"
     /// The JavaScriptKit the generated package asks for (the engine's Package.swift's).
     public static let javaScriptKitVersion = "0.63.0"

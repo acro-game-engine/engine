@@ -1,6 +1,6 @@
 # Networking and multiplayer (cards 624, 662, 671, 672; Roadmap 4B)
 
-> Since the repository split, `Editor` runs from [acro-game-engine/editor](https://github.com/acro-game-engine/editor), and `Demo`, `SampleGame`, `Projects/SampleGame` and the `WasmPlayer` spike are in [acro-game-engine/samples](https://github.com/acro-game-engine/samples); both depend on this engine (by path, `../engine`). Commands below that use them run there.
+> Since the repository split, `Editor` runs from [acro-game-engine/editor](https://github.com/acro-game-engine/editor), and `Demo`, `SampleGame`, `Projects/SampleGame` and the web player `WebPlayer` are in [acro-game-engine/samples](https://github.com/acro-game-engine/samples); both depend on this engine (by path, `../engine`). Commands below that use them run there.
 
 Research notes, a recommendation and a phased plan, plus the implementation that backs the measurements
 (`Sources/EngineNet/Net`; `NetworkingTests`, `NetConnectionTests`, `NetPredictionTests`, `NetHierarchyTests`, `NetBacklogTests`, `NetSecurityTests`, `EditorNetPlayTests`;
@@ -196,9 +196,9 @@ let client = NetClient(world: world, transport: transport, server: transport.ser
   on the TLS port; close frames for kicked, timed-out and wrong-version clients, a client's own goodbye,
   `closeAll` + `drain`, keep-alive pings and idle timeouts both ways, `NetServerAddress` parsing). `swift run NetZone check`: a server on UDP + WebSocket and four clients (UDP and
   WebSocket over IPv4 and IPv6 loopback) that must each see the three others walk; Windows CI runs it.
-  `Spikes/WebNetClient/check.mjs`: the native `NetZone server`, a native UDP client over `[::1]` and the
+  `Checks/WebNetClient/check.mjs`: the native `NetZone server`, a native UDP client over `[::1]` and the
   WebNetClient wasm in Playwright's Chromium (ws:// over `[::1]`, then wss:// with a self-signed
-  certificate) see each other walk. `Spikes/WebNetClient/game-check.mjs` does the same for games: a
+  certificate) see each other walk. `Checks/WebNetClient/game-check.mjs` does the same for games: a
   GameRunner `--server --avatars`, a game's Web export joining with `?server=` and a GameRunner UDP bot
   (docs/Server.md "Web and native game clients").
 - **Tools**: `NetZone server [--udp 7777] [--ws 7778] [--cert chain.pem --key key.pem]`,
@@ -305,7 +305,7 @@ let (transport, peer) = try NetServerAddress("https://zone.example.com:7779/,wss
   (handshake, a stream, 1200-byte datagrams both ways, the close) was also run on Linux in Docker
   (Debian 13, the distribution's ngtcp2 1.11 with GnuTLS) with a small C harness, the same as on macOS. `DedicatedServerTests`
   `webTransportAndUDPClientsShareTheWorld`: `--wt-port` with tokens, both clients see each other's avatar
-  walk, `/healthz`, the shutdown close (1001). `Spikes/WebNetClient/game-check.mjs` with
+  walk, `/healthz`, the shutdown close (1001). `Checks/WebNetClient/game-check.mjs` with
   `TRANSPORT=webtransport`: a game's Web export in Playwright's Chromium joins a `GameRunner --server
   --wt-port` over WebTransport by certificate hash (no `--ignore-certificate-errors`), a native UDP bot
   joins the same scene, each sees the other walk; then a second tab joins through a UDP relay dropping
@@ -397,12 +397,12 @@ first compiled by Windows CI after push. On Linux and Windows BoringSSL adds a C
 a minute on a warm Docker here, a few minutes cold). **WebAssembly doesn't link it:** swift-crypto
 builds and runs for wasm32-wasi, but its targets carry resource bundles (a privacy manifest added when
 the host is a Mac) whose generated accessors import Foundation, which brings ICU's data back into the
-module: the release `WasmPlayer` went from about 30 MB to 73.4 MB stripped (25.6 MB gzip, ICU linked),
+module: the release `WebPlayer` went from about 30 MB to 73.4 MB stripped (25.6 MB gzip, ICU linked),
 far over `Scripts/wasm-size.sh`'s budgets. So in wasm builds `NetCrypto.isAvailable` is false: tokens
 can be held, decoded and sent (`NetConnectToken(hex:)`), not issued or validated, and a browser client
 connects to a secure server over **wss://** (TLS plus the token). Over ws:// a browser can only reach an
 `.insecureDevelopment` server; a token client on a non-TLS channel without cryptography logs an error
-and times out. Checked: `Spikes/WebNetClient/check.mjs` (Chromium) runs a ws:// round against an
+and times out. Checked: `Checks/WebNetClient/check.mjs` (Chromium) runs a ws:// round against an
 insecure server and a wss:// round against a token server, the browser using a token from
 `NetZone token` and a native UDP client (encrypted) in the same zone.
 

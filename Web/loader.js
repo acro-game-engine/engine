@@ -1,4 +1,4 @@
-// The browser loader for an exported Acro game (docs/wasm-spike.md, wave W1B).
+// The browser loader for an exported Acro game (docs/WebInternals.md, "In a browser").
 //
 // 1. Fetches `player.json` (written by the Web export or Scripts/web-player.sh) and picks the
 //    renderer: `?renderer=webgpu|webgl2|auto`, else the player's saved choice (localStorage
