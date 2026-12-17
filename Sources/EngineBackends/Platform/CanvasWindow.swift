@@ -17,6 +17,23 @@ import EngineGraphics
 /// to match. The page sizes the canvas with CSS (`width: 100vw; height: 100vh`, say): its
 /// attributes are the drawing buffer, so an unstyled canvas would grow every frame.
 ///
+/// Touch screens and pens arrive as Pointer Events (`pointerType` "touch" or "pen") and are
+/// reported as touches (`Input.touches`), as on iOS and Android: small ids stable while the finger
+/// is down, window points from the canvas's top-left, pressure where the device measures it, every
+/// finger at once (`WebTouchTracker`). Like the native phone windows, touches don't press the mouse:
+/// `UIContext` already treats the first touch no control took as its pointer, so emulating the
+/// mouse too would press twice. `emulatesMouse` turns emulation on for code that reads only the
+/// mouse. The canvas captures each touch's pointer (`setPointerCapture`), so a finger that slides
+/// off the canvas still ends its touch, and cancels `pointerdown` so the browser sends no
+/// compatibility mouse events (any that come anyway within `compatibilityMouseWindow` of a touch
+/// are dropped). Losing focus or visibility cancels every touch. Mice keep the mouse events.
+///
+/// `safeAreaInsets` are the page's CSS `env(safe-area-inset-*)` (a notch or rounded corners under
+/// a `viewport-fit=cover` page) where they reach into the canvas, measured when the viewport changes.
+///
+/// For the page and tests, `globalThis.acro.input` counts what the window reported:
+/// `{ touchesBegan, touchesEnded, touchesCancelled, touchesDown, maxTouches, mouseDowns, lastTouch: { x, y } }`.
+///
 /// Capturing the mouse uses the Pointer Lock API, which browsers only grant in a user gesture,
 /// so a capture is requested on the next click or key press in the page. While it is pending
 /// the cursor is hidden and motion is reported raw as usual. When the user ends the lock
@@ -32,6 +49,8 @@ package final class CanvasWindow: PlatformWindow {
         case move(clientX: Float, clientY: Float, movementX: Float, movementY: Float)
         case button(Int, down: Bool, clientX: Float, clientY: Float)
         case wheel(deltaX: Double, deltaY: Double, mode: Int)
+        /// A touch or pen Pointer Event.
+        case touch(WebTouchTracker.Action, pointerId: Int, clientX: Float, clientY: Float, pressure: Float)
         case focus(Bool)
         /// The IME's marked text changed (`compositionupdate`).
         case composition(String)
@@ -74,6 +93,30 @@ package final class CanvasWindow: PlatformWindow {
 
     private let gamepads = makePlatformGamepadSource()
 
+    /// The primary touch also moves the mouse and holds its left button. Off, as on iOS and
+    /// Android: `UIContext` maps touches to its pointer itself (see the type's notes).
+    package var emulatesMouse = false
+    private var touches = WebTouchTracker()
+    /// `Event.timeStamp` of the last touch or pen event (compatibility mouse events follow it).
+    private var lastTouchTimeStamp: Double?
+    /// Pointers the canvas captured for a touch (released when it ends).
+    private var touchPointers = Set<Int>()
+
+    private var insets = SafeAreaInsets.zero
+    /// A hidden element padded by `env(safe-area-inset-*)`, read for the page's insets.
+    private var safeAreaProbe: JSObject?
+    private var safeAreaDirty = true
+    private var lastViewport = Vec2.zero
+    private var lastCanvasRect = (origin: Vec2.zero, size: Vec2.zero)
+
+    /// What `acro.input` shows.
+    private struct InputCounts: Equatable {
+        var touchesBegan = 0, touchesEnded = 0, touchesCancelled = 0, touchesDown = 0, maxTouches = 0, mouseDowns = 0
+        var lastTouch = Vec2.zero
+    }
+    private var counts = InputCounts()
+    private var publishedCounts: InputCounts?
+
     /// The canvas the page put on `globalThis.acro.canvas`.
     package convenience init() throws {
         guard let acro = JSObject.global.acro.object else {
@@ -110,6 +153,7 @@ package final class CanvasWindow: PlatformWindow {
 
     package var framebufferSize: (width: Int, height: Int) { size }
     package var contentScale: Float { scale }
+    package var safeAreaInsets: SafeAreaInsets { insets }
 
     /// Whether the page holds a pointer lock on the canvas.
     package var hasPointerLock: Bool {
@@ -130,6 +174,36 @@ package final class CanvasWindow: PlatformWindow {
         if canvas.width.number.map(Int.init) != width { canvas.width = .number(Double(width)) }
         if canvas.height.number.map(Int.init) != height { canvas.height = .number(Double(height)) }
         size = (width, height)
+        let viewport = Vec2(Float(global.innerWidth.number ?? 0), Float(global.innerHeight.number ?? 0))
+        let canvasSize = Vec2(cssWidth, cssHeight)
+        if safeAreaDirty || viewport != lastViewport || origin != lastCanvasRect.origin || canvasSize != lastCanvasRect.size {
+            safeAreaDirty = false
+            lastViewport = viewport
+            lastCanvasRect = (origin, canvasSize)
+            insets = WebTouchTracker.safeAreaInsets(pageInsets: pageSafeAreaInsets(), viewport: viewport,
+                                                    canvasOrigin: origin, canvasSize: canvasSize)
+        }
+    }
+
+    /// The page's `env(safe-area-inset-*)` in CSS pixels (zero where the browser has none).
+    private func pageSafeAreaInsets() -> SafeAreaInsets {
+        let probe: JSObject
+        if let existing = safeAreaProbe {
+            probe = existing
+        } else {
+            probe = document.createElement!("div").object!
+            _ = probe.setAttribute!("aria-hidden", "true")
+            _ = probe.setAttribute!("style", "position: fixed; left: 0; top: 0; width: 0; height: 0; visibility: hidden; pointer-events: none; "
+                                    + "padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) "
+                                    + "env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px)")
+            guard let body = document.body.object else { return .zero }
+            _ = body.appendChild!(probe)
+            safeAreaProbe = probe
+        }
+        guard let style = global.getComputedStyle!(probe).object else { return .zero }
+        // "12px" (or "0px"): the number before the unit.
+        func px(_ value: JSValue) -> Float { Float(value.string.flatMap { Double($0.hasSuffix("px") ? String($0.dropLast(2)) : $0) } ?? 0) }
+        return SafeAreaInsets(top: px(style.paddingTop), left: px(style.paddingLeft), bottom: px(style.paddingBottom), right: px(style.paddingRight))
     }
 
     package func pollEvents(into input: Input) {
@@ -137,6 +211,7 @@ package final class CanvasWindow: PlatformWindow {
         let queued = events
         events.removeAll(keepingCapacity: true)
         for event in queued { replay(event, into: input) }
+        publishCounts()
         if captured, hadPointerLock, !hasPointerLock {
             // The user ended the lock (Esc, or the browser took it away): end the capture too,
             // as losing focus does. The game asks again to get it back.
@@ -174,7 +249,14 @@ package final class CanvasWindow: PlatformWindow {
         case .button(let index, let down, let clientX, let clientY):
             lastPosition = Vec2(clientX, clientY) - origin
             if !captured { input.mousePosition = lastPosition }
-            if let button = WebInputMapping.mouseButton(index) { input.setButton(button, down: down) }
+            if let button = WebInputMapping.mouseButton(index) {
+                if down && button == MouseButton.left && !input.isDown(MouseButton.left) { counts.mouseDowns += 1 }
+                input.setButton(button, down: down)
+            }
+        case .touch(let action, let pointerId, let clientX, let clientY, let pressure):
+            let position = Vec2(clientX, clientY) - origin
+            guard let report = touches.handle(action, pointerId: pointerId, position: position, pressure: pressure) else { return }
+            reportTouch(report, into: input)
         case .composition(let text):
             input.setComposition(text, selectedUTF16: text.utf16.count..<text.utf16.count)
         case .commit(let text):
@@ -186,9 +268,58 @@ package final class CanvasWindow: PlatformWindow {
             if !focused {
                 // Key-ups that happen elsewhere never arrive: release everything now.
                 keysDown.removeAll()
+                cancelTouches(into: input)
                 input.releaseAll()
             }
         }
+    }
+
+    private func reportTouch(_ report: WebTouchTracker.Report, into input: Input) {
+        input.reportTouch(id: report.id, phase: report.phase, position: report.position, pressure: report.pressure)
+        switch report.phase {
+        case .began: counts.touchesBegan += 1
+        case .ended: counts.touchesEnded += 1
+        case .cancelled: counts.touchesCancelled += 1
+        default: break
+        }
+        counts.touchesDown = touches.count
+        counts.maxTouches = max(counts.maxTouches, touches.count)
+        counts.lastTouch = report.position
+        if report.primary && emulatesMouse {
+            input.mousePosition = report.position
+            lastPosition = report.position
+            if report.phase == .began { input.setButton(.left, down: true) }
+            if report.phase.isFinished { input.setButton(.left, down: false) }
+        }
+    }
+
+    /// Cancels every touch that is down and lets go of the pointers the canvas captured.
+    private func cancelTouches(into input: Input) {
+        for report in touches.cancelAll() { reportTouch(report, into: input) }
+        for pointer in touchPointers where canvas.hasPointerCapture!(pointer).boolean == true {
+            _ = canvas.releasePointerCapture!(pointer)
+        }
+        touchPointers.removeAll()
+        // Touches the window reported before the tracker knew them (none) or injected ones stay.
+        input.cancelAllTouches()
+    }
+
+    /// Updates `acro.input` when the counts changed.
+    private func publishCounts() {
+        guard counts != publishedCounts, let acro = global.acro.object else { return }
+        publishedCounts = counts
+        let object = JSObject.global.Object.function!.new()
+        object.touchesBegan = .number(Double(counts.touchesBegan))
+        object.touchesEnded = .number(Double(counts.touchesEnded))
+        object.touchesCancelled = .number(Double(counts.touchesCancelled))
+        object.touchesDown = .number(Double(counts.touchesDown))
+        object.maxTouches = .number(Double(counts.maxTouches))
+        object.mouseDowns = .number(Double(counts.mouseDowns))
+        let last = JSObject.global.Object.function!.new()
+        last.x = .number(Double(counts.lastTouch.x))
+        last.y = .number(Double(counts.lastTouch.y))
+        object.lastTouch = .object(last)
+        acro.input = .object(object)
     }
 
     package func applyCursor(_ cursor: CursorShape, captured: Bool) {
@@ -255,6 +386,8 @@ package final class CanvasWindow: PlatformWindow {
         events.removeAll()
         if hasPointerLock { _ = document.exitPointerLock!() }
         canvas.style.object?.cursor = .string("")
+        if let probe = safeAreaProbe { _ = probe.remove!() }
+        safeAreaProbe = nil
     }
 
     // MARK: Listeners
@@ -344,6 +477,51 @@ package final class CanvasWindow: PlatformWindow {
                                   alt: event.altKey.boolean ?? false, meta: event.metaKey.boolean ?? false)
     }
 
+    /// Whether a mouse event is the browser's compatibility event for a touch (see the type's notes).
+    private func isCompatibilityMouseEvent(_ event: JSObject) -> Bool {
+        // Chrome says so outright: the mouse event came from touch events.
+        if event.sourceCapabilities.object?.firesTouchEvents.boolean == true { return true }
+        return WebTouchTracker.isCompatibilityMouseEvent(timeStamp: event.timeStamp.number ?? 0, lastTouch: lastTouchTimeStamp,
+                                                         touchesDown: !touchPointers.isEmpty)
+    }
+
+    /// Touch and pen Pointer Events on the canvas (mice keep the mouse events).
+    private func installTouchListeners() {
+        func touchEvent(_ action: WebTouchTracker.Action, _ this: CanvasWindow, _ event: JSObject) {
+            this.lastTouchTimeStamp = event.timeStamp.number
+            let pointer = Int(event.pointerId.number ?? 0)
+            this.events.append(.touch(action, pointerId: pointer, clientX: Float(event.clientX.number ?? 0),
+                                      clientY: Float(event.clientY.number ?? 0), pressure: Float(event.pressure.number ?? 0)))
+        }
+        func isTouch(_ event: JSObject) -> Bool { WebTouchTracker.isTouch(pointerType: event.pointerType.string ?? "") }
+        listen(canvas, "pointerdown", passive: false) { this, event in
+            guard isTouch(event) else { return }
+            // No compatibility mouse events, text selection or long-press menu for this touch.
+            _ = event.preventDefault!()
+            let pointer = Int(event.pointerId.number ?? 0)
+            // A finger that slides off the canvas keeps sending it its moves and its end.
+            _ = this.canvas.setPointerCapture!(pointer)
+            this.touchPointers.insert(pointer)
+            // (Cancelling the event keeps the canvas from taking focus; the IME field keeps it while typing.)
+            let focused = this.document.activeElement.object
+            if focused != this.canvas && (this.imeField == nil || focused != this.imeField) {
+                let options: JSObject = ["preventScroll": .boolean(true)]
+                _ = this.canvas.focus!(options)
+            }
+            touchEvent(.down, this, event)
+        }
+        listen(canvas, "pointermove") { this, event in
+            guard isTouch(event), this.touchPointers.contains(Int(event.pointerId.number ?? 0)) else { return }
+            touchEvent(.move, this, event)
+        }
+        for (type, action) in [("pointerup", WebTouchTracker.Action.up), ("pointercancel", .cancel), ("lostpointercapture", .cancel)] {
+            listen(canvas, type) { this, event in
+                guard isTouch(event), this.touchPointers.remove(Int(event.pointerId.number ?? 0)) != nil else { return }
+                touchEvent(action, this, event)
+            }
+        }
+    }
+
     private func installListeners() {
         let window = global
         for (type, down) in [("keydown", true), ("keyup", false)] {
@@ -369,6 +547,7 @@ package final class CanvasWindow: PlatformWindow {
         }
         listen(canvas, "mousedown", passive: false) { this, event in
             _ = event.preventDefault!()  // no text selection or drag start
+            if this.isCompatibilityMouseEvent(event) { return }
             _ = this.canvas.focus!()
             this.userGesture()
             this.events.append(.button(Int(event.button.number ?? 0), down: true,
@@ -377,10 +556,12 @@ package final class CanvasWindow: PlatformWindow {
         listen(window, "mouseup", passive: false) { this, event in
             // The side buttons would navigate the tab's history (back / forward).
             if WebInputMapping.preventsDefault(mouseButton: Int(event.button.number ?? 0)) { _ = event.preventDefault!() }
+            if this.isCompatibilityMouseEvent(event) { return }
             this.events.append(.button(Int(event.button.number ?? 0), down: false,
                                        clientX: Float(event.clientX.number ?? 0), clientY: Float(event.clientY.number ?? 0)))
         }
         listen(window, "mousemove") { this, event in
+            if this.isCompatibilityMouseEvent(event) { return }
             this.events.append(.move(clientX: Float(event.clientX.number ?? 0), clientY: Float(event.clientY.number ?? 0),
                                      movementX: Float(event.movementX.number ?? 0), movementY: Float(event.movementY.number ?? 0)))
         }
@@ -393,6 +574,9 @@ package final class CanvasWindow: PlatformWindow {
         listen(canvas, "auxclick", passive: false) { _, event in
             if WebInputMapping.preventsDefault(mouseButton: Int(event.button.number ?? 0)) { _ = event.preventDefault!() }
         }
+        installTouchListeners()
+        listen(window, "resize") { this, _ in this.safeAreaDirty = true }
+        listen(window, "orientationchange") { this, _ in this.safeAreaDirty = true }
         listen(window, "focus") { this, _ in this.events.append(.focus(true)) }
         listen(window, "blur") { this, _ in this.events.append(.focus(false)) }
         listen(document, "visibilitychange") { this, _ in
