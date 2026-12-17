@@ -2,18 +2,24 @@ import EngineCore
 import EngineGraphics
 
 /// An item of the macOS app menu, above Quit (`Engine.setAppMenuItems`): "Settings…" with
-/// Cmd+, for example. Other platforms have no app menu and ignore them.
+/// Cmd+, for example. With `inDockMenu` it is also in the menu of the app's Dock icon
+/// (right-click or hold it): "New Window", for example. Other platforms have no app menu and
+/// ignore them.
 public struct AppMenuItem {
     public var title: String
     /// The key, as typed ("," or "k"); "" for none. Its shortcut works while the window has focus.
     public var keyEquivalent: String
     public var modifiers: KeyModifiers
+    /// Also in the Dock icon's menu.
+    public var inDockMenu: Bool
     public var action: @MainActor () -> Void
 
-    public init(title: String, keyEquivalent: String = "", modifiers: KeyModifiers = .command, action: @escaping @MainActor () -> Void) {
+    public init(title: String, keyEquivalent: String = "", modifiers: KeyModifiers = .command, inDockMenu: Bool = false,
+                action: @escaping @MainActor () -> Void) {
         self.title = title
         self.keyEquivalent = keyEquivalent
         self.modifiers = modifiers
+        self.inDockMenu = inDockMenu
         self.action = action
     }
 }

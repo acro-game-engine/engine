@@ -316,6 +316,19 @@ package final class AppKitWindow: NSObject, PlatformWindow, NSWindowDelegate, NS
         appMenuItems[sender.tag].action()
     }
 
+    /// The Dock icon's menu: the app menu items marked `inDockMenu` (AppKit adds the window list,
+    /// Options and Quit).
+    package func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        for (index, item) in appMenuItems.enumerated() where item.inDockMenu {
+            let menuItem = NSMenuItem(title: item.title, action: #selector(appMenuItemChosen(_:)), keyEquivalent: "")
+            menuItem.target = self
+            menuItem.tag = index
+            menu.addItem(menuItem)
+        }
+        return menu.items.isEmpty ? nil : menu
+    }
+
     private func installMenu(appName: String) {
         self.appName = appName
         let mainMenu = NSMenu()
