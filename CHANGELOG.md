@@ -4,7 +4,7 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
-## [1.27.1] - 2026-12-16
+## [1.27.1] - 2026-12-17
 
 ### Fixed
 
