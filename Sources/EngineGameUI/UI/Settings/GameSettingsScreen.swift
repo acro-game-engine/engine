@@ -37,17 +37,13 @@ public struct GameSettings: Settings, Sendable {
     /// The share of the window's pixels the scene renders at (0.5–1; the upscaler fills the rest).
     /// Starts at `defaultRenderScale`.
     public var renderScale: Float = GameSettings.defaultRenderScale
-    #if os(iOS) || os(Android)
-    /// Phones: Low, aiming at the screen's full rate (120 Hz where it has it). On an Adreno 710
-    /// (Snapdragon 6 Gen 1, 2400x1080) High at full resolution took 31 ms of GPU a frame.
-    public static let defaultQuality = 0
-    /// Phones: 100%, the most dynamic resolution renders at; it goes lower while the GPU can't
-    /// keep up with the screen (`EngineConfig.dynamicResolution`).
-    public static let defaultRenderScale: Float = 1
-    #else
-    public static let defaultQuality = 2
-    public static let defaultRenderScale: Float = 1
-    #endif
+    /// Phones (`PlatformTraits.isPhone`, phone browsers included): Low, aiming at the screen's
+    /// full rate (120 Hz where it has it). On an Adreno 710 (Snapdragon 6 Gen 1, 2400x1080) High
+    /// at full resolution took 31 ms of GPU a frame. Desktops: High.
+    public static var defaultQuality: Int { PlatformTraits.isPhone ? 0 : 2 }
+    /// 100% everywhere: on phones the most dynamic resolution renders at; it goes lower while the
+    /// GPU can't keep up with the screen (`EngineConfig.dynamicResolution`).
+    public static var defaultRenderScale: Float { 1 }
     public var vsync = true
     /// Exposure offset in EV (−1…1).
     public var brightness: Float = 0

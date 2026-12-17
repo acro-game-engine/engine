@@ -312,7 +312,7 @@ let webDependencies: [Target.Dependency] = wasmBuild
 let wasmSpikeTargets: [Target] = wasmBuild
     ? [// Browser check of CanvasWindow, input, gamepads and WebAudioDevice (see Spikes/WebInputSmoke/main.swift).
        .executableTarget(name: "WebInputSmoke", dependencies: ["EngineBackends", "EngineAudio"] + webDependencies,
-                         path: "Spikes/WebInputSmoke", exclude: ["index.html", "smoke.mjs"], swiftSettings: wasmFoundationSettings),
+                         path: "Spikes/WebInputSmoke", exclude: ["index.html", "smoke.mjs", "touch.mjs"], swiftSettings: wasmFoundationSettings),
        // Browser client of the NetZone transport check (see Spikes/WebNetClient/main.swift).
        .executableTarget(name: "WebNetClient", dependencies: ["NetZoneKit", "EngineNet"] + webDependencies,
                          path: "Spikes/WebNetClient", exclude: ["index.html", "check.mjs", "game-check.mjs"], swiftSettings: wasmFoundationSettings),

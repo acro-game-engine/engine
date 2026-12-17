@@ -140,8 +140,10 @@ public enum WebHost {
     }
 
     /// Puts the last frame's stats on `acro.stats` (twice a second) for the page and for tests:
-    /// `{ frames, fps, frameTime, updateTime, renderTime, drawCalls, triangles, gpuTime, gpuPasses: [{ name, ms }] }`,
-    /// times in milliseconds. WebGPU's pass times come back a frame or more late.
+    /// `{ frames, fps, frameTime, updateTime, renderTime, drawCalls, triangles, gpuTime, gpuPasses: [{ name, ms }],
+    /// quality, isPhone, dynamicResolution, renderScale, renderWidth, renderHeight }`, times in milliseconds
+    /// (`quality` is the preset's name, `renderScale` dynamic resolution's current scale). WebGPU's
+    /// pass times come back a frame or more late.
     public static func publishStats(_ engine: Engine) {
         guard let acro = acro.object, WebFrameDriver.frames % 30 == 0 else { return }
         let stats = engine.stats
@@ -162,6 +164,13 @@ public enum WebHost {
         object.triangles = .number(Double(stats.triangles))
         object.gpuTime = stats.gpuTime.map { .number($0 * 1000) } ?? .null
         object.gpuPasses = .object(passes)
+        object.quality = .string(engine.quality.rawValue)
+        object.isPhone = .boolean(PlatformTraits.isPhone)
+        object.dynamicResolution = .boolean(engine.dynamicResolution != nil)
+        object.renderScale = .number(Double(engine.dynamicResolutionScale))
+        let renderSize = engine.renderSize
+        object.renderWidth = .number(Double(renderSize.width))
+        object.renderHeight = .number(Double(renderSize.height))
         acro.stats = .object(object)
     }
 

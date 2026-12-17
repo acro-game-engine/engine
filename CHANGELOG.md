@@ -23,6 +23,38 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 - Web exports write `build.mobile.orientation` into player.json as `orientation`, when set
   (`GameExportOptions.webOrientation`).
 - `GameExportError.webServer`.
+- Touch input in the browser. `CanvasWindow` reports touch-screen fingers and pens (Pointer
+  Events) as `Input.touches`, as on iOS and Android: stable small ids, every finger at once,
+  window points, pressure. Gestures, touch actions and virtual controls work in phone browsers.
+  - A tap is never counted twice. Touches don't press the mouse: `UIContext` drives its pointer
+    from them, as natively, and `emulatesMouse` is the opt-in. The browser's compatibility mouse
+    events are suppressed.
+  - A finger that leaves the canvas still ends its touch (pointer capture).
+  - Losing focus or visibility cancels every touch.
+  - `acro.input` counts what was reported, for tests.
+- `PlatformTraits.isPhone` and `isTouchDevice`: whether the game runs on a phone or tablet. Always
+  true on iOS and Android. In a browser the page decides at start-up (`acro.isPhone`:
+  `navigator.userAgentData.mobile`, else a coarse primary pointer with a touch screen) and passes
+  `ENGINE_DEVICE=phone|desktop`, which `?env=` overrides.
+- Phone browsers get the phone defaults that iOS and Android have:
+  - `EngineConfig.defaultQuality` Low, native resolution and `DynamicResolution`;
+  - `GameSettings.defaultQuality` Low;
+  - Low's single-tap shadows and GPU culling only for large scenes.
+
+  Desktop browsers keep the desktop defaults. `ENGINE_QUALITY` and the other overrides work as
+  before.
+- `Engine.safeAreaInsets` in browsers: the page's `env(safe-area-inset-*)` where they reach into
+  the canvas.
+- The web page on phones (Web/index.html, loader.js):
+  - no zoom, and `viewport-fit=cover`;
+  - no overscroll or pull-to-refresh, and a canvas that follows the dynamic viewport;
+  - full screen on the first tap (`?fullscreen=0` turns it off);
+  - an orientation lock from player.json's optional `orientation` key.
+- `acro.stats` adds `quality`, `isPhone`, `dynamicResolution`, `renderScale`, `renderWidth` and
+  `renderHeight`.
+- Checks: `Spikes/WebInputSmoke/touch.mjs` (multi-touch in Chromium's phone emulation) and
+  `Spikes/WebPlayerCheck/phone.mjs` (phone and desktop defaults of a player). docs/Web.md,
+  "Phones and touch".
 
 ### Fixed
 
@@ -40,6 +72,10 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
   `WebBuildSettings`.
 - EngineMCP's `Socket`, `HTTPRequest`, `HTTPRequestReader` and `HTTPResponse` are `package`, for
   the web server; `Socket.connect` is new.
+- `EngineConfig.defaultQuality`, `defaultRenderResolution` and `defaultDynamicResolution`,
+  `GameSettings.defaultQuality` and `defaultRenderScale`, and
+  `GPUCullingSettings.defaultMinimumInstances` are computed properties now, not constants. They
+  follow `PlatformTraits.isPhone`.
 
 ## [1.26.2] - 2026-12-16
 
