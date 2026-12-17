@@ -56,11 +56,18 @@ package final class CanvasWindow: PlatformWindow {
         case composition(String)
         /// Text the IME committed (`compositionend`) or another source inserted (`input`).
         case commit(String)
+        /// An editing key an on-screen keyboard sent only as an `input` event (Backspace, Delete, Enter).
+        case fieldKey(Key)
     }
 
     /// A hidden `<textarea>` that has keyboard focus while the engine wants text input, so the
     /// browser runs input methods (composition events, the candidate window at the caret) for it.
     private var imeField: JSObject?
+    /// Frames the IME field stays focused without text input: it was focused during a tap on a
+    /// text field (`focusIMEFieldInGesture`), and the UI starts text input a frame later.
+    private var imeGraceFrames = 0
+    /// The `Input` the last poll filled, asked during taps whether they land on a text field.
+    private weak var input: Input?
 
     private var events: [Event] = []
     private var listeners: [(target: JSObject, type: String, closure: JSClosure, capture: Bool)] = []
@@ -207,6 +214,7 @@ package final class CanvasWindow: PlatformWindow {
     }
 
     package func pollEvents(into input: Input) {
+        self.input = input
         updateSize()
         let queued = events
         events.removeAll(keepingCapacity: true)
@@ -261,6 +269,9 @@ package final class CanvasWindow: PlatformWindow {
             input.setComposition(text, selectedUTF16: text.utf16.count..<text.utf16.count)
         case .commit(let text):
             input.commitText(text)
+        case .fieldKey(let key):
+            input.recordKeyPress(key, modifiers: [], isRepeat: false)
+            input.textKeyEvent(key, modifiers: [], isRepeat: false)
         case .wheel(let deltaX, let deltaY, let mode):
             input.addScroll(WebInputMapping.scroll(deltaX: deltaX, deltaY: deltaY, mode: mode, pageHeight: Float(size.height) / scale))
         case .focus(let focused):
@@ -420,12 +431,36 @@ package final class CanvasWindow: PlatformWindow {
                 style.top = .string("\(origin.y + r.y)px")
                 style.height = .string("\(max(r.height, 1))px")
             }
+            imeGraceFrames = 0
             if !(document.activeElement.object.map { $0 == field } ?? false) { _ = field.focus!() }
+        } else if imeGraceFrames > 0 {
+            imeGraceFrames -= 1
         } else if let field = imeField, document.activeElement.object.map({ $0 == field }) ?? false {
-            field.value = .string("")
+            resetIMEField(field)
             _ = field.blur!()
             _ = canvas.focus!()
         }
+    }
+
+    /// Puts the field back to its resting text (`WebInputMapping.fieldSentinel`), caret at the end.
+    private func resetIMEField(_ field: JSObject) {
+        let sentinel = WebInputMapping.fieldSentinel
+        field.value = .string(sentinel)
+        let end = Double(sentinel.utf16.count)
+        _ = field.setSelectionRange!(end, end)
+    }
+
+    /// Focuses the IME field while a tap on a text field is still being handled, the only time
+    /// phone browsers open the on-screen keyboard for it. Refocusing after a blur reopens a
+    /// keyboard the player closed. The UI starts text input a frame later; until then
+    /// `syncIME` leaves the focus alone (`imeGraceFrames`).
+    private func focusIMEFieldInGesture() {
+        let field = imeField ?? makeIMEField()
+        if document.activeElement.object.map({ $0 == field }) ?? false { _ = field.blur!() }
+        let options: JSObject = ["preventScroll": .boolean(true)]
+        _ = field.focus!(options)
+        resetIMEField(field)
+        imeGraceFrames = 3
     }
 
     private func makeIMEField() -> JSObject {
@@ -437,6 +472,7 @@ package final class CanvasWindow: PlatformWindow {
         _ = field.setAttribute!("aria-hidden", "true")
         if let style = field.style.object {
             for (key, value) in [("position", "fixed"), ("left", "0px"), ("top", "0px"), ("width", "2px"), ("height", "16px"), ("opacity", "0"),
+                                 ("fontSize", "16px"),  // smaller text makes iOS Safari zoom the page when the field gets focus
                                  ("border", "0"), ("padding", "0"), ("margin", "0"), ("resize", "none"), ("overflow", "hidden"),
                                  ("pointerEvents", "none"), ("background", "transparent"), ("color", "transparent"),
                                  ("caretColor", "transparent"), ("outline", "none")] {
@@ -444,19 +480,23 @@ package final class CanvasWindow: PlatformWindow {
             }
         }
         _ = document.body.object?.appendChild!(field)
+        resetIMEField(field)
         listen(field, "compositionupdate") { this, event in this.events.append(.composition(event.data.string ?? "")) }
         listen(field, "compositionend") { this, event in
             this.events.append(.commit(event.data.string ?? ""))
-            this.imeField?.value = .string("")
+            if let field = this.imeField { this.resetIMEField(field) }
         }
         // Text that arrives without a key press (an on-screen keyboard, dictation, a test's
         // insertText); typed keys are committed from keydown and their input is cancelled there.
+        // On-screen keyboards send their Backspace and Enter this way too (`WebInputMapping.fieldEdit`).
         listen(field, "input") { this, event in
-            let type = event.inputType.string ?? ""
-            this.imeField?.value = .string("")
-            guard event.isComposing.boolean != true, type != "insertCompositionText", type.hasPrefix("insert"),
-                  let data = event.data.string, !data.isEmpty else { return }
-            this.events.append(.commit(data))
+            let composing = event.isComposing.boolean == true
+            switch WebInputMapping.fieldEdit(inputType: event.inputType.string ?? "", data: event.data.string, isComposing: composing) {
+            case .text(let text): this.events.append(.commit(text))
+            case .key(let key): this.events.append(.fieldKey(key))
+            case .none: break
+            }
+            if !composing, let field = this.imeField { this.resetIMEField(field) }
         }
         imeField = field
         return field
@@ -518,6 +558,10 @@ package final class CanvasWindow: PlatformWindow {
             listen(canvas, type) { this, event in
                 guard isTouch(event), this.touchPointers.remove(Int(event.pointerId.number ?? 0)) != nil else { return }
                 touchEvent(action, this, event)
+                if action == .up {
+                    let point = Vec2(Float(event.clientX.number ?? 0), Float(event.clientY.number ?? 0)) - this.origin
+                    if this.input?.isTextTarget(at: point) == true { this.focusIMEFieldInGesture() }
+                }
             }
         }
     }

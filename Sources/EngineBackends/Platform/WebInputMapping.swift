@@ -116,6 +116,37 @@ package enum WebInputMapping {
         return key
     }
 
+    /// What an `input` event on the hidden text field means when no handled key press caused it.
+    /// On-screen keyboards send most keys that way: their `keydown` has keyCode 229 or no `code`,
+    /// so Backspace and Enter arrive only as `deleteContentBackward` and `insertLineBreak`.
+    package enum FieldEdit: Equatable {
+        case text(String)
+        case key(Key)
+        case none
+    }
+
+    /// The edit an `InputEvent` with `inputType` and `data` makes. Compositions come from their
+    /// own events, so composing input is `.none`.
+    package static func fieldEdit(inputType: String, data: String?, isComposing: Bool) -> FieldEdit {
+        if isComposing || inputType == "insertCompositionText" { return .none }
+        switch inputType {
+        case "deleteContentBackward", "deleteWordBackward", "deleteSoftLineBackward", "deleteHardLineBackward":
+            return .key(.backspace)
+        case "deleteContentForward", "deleteWordForward", "deleteSoftLineForward", "deleteHardLineForward":
+            return .key(.delete)
+        case "insertLineBreak", "insertParagraph":
+            return .key(.enter)
+        default:
+            guard inputType.hasPrefix("insert"), let data, !data.isEmpty else { return .none }
+            if data == "\n" || data == "\r\n" { return .key(.enter) }
+            return .text(data)
+        }
+    }
+
+    /// The hidden text field's resting text: one space with the caret after it, so an on-screen
+    /// keyboard's Backspace has something to delete and reports it (`deleteContentBackward`).
+    package static let fieldSentinel = " "
+
     /// `WheelEvent.deltaMode`.
     package enum WheelDeltaMode: Int {
         case pixel = 0, line = 1, page = 2

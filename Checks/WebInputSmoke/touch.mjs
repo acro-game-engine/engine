@@ -1,7 +1,8 @@
 // Drives WebInputSmoke in Playwright's Chromium with phone emulation (hasTouch, isMobile) and checks
 // the touches the engine saw: taps, several fingers, a finger leaving the canvas, focus loss, no
 // doubled taps (no mouse presses from a touch), the primary touch's mouse emulation (?emulate=1),
-// and that a real mouse still works on the same page. Touches go through CDP's
+// that a real mouse still works on the same page, and (?text=1) that a tap on a text field focuses the
+// IME field during the tap and that an on-screen keyboard's text, Backspace and Enter reach the engine. Touches go through CDP's
 // Input.dispatchTouchEvent, which can hold several fingers at once.
 //
 //   node Checks/WebInputSmoke/touch.mjs <PackageToJS output dir> [log file]
@@ -205,6 +206,52 @@ await sleep(300);
 const buttons = h.since(mark).filter((e) => e.t === 'button');
 check(buttons.length === 2 && buttons[0].down && at(buttons[0], 80, 90) && !buttons[1].down && at(buttons[1], 85, 95),
   `emulation: one left press and release at the primary touch: ${JSON.stringify(buttons)}`);
+await h.context.close();
+
+// --- On-screen keyboard (?text=1): a tap on a text field focuses the hidden IME field during the tap
+// (phone browsers open the keyboard only then); typing and its Backspace / Enter reach the engine ---
+h = await open('?text=1');
+await h.page.evaluate(() => {
+  window.__imeAtPointerUp = [];
+  // After the canvas's own listener: whether the IME field had focus while the tap was handled.
+  addEventListener('pointerup', () => window.__imeAtPointerUp.push(document.activeElement?.dataset?.acroIme === '1'));
+});
+const imeFocused = () => h.page.evaluate(() => document.activeElement?.dataset?.acroIme === '1');
+mark = h.events.length;
+await h.touch('touchStart', [{ x: 300, y: 500, id: 0 }]);
+await h.touch('touchEnd', []);
+await h.waitFor(mark, (e) => e.t === 'touch' && e.phase === 'ended');
+await sleep(200);
+check(!(await imeFocused()), 'a tap elsewhere focuses no IME field (no keyboard)');
+mark = h.events.length;
+await h.touch('touchStart', [{ x: 50, y: 30, id: 0 }]);
+await h.touch('touchEnd', []);
+const started = await h.waitFor(mark, (e) => e.t === 'textInput' && e.active);
+let atPointerUp = await h.page.evaluate(() => window.__imeAtPointerUp);
+check(atPointerUp.length === 2 && atPointerUp[0] === false && atPointerUp[1] === true, `a tap on the text field focuses the IME field during the tap: ${JSON.stringify(atPointerUp)}`);
+check(!!started, 'the engine starts text input a frame later');
+await sleep(200);
+check(await imeFocused(), 'the IME field keeps its focus once text input runs');
+mark = h.events.length;
+await h.cdp.send('Input.insertText', { text: 'hi' });
+const typed = await h.waitFor(mark, (e) => e.t === 'text');
+check(typed?.text === 'hi', `keyboard text reaches the engine: ${JSON.stringify(typed)}`);
+mark = h.events.length;
+await h.page.evaluate(() => document.execCommand('delete'));  // an on-screen Backspace: only an input event
+const backspace = await h.waitFor(mark, (e) => e.t === 'press' && e.key === 'backspace');
+check(!!backspace, `an on-screen keyboard's Backspace (deleteContentBackward) is a Backspace press: ${JSON.stringify(h.since(mark))}`);
+mark = h.events.length;
+await h.page.evaluate(() => document.execCommand('delete'));  // again: the field's resting text was put back
+check(!!(await h.waitFor(mark, (e) => e.t === 'press' && e.key === 'backspace')), 'Backspace works again on the emptied field');
+mark = h.events.length;
+await h.page.evaluate(() => document.execCommand('insertLineBreak'));
+check(!!(await h.waitFor(mark, (e) => e.t === 'press' && e.key === 'enter')), 'an on-screen Enter (insertLineBreak) is an Enter press');
+mark = h.events.length;
+await h.touch('touchStart', [{ x: 300, y: 500, id: 0 }]);
+await h.touch('touchEnd', []);
+check(!!(await h.waitFor(mark, (e) => e.t === 'textInput' && !e.active)), 'a tap elsewhere stops text input');
+await sleep(200);
+check(!(await imeFocused()), 'the IME field gives up its focus (the keyboard closes)');
 await h.context.close();
 
 await browser.close();

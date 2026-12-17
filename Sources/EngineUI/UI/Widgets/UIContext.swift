@@ -193,6 +193,10 @@ public final class UIContext {
         keyboardConsumed = false
         modifiers = input.modifiers
         layoutIfNeeded()
+        if registeredTextTargetsWith !== input {
+            registeredTextTargetsWith = input
+            input.setTextTargetTest(for: self) { [weak self] point in self.map { $0.isTextTarget(atWindowPoint: point) } }
+        }
 
         let touches = input.touches.isEmpty && pointerTouchID == nil && !touchControls.isActive ? [] : mappedTouches(input, zoom: zoom)
         if !touches.isEmpty || touchControls.isActive { touchControls.update(roots: [root] + overlays, touches: touches, input: input) }
@@ -666,6 +670,25 @@ public final class UIContext {
     }
 
     // MARK: Queries
+
+    /// The `Input` this context answered `Input.isTextTarget(at:)` for.
+    private weak var registeredTextTargetsWith: Input?
+
+    /// Whether a tap at `point` (window points, as `Input` reports them) lands on an enabled
+    /// widget that takes text, or inside one (`Input.isTextTarget(at:)`).
+    func isTextTarget(atWindowPoint point: Vec2) -> Bool {
+        var local = point
+        if let pointerMapping {
+            guard let mapped = pointerMapping(point) else { return false }
+            local = mapped
+        }
+        var node = hitTest(local / uiScale)
+        while let widget = node {
+            if widget.wantsTextInput { return widget.isEffectivelyEnabled }
+            node = widget.parent
+        }
+        return false
+    }
 
     /// The deepest widget at `point`, overlays first.
     public func hitTest(_ point: Vec2) -> Widget? {

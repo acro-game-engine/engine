@@ -4,6 +4,21 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.27.1] - 2026-12-16
+
+### Fixed
+
+- The on-screen keyboard opens in phone browsers. Tapping an engine text field now focuses the
+  page's hidden text field during the tap, the only time phone browsers open the keyboard for it.
+  Before, it was focused a frame later and no keyboard appeared. Tapping the field again reopens a
+  keyboard the player closed. `Input.isTextTarget(at:)` (package) answers during the tap: each
+  `UIContext` registers a hit test for enabled widgets that take text.
+- On-screen keyboards' Backspace, Delete and Enter reach the engine. They arrive only as `input`
+  events (`deleteContentBackward`, `deleteContentForward`, `insertLineBreak`), which are now key
+  presses (`WebInputMapping.fieldEdit`). The hidden field keeps one space in it, so Backspace on an
+  empty field still reports.
+- iOS Safari no longer zooms the page when the hidden text field gets focus: its font is 16 px.
+
 ## [1.27.0] - 2026-12-16
 
 Web is a full platform: touch and phone defaults in phone browsers, and running exports from the editor (in this computer's browser, on an Android phone over USB, or on the local network). See docs/Web.md.

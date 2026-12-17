@@ -108,4 +108,21 @@ import Testing
         let small = WebInputMapping.gamepadSnapshot(id: 0, name: "Small", pressed: [true], values: [1], axes: [0.5])
         #expect(small.buttons == [.south] && small.leftStick == Vec2(0.5, 0) && small.rightTrigger == 0)
     }
+    @Test func onScreenKeyboardEdits() {
+        // Backspace, Delete and Enter from an on-screen keyboard arrive only as input events.
+        #expect(WebInputMapping.fieldEdit(inputType: "deleteContentBackward", data: nil, isComposing: false) == .key(.backspace))
+        #expect(WebInputMapping.fieldEdit(inputType: "deleteWordBackward", data: nil, isComposing: false) == .key(.backspace))
+        #expect(WebInputMapping.fieldEdit(inputType: "deleteContentForward", data: nil, isComposing: false) == .key(.delete))
+        #expect(WebInputMapping.fieldEdit(inputType: "insertLineBreak", data: nil, isComposing: false) == .key(.enter))
+        #expect(WebInputMapping.fieldEdit(inputType: "insertParagraph", data: nil, isComposing: false) == .key(.enter))
+        #expect(WebInputMapping.fieldEdit(inputType: "insertText", data: "\n", isComposing: false) == .key(.enter))
+        // Text is committed; compositions come from their own events.
+        #expect(WebInputMapping.fieldEdit(inputType: "insertText", data: "hé", isComposing: false) == .text("hé"))
+        #expect(WebInputMapping.fieldEdit(inputType: "insertReplacementText", data: "word", isComposing: false) == .text("word"))
+        #expect(WebInputMapping.fieldEdit(inputType: "insertText", data: "a", isComposing: true) == .none)
+        #expect(WebInputMapping.fieldEdit(inputType: "insertCompositionText", data: "a", isComposing: false) == .none)
+        #expect(WebInputMapping.fieldEdit(inputType: "insertText", data: "", isComposing: false) == .none)
+        #expect(WebInputMapping.fieldEdit(inputType: "historyUndo", data: nil, isComposing: false) == .none)
+        #expect(!WebInputMapping.fieldSentinel.isEmpty)
+    }
 }

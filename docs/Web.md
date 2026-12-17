@@ -204,11 +204,29 @@ Android, in full screen):
 
 The export fills `orientation` from the project's `build.mobile.orientation`.
 
+**On-screen keyboard.** Tapping a text field opens the phone's keyboard, and tapping elsewhere
+closes it. Phone browsers open the keyboard only for a field focused while the tap is still being
+handled, which is a frame before the engine's UI starts text input. So:
+- During the tap, `CanvasWindow` asks `Input` whether a text field is under the finger. The UI
+  answers synchronously: each `UIContext` registers a hit test for enabled widgets that take text.
+- If one is, the window focuses its hidden text field right then, inside the tap.
+- Tapping the field again after you close the keyboard reopens it.
+
+What the keyboard types is committed as text, and word suggestions arrive as IME compositions.
+On-screen keyboards send Backspace, Delete and Enter as `input` events only, not as key presses.
+The engine turns those back into key presses:
+- `deleteContentBackward` becomes Backspace.
+- `deleteContentForward` becomes Delete.
+- `insertLineBreak` and `insertParagraph` become Enter.
+
+So text fields and `Input.keyPresses` see these keys as they would from a real keyboard.
+
 **Testing.**
-- `swift test --filter "WebTouchTrackerTests|PlatformTraitsTests|WebInputMappingTests"` runs the
+- `swift test --filter "WebTouchTrackerTests|PlatformTraitsTests|WebInputMappingTests|TextTargetTests"` runs the
   mapping's unit tests natively.
 - `Checks/WebInputSmoke/touch.mjs` drives the input harness in Chromium's phone emulation
   (`hasTouch`, `isMobile`), with several fingers through CDP's `Input.dispatchTouchEvent`.
+  With `?text=1` it also checks the keyboard: focus during the tap, typing, Backspace and Enter.
 - `Checks/WebInputSmoke/smoke.mjs` is the desktop mouse and keyboard check.
 - `Checks/WebPlayerCheck/phone.mjs` starts an export (or `Scripts/web-player.sh`'s folder) as a
   phone and as a desktop, and checks the defaults each gets.

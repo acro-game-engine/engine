@@ -10,7 +10,9 @@
 //
 // Keys: C asks for mouse capture (pointer lock on the next click), F2 toggles text input.
 // Touches are logged as they change (touch.mjs drives them in mobile emulation); `?emulate=1`
-// turns on the window's mouse emulation for the primary touch.
+// turns on the window's mouse emulation for the primary touch. `?text=1` adds a pretend text field
+// in the top-left corner (200 x 60 points): a tap there starts text input a frame later, as a
+// UI text field would, and a tap elsewhere stops it (the on-screen keyboard check in touch.mjs).
 import JavaScriptKit
 import EngineCore
 import EngineBackends
@@ -71,6 +73,8 @@ final class Smoke {
     var lastPadButtons: [Int: Set<GamepadButton>] = [:]
     var lastPadSticks: [Int: Vec2] = [:]
     var lastInsets = SafeAreaInsets.zero
+    let hasTextField = JSObject.global.location.search.string?.contains("text=1") ?? false
+    static func inTextField(_ p: Vec2) -> Bool { p.x >= 0 && p.y >= 0 && p.x < 200 && p.y < 60 }
 
     init() throws {
         window = try CanvasWindow()
@@ -92,6 +96,9 @@ final class Smoke {
             audio = nil
             log([("t", "audio-error"), ("error", "\(error)")])
         }
+        if hasTextField {
+            input.setTextTargetTest(for: self) { [weak self] point in self == nil ? nil : Self.inTextField(point) }
+        }
         log([("t", "ready")])
     }
 
@@ -107,6 +114,14 @@ final class Smoke {
         window.applyCursor(input.cursor, captured: input.isMouseCaptured)
         audio?.update(dt: dt)
         report()
+        if hasTextField {
+            for touch in input.touches where touch.phase == .ended {
+                let inside = Self.inTextField(touch.position)
+                guard inside != input.isTextInputActive else { continue }
+                if inside { input.startTextInput() } else { input.stopTextInput() }
+                log([("t", "textInput"), ("active", input.isTextInputActive)])
+            }
+        }
         // After the report, so the frame's text is logged before stopping text input discards it.
         if input.wasPressed(.f2) || input.keyEvents.contains(where: { $0.key == .f2 && !$0.isRepeat }) {
             if input.isTextInputActive { input.stopTextInput() } else { input.startTextInput() }

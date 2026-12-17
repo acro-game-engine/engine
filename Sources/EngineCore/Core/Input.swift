@@ -216,6 +216,28 @@ public final class Input {
         textInputRect = rect
     }
 
+    /// Whether a text field is at `point` (window points), asked of every UI layer that registered
+    /// with `setTextTargetTest`. Browser windows ask while a tap is still being handled: phone
+    /// browsers open the on-screen keyboard only for a field focused during the tap itself, a frame
+    /// before the UI would start text input.
+    package func isTextTarget(at point: Vec2) -> Bool {
+        var hit = false
+        textTargetTests = textTargetTests.filter { _, test in
+            guard let answer = test(point) else { return false }  // its owner is gone
+            if answer { hit = true }
+            return true
+        }
+        return hit
+    }
+
+    /// Registers (or with nil removes) `owner`'s test for `isTextTarget(at:)`. The test returns nil
+    /// once its owner is gone, which removes it.
+    package func setTextTargetTest(for owner: AnyObject, _ test: ((Vec2) -> Bool?)?) {
+        textTargetTests[ObjectIdentifier(owner)] = test
+    }
+
+    private var textTargetTests: [ObjectIdentifier: (Vec2) -> Bool?] = [:]
+
     /// Ends text input: pending events and any composition are discarded and keys go back to `isDown` / `wasPressed`.
     public func stopTextInput() {
         isTextInputActive = false
