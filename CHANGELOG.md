@@ -4,6 +4,43 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- `WebExportServer`: a local static web server for a Web export's folder. It serves `.wasm` as
+  `application/wasm` with `Cache-Control: no-cache` and ETags (a re-export is picked up on
+  reload), byte ranges, and precompressed `.br` / `.gz` siblings the browser accepts. Paths
+  outside the folder are refused. It listens on 127.0.0.1, or on the local network with `lan`
+  (`networkURLs` lists the machine's addresses), and takes the next free port when its own is
+  taken (`defaultPort` 8080).
+- `WebRun`: serves an export and opens it in this computer's default browser (`open`,
+  `xdg-open`, `start`), on a USB-connected Android device (`adb reverse`, then a VIEW intent for
+  `http://localhost:<port>/`, a secure context, so WebGPU works), or prints the local network's
+  addresses (those pages use WebGL 2). `WebRunOptions` and `WebRunSession` (`stop`). See
+  docs/Web.md "Running from the editor".
+- `build.web` in Project.json (`WebBuildSettings`, `GameBuildSettings.web`): `renderer`,
+  `textureFamilies`, `open` (`WebOpenTarget`: browser, android, network), `device`, `port` and
+  `lan`. Web exports take the renderer and texture families from it; explicit options win.
+- Web exports write `build.mobile.orientation` into player.json as `orientation`, when set
+  (`GameExportOptions.webOrientation`).
+- `GameExportError.webServer`.
+
+### Fixed
+
+- Debug Web exports link: WebAssembly builds no longer declare EngineCore's resources, so SwiftPM
+  generates no `Bundle.module` accessor, whose reference to Foundation's `Bundle` only release
+  builds dead-stripped. The export copies the shaders and fonts from Sources/EngineCore (only
+  `Shaders/*.wgsl`, `*.gles` and `Fonts/`).
+- Web games start on pages that aren't a secure context (plain HTTP from another address, such
+  as a game opened over the local network). Those have no AudioWorklet: `WebAudioDevice` now runs
+  its processor in a ScriptProcessorNode on the main thread there, instead of failing to start.
+
+### Changed
+
+- `WebRenderer` moved from Engine to EngineAssets (still re-exported by `Engine`), next to
+  `WebBuildSettings`.
+- EngineMCP's `Socket`, `HTTPRequest`, `HTTPRequestReader` and `HTTPResponse` are `package`, for
+  the web server; `Socket.connect` is new.
+
 ## [1.26.2] - 2026-12-16
 
 Android performance, continued (Snapdragon 6 Gen 1, Adreno 710, SampleGame at Low): the lit pass

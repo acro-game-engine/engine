@@ -10,7 +10,9 @@ import EngineCore
 /// `pumpInterval`, and whenever `pump()` is called) renders enough frames to keep about
 /// `bufferDuration` queued and posts them as Float32Array chunks (transferred, not copied) to a
 /// small AudioWorklet that plays them from a queue. The worklet's code is an inline Blob URL,
-/// so nothing extra is fetched.
+/// so nothing extra is fetched. Pages that aren't a secure context (plain HTTP from another
+/// address) have no AudioWorklet: the same processor then runs in a ScriptProcessorNode on the
+/// main thread (`globalThis.acro.audio.mainThread`).
 ///
 /// Browsers only start audio after a user gesture: the context resumes on the first click,
 /// touch or key press. Until then nothing is rendered, so voices started at load play from
@@ -183,23 +185,55 @@ public final class WebAudioDevice: AudioDevice {
     const resume = () => {
       if (context.state === "suspended") { host.resumes++; context.resume().catch(() => {}); }
     };
+    // The worklet's reports (every 4 render quanta).
+    const report = (e) => {
+      const r = e.data;
+      host.queued = r.queued; host.received = r.received; host.reportTime = r.time;
+      host.underruns = r.underruns; host.underrunFrames = r.underrunFrames; host.dropped = r.dropped;
+      host.peak = r.peak; host.reports++;
+    };
+    const maxQueued = Math.round(context.sampleRate * 0.25);
+    // Pages that aren't a secure context (plain HTTP from another address: a game opened over
+    // the local network) have no AudioWorklet. The same processor then runs on the main thread
+    // in a ScriptProcessorNode (deprecated, but everywhere), with stand-ins for the worklet scope.
+    const startOnMainThread = () => {
+      let Processor = null;
+      class WorkletScope { constructor() { this.port = { onmessage: null, postMessage: (data) => report({ data }) }; } }
+      const setTime = new Function("AudioWorkletProcessor", "registerProcessor",
+        "let currentTime = 0;\n" + processor + "\nreturn (t) => { currentTime = t; };")(WorkletScope, (name, type) => { Processor = type; });
+      const processorInstance = new Processor({ processorOptions: { maxQueued } });
+      const node = context.createScriptProcessor(1024, 0, 2);
+      node.onaudioprocess = (e) => {
+        setTime(context.currentTime);
+        processorInstance.process([], [[e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1)]]);
+      };
+      node.connect(context.destination);
+      host.node = { port: { postMessage: (chunk) => processorInstance.port.onmessage({ data: chunk }) }, disconnect: () => node.disconnect() };
+      // The queue is right here: no need to wait for reports (one per 4 blocks of 1024 frames).
+      host.sync = () => {
+        host.queued = processorInstance.queued; host.received = processorInstance.received; host.reportTime = context.currentTime;
+        host.underruns = processorInstance.underruns; host.underrunFrames = processorInstance.underrunFrames;
+        host.dropped = processorInstance.dropped;
+      };
+      host.mainThread = true;
+      host.ready = true;
+    };
     host.start = () => {
       host.running = true;
       for (const type of gestures) globalThis.addEventListener(type, resume, { capture: true });
       resume();  // allowed when the page already had a gesture (or autoplay is permitted)
       if (host.node || host.loading) return;
       host.loading = true;
+      if (!context.audioWorklet) {
+        try { startOnMainThread(); } catch (e) { host.error = String(e); console.error("Web Audio failed:", e); }
+        return;
+      }
       context.audioWorklet.addModule(url).then(() => {
         const node = new AudioWorkletNode(context, "acro-output", {
           numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
-          processorOptions: { maxQueued: Math.round(context.sampleRate * 0.25) },
+          processorOptions: { maxQueued },
         });
-        node.port.onmessage = (e) => {
-          const r = e.data;
-          host.queued = r.queued; host.received = r.received; host.reportTime = r.time;
-          host.underruns = r.underruns; host.underrunFrames = r.underrunFrames; host.dropped = r.dropped;
-          host.peak = r.peak; host.reports++;
-        };
+        node.port.onmessage = report;
         node.connect(context.destination);
         host.node = node;
         host.ready = true;
@@ -213,6 +247,7 @@ public final class WebAudioDevice: AudioDevice {
     // played since (by the context's clock), plus what was posted after that report.
     host.wanted = (target) => {
       if (!host.ready || !host.running || context.state !== "running") return 0;
+      if (host.sync) host.sync();
       const played = Math.max(0, context.currentTime - host.reportTime) * context.sampleRate;
       const estimate = Math.max(0, host.queued - played) + (host.sent - host.received);
       return Math.max(0, Math.floor(target - estimate));

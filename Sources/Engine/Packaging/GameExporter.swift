@@ -127,6 +127,9 @@ public struct GameExportOptions: Equatable, Sendable, Codable {
     /// (`CookPlatform.defaultTextureFamilies`); one family gives a single `game.pack` of it, as
     /// before. Other platforms ship `cook.target.textureFamily` only.
     public var webTextureFamilies: [TextureFamily]?
+    /// Web: which way the game is held on phones (`orientation` in player.json, from
+    /// `build.mobile.orientation` when set; the page reads it). nil: not written.
+    public var webOrientation: MobileOrientation?
     /// A dedicated server instead of the game (`Editor --build-server`, `game.buildServer`;
     /// docs/Server.md): the executable runs `GameServer.main` (no window, GPU or audio; the
     /// engine built with `ENGINE_HEADLESS=1`, so it links no Vulkan, GLFW or X11), and a Linux
@@ -230,6 +233,8 @@ public enum GameExportError: Error, Equatable, CustomStringConvertible {
     case missingProduct(String)
     /// Web: the Wasm toolchain or SDK isn't installed, or a tool the web export needs is missing.
     case webToolchain(String)
+    /// Web: serving or opening an export failed (WebExportServer, WebRun).
+    case webServer(String)
     /// iOS: Xcode or the iOS SDK is missing, or a Simulator or device step failed.
     case iosToolchain(String)
     /// iOS: signing for a device failed (no identity or profile, codesign failed).
@@ -252,6 +257,7 @@ public enum GameExportError: Error, Equatable, CustomStringConvertible {
         case .buildFailed(let output): "Building the player failed:\n\(output)"
         case .missingProduct(let path): "The build finished but \(path) is missing"
         case .webToolchain(let reason): reason
+        case .webServer(let reason): reason
         case .iosToolchain(let reason): reason
         case .iosSigning(let reason): reason
         case .mobile(let reason): reason
@@ -358,6 +364,7 @@ public struct GameExporter: Sendable {
             var options = try sceneOnlyOptions(for: project, build: build, scenes: scenes, output: output, target: target,
                                                configuration: configuration, architecture: architecture, iosTarget: iosTarget)
             try applyMobileSettings(to: &options, project: project, build: build, iosTarget: iosTarget)
+            applyWebSettings(to: &options, build: build)
             return options
         }
         let base = game != nil ? (gameBase ?? project.root) : project.root
@@ -386,7 +393,18 @@ public struct GameExporter: Sendable {
         var options = GameExportOptions(name: name, gameTarget: gameTarget, gamePackage: gamePackage, enginePackage: engine, output: out, cook: cook,
                                         configuration: configuration, architecture: architecture)
         try applyMobileSettings(to: &options, project: project, build: build, iosTarget: iosTarget)
+        applyWebSettings(to: &options, build: build)
         return options
+    }
+
+    /// Web exports: `build.web`'s renderer and texture families as the defaults (callers set
+    /// `webRenderer` / `webTextureFamilies` after this to override them), and
+    /// `build.mobile.orientation` for player.json.
+    static func applyWebSettings(to options: inout GameExportOptions, build: GameBuildSettings) {
+        guard options.platform == .web else { return }
+        if let renderer = build.web?.renderer { options.webRenderer = renderer }
+        if let families = build.web?.textureFamilies, !families.isEmpty { options.webTextureFamilies = families }
+        if let orientation = build.mobile?.orientation { options.webOrientation = orientation }
     }
 
     /// Mobile exports: the app's identity from `build.mobile` (`MobileAppMetadata`) and, for iOS,

@@ -40,8 +40,11 @@ import EngineGameUI
 //   With one family the export has a single `game.pack`, as before.
 // - **Renderer.** `renderer` in player.json (`GameExportOptions.webRenderer`, default auto): WebGPU,
 //   else WebGL 2; the player can switch (see Web/loader.js).
+// - **Settings.** `build.web` (`WebBuildSettings`) gives the renderer and texture families
+//   (`GameExporter.applyWebSettings`; explicit options win); `build.mobile.orientation` goes into
+//   player.json as `orientation`.
 // - **Hosting.** Any static server; `.wasm` must be served as `application/wasm`. A WebGPU or WebGL 2 browser.
-//   Scripts/web-player.sh `--export` builds and serves an export locally.
+//   The editor's Run serves and opens an export (`WebExportServer`, `WebRun`; docs/Web.md).
 
 /// The tools a Web export needs: the open-source Swift toolchain with the WebAssembly SDK, and
 /// optionally binaryen's `wasm-opt`, `npm` (to fetch the WASI shim once) and gzip / brotli (sizes).
@@ -124,23 +127,7 @@ public struct WebToolchain: Sendable, Equatable {
     }
 }
 
-/// The renderer a Web export's page starts with (`renderer` in player.json; Web/loader.js). A
-/// `?renderer=` page option and the player's saved choice (`WebHost.setRenderer`) come first.
-public enum WebRenderer: String, Sendable, Codable, CaseIterable {
-    /// WebGPU when the browser has it (an adapter and a device come up), else WebGL 2.
-    case auto
-    case webgpu
-    /// WebGL 2 even where WebGPU works (no compute: particles simulate on the CPU, without depth-buffer collisions).
-    case webgl2
-
-    public var title: String {
-        switch self {
-        case .auto: "Auto (WebGPU, else WebGL 2)"
-        case .webgpu: "WebGPU"
-        case .webgl2: "WebGL 2"
-        }
-    }
-}
+// `WebRenderer` and `build.web` (`WebBuildSettings`) are in EngineAssets (WebBuildSettings.swift).
 
 /// What a Web export's folder is made of (GameExporter.assembleWebSite).
 struct WebSiteInputs {
@@ -168,13 +155,14 @@ extension GameExporter {
     /// A multi-family export's pack of `family` in its folder.
     static func webPackFile(for family: TextureFamily) -> String { "game.\(family.rawValue).pack" }
 
-    /// Whether a file of the engine's resources (path relative to them) goes into a Web export:
-    /// WGSL and GLSL ES shaders only (the Metal and SPIR-V ones are for the native backends),
-    /// everything else (the fonts and their licence) but the bundle's Info.plist.
+    /// Whether a file of the engine's resources (path relative to them: the built bundle, or
+    /// Sources/EngineCore, which WebAssembly builds don't bundle) goes into a Web export: WGSL and
+    /// GLSL ES shaders only (the Metal and SPIR-V ones are for the native backends), and the fonts
+    /// and their licence.
     static func isWebEngineResource(_ path: String) -> Bool {
-        if path == "Info.plist" || path.hasSuffix("/.DS_Store") || path == ".DS_Store" { return false }
+        if path.hasSuffix("/.DS_Store") || path == ".DS_Store" { return false }
         if path.hasPrefix("Shaders/") { return path.hasSuffix(".wgsl") || path.hasSuffix(".gles") }
-        return true
+        return path.hasPrefix("Fonts/")
     }
 
     /// `player.json`: what Web/loader.js starts. `packSize` and `wasmSize` (bytes) let the page
@@ -184,11 +172,14 @@ extension GameExporter {
     ///
     /// A multi-family export lists its packs in `packs`, `{ "bc": { "file", "size", "hash" }, "astc": … }`,
     /// from which the loader downloads one; `pack`, `packSize` and `packHash` are then the first family's.
+    /// `orientation` (`build.mobile.orientation`: landscape, portrait or both) is written only when set.
     static func webPlayerConfig(wasm: String, packName: String, packSize: Int? = nil, packHash: String? = nil,
                                 wasmSize: Int? = nil, renderer: WebRenderer = .auto,
-                                packs: [(family: TextureFamily, size: Int?, hash: String?)] = []) -> [String: Any] {
+                                packs: [(family: TextureFamily, size: Int?, hash: String?)] = [],
+                                orientation: MobileOrientation? = nil) -> [String: Any] {
         var config: [String: Any] = ["wasm": "app/\(wasm)", "pack": webPackFile, "packName": packName, "engine": "engine/manifest.json",
                                      "args": [String](), "renderer": renderer.rawValue]
+        if let orientation { config["orientation"] = orientation.rawValue }
         if let packSize { config["packSize"] = packSize }
         if let packHash { config["packHash"] = packHash }
         if let wasmSize { config["wasmSize"] = wasmSize }
@@ -211,14 +202,14 @@ extension GameExporter {
     /// Writes `site`'s player.json for its packs (`families`' `game.<family>.pack`, or `game.pack`
     /// without any) and wasm as they are now.
     static func writeWebPlayerConfig(site: URL, wasmName: String, packName: String, renderer: WebRenderer = .auto,
-                                     families: [TextureFamily] = []) throws {
+                                     families: [TextureFamily] = [], orientation: MobileOrientation? = nil) throws {
         let pack = site.appendingPathComponent(webPackFile), wasm = site.appendingPathComponent("app/\(wasmName)")
         let packs = families.map { family in
             let url = site.appendingPathComponent(webPackFile(for: family))
             return (family: family, size: fileSize(url), hash: packHash(of: url))
         }
         let config = webPlayerConfig(wasm: wasmName, packName: packName, packSize: fileSize(pack), packHash: packHash(of: pack),
-                                     wasmSize: fileSize(wasm), renderer: renderer, packs: packs)
+                                     wasmSize: fileSize(wasm), renderer: renderer, packs: packs, orientation: orientation)
         try json(config).write(to: site.appendingPathComponent("player.json"))
     }
 
@@ -240,7 +231,7 @@ extension GameExporter {
     /// top of the file); returns the engine files it copied, relative to `engine/`.
     @discardableResult
     static func assembleWebSite(at folder: URL, inputs: WebSiteInputs, wasmName: String, packName: String, gameName: String,
-                                renderer: WebRenderer = .auto) throws -> [String] {
+                                renderer: WebRenderer = .auto, orientation: MobileOrientation? = nil) throws -> [String] {
         let fm = FileManager.default
         try? fm.removeItem(at: folder)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -282,7 +273,7 @@ extension GameExporter {
         // The page fetches these as the player moves (GamePlayerWeb.swift, `fetchRegionPack` in loader.js).
         for url in inputs.regionPacks { try fm.copyItem(at: url, to: folder.appendingPathComponent(url.lastPathComponent)) }
         try writeWebPlayerConfig(site: folder, wasmName: wasmName, packName: packName, renderer: renderer,
-                                 families: inputs.familyPacks.map(\.family))
+                                 families: inputs.familyPacks.map(\.family), orientation: orientation)
         try Data(webReadme(name: gameName).utf8).write(to: folder.appendingPathComponent("README.txt"))
         return files
     }
@@ -365,7 +356,7 @@ extension GameExporter {
         progress?("Writing \(site.path)")
         let renderer = options.webRenderer ?? .auto
         let engineFiles = try Self.assembleWebSite(at: site, inputs: inputs, wasmName: wasmName, packName: "\(options.name).pack",
-                                                   gameName: options.name, renderer: renderer)
+                                                   gameName: options.name, renderer: renderer, orientation: options.webOrientation)
         progress?("Engine resources: \(engineFiles.count) files (WGSL and GLSL ES shaders, fonts); renderer \(renderer.rawValue)")
 
         let wasm = site.appendingPathComponent("app/\(wasmName)")
@@ -380,7 +371,8 @@ extension GameExporter {
                 if step.succeeded {
                     _ = try fm.replaceItemAt(wasm, withItemAt: optimized)
                     try Self.writeWebPlayerConfig(site: site, wasmName: wasmName, packName: "\(options.name).pack",
-                                                  renderer: renderer, families: families)  // the new wasmSize
+                                                  renderer: renderer, families: families,
+                                                  orientation: options.webOrientation)  // the new wasmSize
                     let mb = { (bytes: Int) in String(format: "%.1f MB", Double(bytes) / 1_048_576) }
                     progress?(String(format: "wasm-opt \(level): \(mb(before)) → \(mb(Self.size(of: wasm))) in %.0f s", step.seconds))
                 } else {
@@ -425,7 +417,8 @@ extension GameExporter {
         return Int(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// The engine resources the build produced (`<package>_EngineCore.bundle`), else the engine's sources.
+    /// The engine resources the build produced (`<package>_EngineCore.bundle`), else the engine's
+    /// sources (WebAssembly builds have no bundle: Package.swift leaves EngineCore's resources out).
     func webEngineResources(toolchain: WebToolchain) -> URL {
         let show = GameModuleBuilder.run(buildEnvironment + [toolchain.swift.path, "build"] + buildFlags
                                          + ["-c", options.configuration.rawValue, "--show-bin-path"], in: playerPackage)

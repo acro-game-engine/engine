@@ -66,7 +66,7 @@ public struct GameBuildSettings: Equatable, Sendable, Codable {
     /// The output folder, relative to the project folder (default `Build`); a folder per platform goes inside.
     public var output: String?
     /// Default: ASTC on macOS, BC elsewhere. Native builds only: a Web build ships a pack per family
-    /// (`GameExportOptions.webTextureFamilies`).
+    /// (`build.web.textureFamilies`, `GameExportOptions.webTextureFamilies`).
     public var textureFamily: TextureFamily?
     public var textures: TextureCookMode?
     /// The engine's package, when it can't be found from the game's package.
@@ -81,11 +81,15 @@ public struct GameBuildSettings: Equatable, Sendable, Codable {
     /// Android: the release keystore, SDK levels, APK or AAB, and the device or emulator to run on
     /// (`AndroidBuildSettings`; docs/Android.md "Exporting").
     public var android: AndroidBuildSettings?
+    /// Web: the renderer, texture packs, and where Run serves and opens the export
+    /// (`WebBuildSettings`; docs/Web.md "Exporting").
+    public var web: WebBuildSettings?
 
     public init(scenes: [String]? = nil, include: [String]? = nil, name: String? = nil, output: String? = nil,
                 textureFamily: TextureFamily? = nil, textures: TextureCookMode? = nil, enginePackage: String? = nil,
                 steam: SteamBuildSettings? = nil, mobile: MobileAppSettings? = nil, ios: IOSBuildSettings? = nil,
-                android: AndroidBuildSettings? = nil) {
+                android: AndroidBuildSettings? = nil, web: WebBuildSettings? = nil) {
+        self.web = web
         self.steam = steam
         self.mobile = mobile
         self.ios = ios
