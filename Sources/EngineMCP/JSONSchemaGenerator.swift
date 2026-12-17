@@ -50,8 +50,16 @@ public struct JSONSchemaGenerator {
     }
 
     private var overrides: [ObjectIdentifier: Override] = [:]
-    /// Deeper nesting (recursive types) comes out as `{}` (any value).
+    /// Deeper nesting comes out as `{}` (any value).
     public var maxDepth = 24
+    /// The types being probed on the current path, so a type nested in itself (a sample zone's
+    /// layers are zones) is described once instead of expanding at every level: a type with two
+    /// such fields doubled the schema per level, to megabytes before `maxDepth` stopped it.
+    private let expanding = ExpandingTypes()
+
+    private final class ExpandingTypes {
+        var types: Set<ObjectIdentifier> = []
+    }
 
     public init() {}
 
@@ -103,8 +111,21 @@ public struct JSONSchemaGenerator {
             node.kind = .dictionary(values)
             return dictionary.empty as? T
         }
+        let id = ObjectIdentifier(type)
+        if expanding.types.contains(id) {
+            // Inside itself: the shape is the enclosing one's, already in the schema above.
+            node.kind = .schema(["type": "object", "description": .string("The same shape as the enclosing \(Self.typeName(type)).")])
+            return nil
+        }
+        expanding.types.insert(id)
+        defer { expanding.types.remove(id) }
         let decoder = SchemaProbe(generator: self, node: node, depth: depth + 1)
         return try? T(from: decoder)
+    }
+
+    /// `type`'s name without its module or generic arguments' modules ("SampleZone").
+    static func typeName(_ type: Any.Type) -> String {
+        String(describing: type)
     }
 
     /// A value of `type` from a throwaway probe (for overrides without a sample).

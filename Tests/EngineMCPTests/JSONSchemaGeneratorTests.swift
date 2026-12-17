@@ -9,6 +9,9 @@ private enum Level: Int, Codable, CaseIterable { case low = 1, high = 2 }
 private enum Opaque: String, Codable { case a, b }
 
 private struct Point: Codable { var x: Float; var y: Float }
+/// Nested in itself twice per level, like a sample zone's layers and round robin.
+private struct Zone: Codable { var note: Int; var layers: [Zone]?; var roundRobin: [Zone]? }
+private struct Zones: Codable { var main: Zone; var drums: [String: Zone]?; var start: Point; var end: Point }
 
 private struct Everything: Codable {
     var name: String
@@ -106,5 +109,23 @@ private struct Empty: Codable {}
         // Decodes from anything: any value.
         #expect(JSONSchemaGenerator().schema(for: Empty.self) == [:])
         #expect(JSONSchemaGenerator().schema(for: [Mode].self) == ["type": "array", "items": ["type": "string", "enum": ["fast", "slow"]]])
+    }
+
+    @Test func typesNestedInThemselvesAreDescribedOnce() {
+        let schema = JSONSchemaGenerator().schema(for: Zones.self)
+        let text = String(decoding: try! JSONEncoder().encode(schema), as: UTF8.self)
+        // Expanded at every level, two self-nested fields made this grow 2^depth (megabytes at 24).
+        #expect(text.utf8.count < 2000, "\(text.utf8.count) bytes")
+        let recursive: JSON = ["type": "object", "description": "The same shape as the enclosing Zone."]
+        let zone: JSON = ["type": "object", "properties": [
+            "note": ["type": "integer"],
+            "layers": ["type": "array", "items": recursive],
+            "roundRobin": ["type": "array", "items": recursive],
+        ], "required": ["note"]]
+        #expect(schema["properties"]?["main"] == zone)
+        #expect(schema["properties"]?["drums"] == ["type": "object", "additionalProperties": zone])
+        // A type used twice side by side (not inside itself) is spelled out both times.
+        #expect(schema["properties"]?["start"] == schema["properties"]?["end"])
+        #expect(schema["properties"]?["end"]?["properties"]?["x"] == ["type": "number"])
     }
 }

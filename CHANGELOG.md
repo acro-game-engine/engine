@@ -4,6 +4,26 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.27.2] - 2026-12-17
+
+### Fixed
+
+- MCP clients connect quickly again. `tools/list` was 12.9 MB and took up to 90 s to reach a
+  client through the stdio relay (`Editor --mcp --project`). There were two causes:
+  - `JSONSchemaGenerator` now describes a type nested in itself once. The inner copy is
+    `{"type": "object", "description": "The same shape as the enclosing Zone."}` instead of
+    another expansion. The `music.*` tools' sample zones (`layers`, `roundRobin`) doubled the
+    schema at every level until `maxDepth`, to 0.7–2.4 MB per tool. The whole list is now 1.6 MB.
+  - `JSON(data:)` parses directly (`JSONTextParser`) instead of through `JSONDecoder` and
+    `init(from:)`, which threw an error for every type it tried before the right one. A 13 MB
+    list took 25 s in the relay; a 4 MB one now takes well under a second in a debug build.
+    Values are typed as before:
+    - whole numbers that fit an `Int64` are `.int`, including `1.0` and `1e3`;
+    - the first of duplicate keys wins;
+    - trailing commas are accepted.
+
+    Nesting deeper than 200 is refused rather than overflowing the stack.
+
 ## [1.27.1] - 2026-12-17
 
 ### Fixed
