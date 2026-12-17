@@ -10,6 +10,10 @@ and `Sources/EditorCore/EditorUpdater.swift` (commands, the session's job and `E
   offers it: **Install**, **Skip This Version** (that version isn't offered again, but later ones are),
   or **Not Now**. You can turn this off in Settings ▸ Startup ▸ *Check for engine updates* (the editor
   setting `checkForUpdates`). `ACRO_UPDATE_CHECK=0` turns it off for one run.
+- **By hand:** in Settings ▸ Startup, **Check Now** checks right away. It works with the daily check
+  off and in editors built from source, which can check but not install. When it finds a release this
+  editor can install, **Install** appears next to it. Once that update has downloaded, **Restart Now**
+  appears instead. The line under the buttons shows the updater's status.
 - **Install** downloads this platform's archive, checks it against the release's `SHA256SUMS.txt` and
   unpacks it next to the install. Then **Restart Now** restarts into the new version, or **Later**
   installs it when you next quit. Projects aren't touched. As with any quit, unsaved scene changes are

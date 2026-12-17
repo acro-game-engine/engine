@@ -10,7 +10,7 @@
 //   wasmkit run --dir /tmp .build-wasm/.../WasmPortabilityCheck.wasm /tmp/wasm.png > wasm.txt
 //   diff native.txt wasm.txt
 //
-// (See docs/wasm-spike.md, "Size".)
+// (See docs/WebInternals.md, "Size".)
 import CZlib
 import Engine
 #if os(WASI)

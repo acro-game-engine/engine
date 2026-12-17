@@ -1,7 +1,7 @@
 // Checks that a save survives a page reload (Web/saves.js keeps /userdata in IndexedDB), with the
-// Demo's character scene: F5 quick saves, the page reloads, F9 quick loads (docs/wasm-spike.md).
+// Demo's character scene: F5 quick saves, the page reloads, F9 quick loads (docs/WebInternals.md).
 //
-//   node Spikes/WebPlayerCheck/saves.mjs <Demo site dir> [--headed]
+//   node Checks/WebPlayerCheck/saves.mjs <Demo site dir> [--headed]
 //
 // The site is Scripts/web-player.sh --demo --no-serve output (default .build-wasm/web-demo).
 // Prints what happened and exits non-zero unless the load after the reload found the save.

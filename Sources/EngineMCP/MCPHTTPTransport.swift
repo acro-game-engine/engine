@@ -433,18 +433,19 @@ enum SSE {
 
 // MARK: HTTP/1.1
 
-struct HTTPRequest {
-    var method: String
-    var path: String
-    var version: String
+package struct HTTPRequest {
+    package var method: String
+    /// Without the query; as sent (percent-encoded).
+    package var path: String
+    package var version: String
     /// Lowercased names.
-    var headers: [String: String]
-    var body: Data
+    package var headers: [String: String]
+    package var body: Data
 
-    func header(_ name: String) -> String? { headers[name] }
+    package func header(_ name: String) -> String? { headers[name] }
 }
 
-struct HTTPResponse {
+package struct HTTPResponse {
     var status: Int
     var headers: [(String, String)] = []
     var body = Data()
@@ -456,10 +457,12 @@ struct HTTPResponse {
         return HTTPResponse(status: status, body: body.data(), contentType: "application/json")
     }
 
-    static func reason(_ status: Int) -> String {
+    package static func reason(_ status: Int) -> String {
         switch status {
         case 200: "OK"
         case 202: "Accepted"
+        case 206: "Partial Content"
+        case 304: "Not Modified"
         case 400: "Bad Request"
         case 401: "Unauthorized"
         case 403: "Forbidden"
@@ -467,6 +470,8 @@ struct HTTPResponse {
         case 405: "Method Not Allowed"
         case 411: "Length Required"
         case 413: "Content Too Large"
+        case 416: "Range Not Satisfiable"
+        case 500: "Internal Server Error"
         default: "Error"
         }
     }
@@ -497,8 +502,8 @@ struct HTTPResponse {
 }
 
 /// Reads requests off a connection (keep-alive: one after another).
-struct HTTPRequestReader {
-    enum Next {
+package struct HTTPRequestReader {
+    package enum Next {
         case request(HTTPRequest)
         case closed
         case malformed(Int, String)
@@ -509,11 +514,11 @@ struct HTTPRequestReader {
     private static let headerEnd = Data("\r\n\r\n".utf8)
     private static let maxHeaderSize = 64 * 1024
 
-    init(socket: Socket) {
+    package init(socket: Socket) {
         self.socket = socket
     }
 
-    mutating func next() -> Next {
+    package mutating func next() -> Next {
         var headEnd: Range<Data.Index>?
         while true {
             headEnd = buffer.range(of: Self.headerEnd)

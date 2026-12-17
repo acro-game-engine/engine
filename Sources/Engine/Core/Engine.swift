@@ -57,19 +57,14 @@ public struct EngineConfig: Sendable {
     /// (`DynamicResolution`); nil renders at `renderResolution` always. Defaults to
     /// `defaultDynamicResolution`; `ENGINE_DYNAMIC_RESOLUTION=0|1` overrides it.
     public var dynamicResolution: DynamicResolution? = EngineConfig.defaultDynamicResolution
-    #if os(iOS) || os(Android)
-    /// Phones: Low at up to the screen's full resolution, with dynamic resolution holding the
-    /// display's rate (the same as `GameSettings`' defaults). On a Snapdragon 6 Gen 1 (Adreno 710,
-    /// 2400x1080, 120 Hz) SampleGame holds 120 FPS at full resolution (6.2 ms of GPU a frame);
-    /// High needed 31 ms.
-    public static let defaultQuality = RenderQuality.low
-    public static let defaultRenderResolution = RenderResolution.native
-    public static let defaultDynamicResolution: DynamicResolution? = DynamicResolution()
-    #else
-    public static let defaultQuality = RenderQuality.high
-    public static let defaultRenderResolution = RenderResolution.native
-    public static let defaultDynamicResolution: DynamicResolution? = nil
-    #endif
+    /// Phones (`PlatformTraits.isPhone`: iOS, Android, and phone and tablet browsers): Low at up
+    /// to the screen's full resolution, with dynamic resolution holding the display's rate (the
+    /// same as `GameSettings`' defaults). On a Snapdragon 6 Gen 1 (Adreno 710, 2400x1080, 120 Hz)
+    /// SampleGame holds 120 FPS at full resolution (6.2 ms of GPU a frame); High needed 31 ms.
+    /// Desktops: High, native resolution, no dynamic resolution.
+    public static var defaultQuality: RenderQuality { PlatformTraits.isPhone ? .low : .high }
+    public static var defaultRenderResolution: RenderResolution { .native }
+    public static var defaultDynamicResolution: DynamicResolution? { PlatformTraits.isPhone ? DynamicResolution() : nil }
     /// MSAA samples for the screen pass (clamped to what the GPU supports). nil uses
     /// `quality.sampleCount`.
     public var sampleCount: Int?

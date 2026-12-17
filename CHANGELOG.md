@@ -4,6 +4,85 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-16
+
+Web is a full platform: touch and phone defaults in phone browsers, and running exports from the editor (in this computer's browser, on an Android phone over USB, or on the local network). See docs/Web.md.
+
+### Added
+
+- `WebExportServer`: a local static web server for a Web export's folder. It serves `.wasm` as
+  `application/wasm` with `Cache-Control: no-cache` and ETags (a re-export is picked up on
+  reload), byte ranges, and precompressed `.br` / `.gz` siblings the browser accepts. Paths
+  outside the folder are refused. It listens on 127.0.0.1, or on the local network with `lan`
+  (`networkURLs` lists the machine's addresses), and takes the next free port when its own is
+  taken (`defaultPort` 8080).
+- `WebRun`: serves an export and opens it in this computer's default browser (`open`,
+  `xdg-open`, `start`), on a USB-connected Android device (`adb reverse`, then a VIEW intent for
+  `http://localhost:<port>/`, a secure context, so WebGPU works), or prints the local network's
+  addresses (those pages use WebGL 2). `WebRunOptions` and `WebRunSession` (`stop`). See
+  docs/Web.md "Running from the editor".
+- `build.web` in Project.json (`WebBuildSettings`, `GameBuildSettings.web`): `renderer`,
+  `textureFamilies`, `open` (`WebOpenTarget`: browser, android, network), `device`, `port` and
+  `lan`. Web exports take the renderer and texture families from it; explicit options win.
+- Web exports write `build.mobile.orientation` into player.json as `orientation`, when set
+  (`GameExportOptions.webOrientation`).
+- `GameExportError.webServer`.
+- Touch input in the browser. `CanvasWindow` reports touch-screen fingers and pens (Pointer
+  Events) as `Input.touches`, as on iOS and Android: stable small ids, every finger at once,
+  window points, pressure. Gestures, touch actions and virtual controls work in phone browsers.
+  - A tap is never counted twice. Touches don't press the mouse: `UIContext` drives its pointer
+    from them, as natively, and `emulatesMouse` is the opt-in. The browser's compatibility mouse
+    events are suppressed.
+  - A finger that leaves the canvas still ends its touch (pointer capture).
+  - Losing focus or visibility cancels every touch.
+  - `acro.input` counts what was reported, for tests.
+- `PlatformTraits.isPhone` and `isTouchDevice`: whether the game runs on a phone or tablet. Always
+  true on iOS and Android. In a browser the page decides at start-up (`acro.isPhone`:
+  `navigator.userAgentData.mobile`, else a coarse primary pointer with a touch screen) and passes
+  `ENGINE_DEVICE=phone|desktop`, which `?env=` overrides.
+- Phone browsers get the phone defaults that iOS and Android have:
+  - `EngineConfig.defaultQuality` Low, native resolution and `DynamicResolution`;
+  - `GameSettings.defaultQuality` Low;
+  - Low's single-tap shadows and GPU culling only for large scenes.
+
+  Desktop browsers keep the desktop defaults. `ENGINE_QUALITY` and the other overrides work as
+  before.
+- `Engine.safeAreaInsets` in browsers: the page's `env(safe-area-inset-*)` where they reach into
+  the canvas.
+- The web page on phones (Web/index.html, loader.js):
+  - no zoom, and `viewport-fit=cover`;
+  - no overscroll or pull-to-refresh, and a canvas that follows the dynamic viewport;
+  - full screen on the first tap (`?fullscreen=0` turns it off);
+  - an orientation lock from player.json's optional `orientation` key.
+- `acro.stats` adds `quality`, `isPhone`, `dynamicResolution`, `renderScale`, `renderWidth` and
+  `renderHeight`.
+- Checks: `Checks/WebInputSmoke/touch.mjs` (multi-touch in Chromium's phone emulation) and
+  `Checks/WebPlayerCheck/phone.mjs` (phone and desktop defaults of a player). docs/Web.md,
+  "Phones and touch".
+
+### Fixed
+
+- Debug Web exports link: WebAssembly builds no longer declare EngineCore's resources, so SwiftPM
+  generates no `Bundle.module` accessor, whose reference to Foundation's `Bundle` only release
+  builds dead-stripped. The export copies the shaders and fonts from Sources/EngineCore (only
+  `Shaders/*.wgsl`, `*.gles` and `Fonts/`).
+- Web games start on pages that aren't a secure context (plain HTTP from another address, such
+  as a game opened over the local network). Those have no AudioWorklet: `WebAudioDevice` now runs
+  its processor in a ScriptProcessorNode on the main thread there, instead of failing to start.
+
+### Changed
+
+- `WebRenderer` moved from Engine to EngineAssets (still re-exported by `Engine`), next to
+  `WebBuildSettings`.
+- EngineMCP's `Socket`, `HTTPRequest`, `HTTPRequestReader` and `HTTPResponse` are `package`, for
+  the web server; `Socket.connect` is new.
+- `EngineConfig.defaultQuality`, `defaultRenderResolution` and `defaultDynamicResolution`,
+  `GameSettings.defaultQuality` and `defaultRenderScale`, and
+  `GPUCullingSettings.defaultMinimumInstances` are computed properties now, not constants. They
+  follow `PlatformTraits.isPhone`.
+- The browser and device smoke checks are in `Checks/` (same target names), and the web
+  platform's internals and design record is [docs/WebInternals.md](docs/WebInternals.md).
+
 ## [1.26.2] - 2026-12-16
 
 Android performance, continued (Snapdragon 6 Gen 1, Adreno 710, SampleGame at Low): the lit pass

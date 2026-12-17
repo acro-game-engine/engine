@@ -1,7 +1,7 @@
 // Runs an assembled web player in Playwright's Chromium, Firefox and WebKit, on every renderer each
-// browser offers, and compares the engine's frames with Chromium's (docs/wasm-spike.md, W2.7B).
+// browser offers, and compares the engine's frames with Chromium's (docs/WebInternals.md, "Firefox and Safari").
 //
-//   node Spikes/WebPlayerCheck/browsers.mjs <site dir> <out dir> [--scenes 1-54|1,5,graphs|none]
+//   node Checks/WebPlayerCheck/browsers.mjs <site dir> <out dir> [--scenes 1-54|1,5,graphs|none]
 //        [--browsers chromium,firefox,firefox-webgpu,webkit] [--name <prefix>] [--timeout <s>]
 //        [--detect] [--extras] [--compare-only] [--headed | --headless] [--no-gl-debug]
 //

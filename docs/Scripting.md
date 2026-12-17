@@ -1,6 +1,6 @@
 # Gameplay scripting: Swift game modules vs embedded Lua / Wasm
 
-> Since the repository split, `Editor` runs from [acro-game-engine/editor](https://github.com/acro-game-engine/editor), and `Demo`, `SampleGame`, `Projects/SampleGame` and the `WasmPlayer` spike are in [acro-game-engine/samples](https://github.com/acro-game-engine/samples); both depend on this engine (by path, `../engine`). Commands below that use them run there.
+> Since the repository split, `Editor` runs from [acro-game-engine/editor](https://github.com/acro-game-engine/editor), and `Demo`, `SampleGame`, `Projects/SampleGame` and the web player `WebPlayer` are in [acro-game-engine/samples](https://github.com/acro-game-engine/samples); both depend on this engine (by path, `../engine`). Commands below that use them run there.
 
 Decision record for card 606 (epic #548). What we have: game code in Swift, built as a game
 module and hot-reloaded by the editor (README › Game modules and hot reload). The question: is
@@ -101,5 +101,5 @@ hook, offered on the next launch), multi-target games, `willUnload` / `didLoad` 
 3. **Fast rebuilds on Windows**: game modules load there (linked against the host's import
    library, see `GameModule.swift`), but every reload is `swift build` and a link, because the
    captured `swiftc` plan assumes POSIX paths and quoting.
-4. **Only if needed:** a Wasm scripting spike (WAMR or wasm3) for sandboxed mods, behind the same
+4. **Only if needed:** a Wasm scripting prototype (WAMR or wasm3) for sandboxed mods, behind the same
    `GameModule` registration shape.

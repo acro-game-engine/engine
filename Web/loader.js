@@ -1,4 +1,4 @@
-// The browser loader for an exported Acro game (docs/wasm-spike.md, wave W1B).
+// The browser loader for an exported Acro game (docs/WebInternals.md, "In a browser").
 //
 // 1. Fetches `player.json` (written by the Web export or Scripts/web-player.sh) and picks the
 //    renderer: `?renderer=webgpu|webgl2|auto`, else the player's saved choice (localStorage
@@ -23,6 +23,13 @@
 //    reads them by URL as usual. The pack goes to Swift as a Uint8Array (`acro.pack`), opened
 //    with `AssetPack(data:)`.
 //    Saves and settings live in /userdata, kept in IndexedDB (saves.js).
+// Phones and tablets (`detectDevice`: `navigator.userAgentData.mobile`, else a coarse primary
+//    pointer and a touch screen) start with `ENGINE_DEVICE=phone`, so the engine picks its phone
+//    defaults (`PlatformTraits.isPhone`: Low quality, dynamic resolution); `?env=ENGINE_DEVICE=desktop`
+//    overrides it. `acro.isPhone` and `acro.isTouch` say what was decided. On a phone the first tap
+//    puts the page in full screen (`?fullscreen=0` doesn't) and locks the orientation player.json's
+//    optional `orientation` names ("landscape" or "portrait", the project's build.mobile.orientation;
+//    "both" or none doesn't lock): `setUpPhonePage`.
 // 4. Runs the player's main, which starts the game and returns; frames then come from
 //    requestAnimationFrame (`WebFrameDriver` in Swift). Errors show on the page and console.
 import { WASI, File, Directory, PreopenDirectory, OpenFile, ConsoleStdout } from "@bjorn3/browser_wasi_shim";
@@ -42,9 +49,10 @@ const RENDERER_KEY = "acro.renderer";
  * `env` adds `NAME=value` environment variables (ENGINE_OVERLAY=1, ENGINE_QUALITY=high, ...).
  * `renderer` ("webgpu", "webgl2" or "auto", from `?renderer=`) overrides the saved and configured choice.
  * `textures` ("bc" or "astc", from `?textures=`) picks the pack of that texture family when the export has one.
+ * `fullscreen` (from `?fullscreen=`): "0" keeps a phone's first tap from entering full screen.
  */
 export async function startPlayer({ canvas, status, args = [], env = [], probeFrames = 0, base = ".", renderer = undefined,
-                                    textures = undefined }) {
+                                    textures = undefined, fullscreen = undefined }) {
   const splash = new Splash(status);
   // A stage of starting up (the bar sweeps), or with `{ busy: false }` a closing message.
   const show = (text, { busy = true } = {}) => splash.stage(text, busy);
@@ -60,6 +68,11 @@ export async function startPlayer({ canvas, status, args = [], env = [], probeFr
     show("Loading…");
     const url = (path) => new URL(path, new URL(`${base}/`, location.href));
     const config = await fetchJSON(url("player.json"));
+    // Phone or desktop: the page's guess, unless ENGINE_DEVICE is set (player.json's env or ?env=).
+    const detected = detectDevice();
+    const deviceEnv = [...(config.env ?? []), ...env].findLast((entry) => entry.startsWith("ENGINE_DEVICE="));
+    const isPhone = deviceEnv ? /^(phone|mobile|tablet)$/i.test(deviceEnv.slice("ENGINE_DEVICE=".length)) : detected.phone;
+    if (isPhone && fullscreen !== "0") setUpPhonePage({ orientation: config.orientation });
 
     let wasi;
     const graphics = await setUpRenderer(canvas, pickRenderer(renderer, config.renderer), show);
@@ -67,6 +80,9 @@ export async function startPlayer({ canvas, status, args = [], env = [], probeFr
     // The render devices read these (WebGPURenderDevice, WebGL2RenderDevice).
     globalThis.acro = {
       ...graphics,
+      // A phone or tablet (the engine's phone defaults apply), and whether the device has a touch screen.
+      isPhone,
+      isTouch: detected.touch,
       // WebGL 2: Web/webgl2.js reads its commands and data straight from the WebAssembly memory.
       wasmMemory: () => wasi.inst.exports.memory.buffer,
       // Saves `name` ("webgpu", "webgl2" or "auto") as the player's choice and reloads the page with it.
@@ -148,7 +164,8 @@ export async function startPlayer({ canvas, status, args = [], env = [], probeFr
 
     show("Starting the game…");
     wasi = new WASI(
-      [config.wasm], [`ENGINE_RESOURCES=/engine`, `TMPDIR=/tmp`, ...(config.env ?? []), ...env],
+      [config.wasm], [`ENGINE_RESOURCES=/engine`, `TMPDIR=/tmp`, ...(deviceEnv ? [] : [`ENGINE_DEVICE=${isPhone ? "phone" : "desktop"}`]),
+                      ...(config.env ?? []), ...env],
       [
         new OpenFile(new File([])),  // stdin
         ConsoleStdout.lineBuffered((line) => console.log(line)),
@@ -186,6 +203,48 @@ export async function startPlayer({ canvas, status, args = [], env = [], probeFr
   } catch (error) {
     fail(error instanceof PlayerError ? error.message : `The game failed to start: ${error?.stack ?? error}`);
   }
+}
+
+/**
+ * Whether this is a phone or tablet: `{ phone, touch }`. `navigator.userAgentData.mobile` (Chromium
+ * browsers) says so for phones; otherwise (Safari, Firefox, tablets, which Chromium reports as not
+ * mobile) a coarse primary pointer on a device with a touch screen does. A laptop with a touch
+ * screen has a fine primary pointer (its trackpad or mouse), so it stays a desktop. `touch` is
+ * whether there is a touch screen at all.
+ */
+export function detectDevice(nav = globalThis.navigator, matchMediaQuery = globalThis.matchMedia) {
+  const coarse = !!matchMediaQuery?.("(pointer: coarse)")?.matches;
+  const touch = (nav?.maxTouchPoints ?? 0) > 0 || !!matchMediaQuery?.("(any-pointer: coarse)")?.matches;
+  const phone = nav?.userAgentData?.mobile === true || (coarse && touch);
+  return { phone, touch };
+}
+
+/**
+ * Phone page behaviour beyond the CSS in index.html (no zoom, no overscroll, safe areas): the first
+ * tap on the page asks for full screen (taps are the only time browsers allow it; iPhones' Safari
+ * has no full screen for pages and is left as it is), then locks the screen to `orientation`
+ * ("landscape" or "portrait"; anything else leaves it free) where the browser can.
+ */
+export function setUpPhonePage({ orientation } = {}) {
+  const root = document.documentElement;
+  const request = root.requestFullscreen ?? root.webkitRequestFullscreen;
+  const lock = ["landscape", "portrait"].includes(orientation) ? orientation : undefined;
+  if (!request && !lock) return;
+  // pointerup, not pointerdown: a touch's pointerdown isn't a user activation; its pointerup is.
+  // On `document`, in the capture phase: the canvas captures each touch's pointer.
+  const onTap = async (event) => {
+    if (event.pointerType === "mouse") return;
+    document.removeEventListener("pointerup", onTap, true);
+    try {
+      if (request && !document.fullscreenElement && !document.webkitFullscreenElement) {
+        await request.call(root, { navigationUI: "hide" });
+      }
+      if (lock && screen.orientation?.lock) await screen.orientation.lock(lock);
+    } catch (error) {
+      console.info(`[acro] full screen or orientation lock refused: ${error?.message ?? error}`);
+    }
+  };
+  document.addEventListener("pointerup", onTap, true);
 }
 
 /** The renderer to start with: the page option, else the player's saved choice, else player.json's (default auto). */

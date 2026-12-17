@@ -48,11 +48,7 @@ public enum RenderQuality: String, Sendable, CaseIterable {
         }
     }
 
-    #if os(iOS) || os(Android)
-    private static let lowShadowFilterTaps = 0
-    #else
-    private static let lowShadowFilterTaps = 4
-    #endif
+    private static var lowShadowFilterTaps: Int { PlatformTraits.isPhone ? 0 : 4 }
 
     /// Radius of that disk in shadow-map texels (each tap adds its own bilinear texel). Wide
     /// enough that a magnified shadow map's texel grid doesn't show as stair steps on close-ups.

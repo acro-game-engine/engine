@@ -2037,7 +2037,7 @@ chosen in the server's and client's code), so the builder rule doesn't apply. `U
 BSD sockets or Winsock with IPv6 / dual-stack, `WebSocketServerTransport` (ws://, wss:// through a
 run-time-loaded OpenSSL), `WebSocketClientTransport` (the browser's WebSocket in WebAssembly, a native
 TCP / TLS client elsewhere), `MultiTransport` for one NetServer over several transports; the `NetZone`
-tool and `Spikes/WebNetClient` check them end to end. See docs/Networking.md, "Transports".
+tool and `Checks/WebNetClient` check them end to end. See docs/Networking.md, "Transports".
 
 Verified: macOS (unit tests, `NetZone check`, the browser check with Playwright Chromium over ws:// on
 `[::1]` and wss:// with a self-signed certificate), Linux in Docker (Ubuntu noble, Swift 6.4:
@@ -2056,7 +2056,7 @@ Verified: macOS (unit tests, `NetZone check`, the browser check with Playwright 
   servers, the Docker image) take WebSocket clients on `--ws-port` (7778 by default; `--cert` / `--key`
   for wss://) next to UDP in one world, `/healthz` counts clients per transport; exported players and
   web builds join with `--connect` / `?server=` / `runtime.network.serverURL` (`NetPlayerGame`), and
-  `GameRunner --connect` takes `ws://` / `wss://`. Checked with `Spikes/WebNetClient/game-check.mjs`
+  `GameRunner --connect` takes `ws://` / `wss://`. Checked with `Checks/WebNetClient/game-check.mjs`
   (SampleGame: the Web export in Chromium and a native UDP bot see each other walk). GameRunner's
   networked runs are still POSIX-only.
 - ~~No keep-alive pings; the server never closes a connection when NetServer drops its client~~ Fixed:
@@ -2087,7 +2087,7 @@ rule doesn't apply. EngineNet: `NetConnectToken`, `NetConnectTokenIssuer`, `NetC
 docs/Networking.md, "Encrypted, authenticated connections" and "Fuzzing".
 
 Verified: macOS (`NetSecurityTests`, the existing net suites, `NetZone check` with tokens over UDP and
-WebSocket, two 30-minute release fuzz runs), Linux arm64 in Docker (`swift:6.4-noble`: builds with BoringSSL, `NetZone check`, 300k-packet fuzz), Chromium (the WebNetClient wasm over wss:// with a token from `NetZone token`; WasmPlayer 31.5 MB stripped, within budget). Gaps:
+WebSocket, two 30-minute release fuzz runs), Linux arm64 in Docker (`swift:6.4-noble`: builds with BoringSSL, `NetZone check`, 300k-packet fuzz), Chromium (the WebNetClient wasm over wss:// with a token from `NetZone token`; WebPlayer 31.5 MB stripped, within budget). Gaps:
 - **No login service yet** (item 15): tokens come from `NetConnectTokenIssuer` in tests and
   `NetZone`'s `--token-key` shortcut, where the client holds the servers' key, which a real client
   must never do. Key distribution and rotation (several valid keys at once) aren't built: one
@@ -2102,7 +2102,7 @@ WebSocket, two 30-minute release fuzz runs), Linux arm64 in Docker (`swift:6.4-n
   wasm builds and to their caches. The repo keeps no Package.resolved, so swift-crypto floats within
   3.0..<6.0 (5.2.0 today).
 - **No packet encryption in WebAssembly**: swift-crypto builds for wasm but its resource bundles'
-  accessors import Foundation, which relinks ICU (WasmPlayer 73.4 MB stripped instead of ~30), so wasm
+  accessors import Foundation, which relinks ICU (WebPlayer 73.4 MB stripped instead of ~30), so wasm
   builds leave it out; browsers reach secure servers only over wss:// (TLS + token) and can't issue or
   validate tokens. A WebCrypto-backed path (async) or an upstream swift-crypto change (no resources
   on WASI) would lift that.
@@ -3297,7 +3297,7 @@ from `sbix` drawn as image quads), `TextLayout(rightToLeft:)` visual order for R
 canvas window focuses a hidden textarea during text input, so browser IMEs run (composition events
 to `Input.composition`). Docs: docs/Gameplay.md "Chat UI, links and text", docs/Builders.md "MMO HUD
 kit". Tests `ChatTests` (9, incl. the HUD end to end with IME and a networked link + spoofs),
-`Spikes/WebInputSmoke` (Playwright Chromium composition). Screenshots (Metal, `Demo --scene mmohud`
+`Checks/WebInputSmoke` (Playwright Chromium composition). Screenshots (Metal, `Demo --scene mmohud`
 with `MMOHUD_CHAT=1`, `MMOHUD_CHAT_LOG=1`): docs/images/chat-box.png, chat-box-crop.png,
 combat-log-spans.png.
 

@@ -5,7 +5,7 @@ import EngineNet
 import NetZoneKit
 
 // NetZone: checks the network transports end to end (ACRO_NEEDS item 4, docs/Networking.md
-// "Transports"). Native only; the browser client is Spikes/WebNetClient.
+// "Transports"). Native only; the browser client is Checks/WebNetClient.
 //
 //   NetZone check
 //       in one process: a server on UDP and WebSocket (dual-stack) and four clients, UDP and

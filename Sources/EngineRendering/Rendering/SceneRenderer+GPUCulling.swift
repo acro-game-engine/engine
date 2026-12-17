@@ -45,11 +45,7 @@ public struct GPUCullingSettings: Sendable, Equatable {
     /// a frame of an Adreno 710 for a scene of 20 draws.
     public var minimumInstances: Int
 
-    #if os(iOS) || os(Android)
-    public static let defaultMinimumInstances = 128
-    #else
-    public static let defaultMinimumInstances = 0
-    #endif
+    public static var defaultMinimumInstances: Int { PlatformTraits.isPhone ? 128 : 0 }
 
     public init(enabled: Bool = ProcessInfo.processInfo.environment["ENGINE_GPU_CULLING"] != "0", occlusion: Bool = true,
                 occluders: Int = 384, occluderMinimumSize: Float = 0.04,

@@ -5,7 +5,7 @@
 // must see the other's avatar walk. Then the server is stopped (SIGTERM) and the browser must
 // see a clean WebSocket close (the page reports the disconnect).
 //
-//   node Spikes/WebNetClient/game-check.mjs <web export folder> <GameRunner binary> <module> <scene file> [log file]
+//   node Checks/WebNetClient/game-check.mjs <web export folder> <GameRunner binary> <module> <scene file> [log file]
 //
 // TRANSPORT=webtransport runs the same with WebTransport (HTTP/3 datagrams, docs/Networking.md
 // "WebTransport"): the server gets `--wt-port 0` and a throwaway self-signed ECDSA certificate
@@ -16,7 +16,7 @@
 // its OpenSSL helper (brew install libngtcp2) for the server.
 //
 // e.g. (after `Editor --build-game Projects/SampleGame --platform web --out <dir>`):
-//   (cd ~/.acro-webtools && node <repo>/Spikes/WebNetClient/game-check.mjs <dir>/SampleGame <repo>/.build/debug/GameRunner \
+//   (cd ~/.acro-webtools && node <repo>/Checks/WebNetClient/game-check.mjs <dir>/SampleGame <repo>/.build/debug/GameRunner \
 //        SampleGame <repo>/Projects/SampleGame/Assets/Scenes/Main.scene)
 //
 // Environment: ACRO_WEBTOOLS (default ~/.acro-webtools) has playwright; WS_URL_HOST (default

@@ -1,6 +1,6 @@
 # Dedicated servers
 
-> Since the repository split, `Editor` runs from [acro-game-engine/editor](https://github.com/acro-game-engine/editor), and `Demo`, `SampleGame`, `Projects/SampleGame` and the `WasmPlayer` spike are in [acro-game-engine/samples](https://github.com/acro-game-engine/samples); both depend on this engine (by path, `../engine`). Commands below that use them run there.
+> Since the repository split, `Editor` runs from [acro-game-engine/editor](https://github.com/acro-game-engine/editor), and `Demo`, `SampleGame`, `Projects/SampleGame` and the web player `WebPlayer` are in [acro-game-engine/samples](https://github.com/acro-game-engine/samples); both depend on this engine (by path, `../engine`). Commands below that use them run there.
 
 A dedicated server runs a game's world with no window, GPU or audio, on a Linux machine (a
 $20 VPS, a container) or a Mac, and serves it to clients over UDP and WebSocket (browsers) with
@@ -316,7 +316,7 @@ arrow keys / the left stick, Space to jump. The page's `acro.net` has its state 
 on the page as an error. The client is the stock avatar viewer: a game with its own client logic
 (camera, prediction, UI) builds on `NetClient` itself.
 
-Checked (macOS, loopback): `Spikes/WebNetClient/game-check.mjs` runs a GameRunner `--server
+Checked (macOS, loopback): `Checks/WebNetClient/game-check.mjs` runs a GameRunner `--server
 --avatars` with the SampleGame scene, the SampleGame Web export in Playwright's Chromium
 (`?server=ws://127.0.0.1:<port>&bot=1`) and a native `GameRunner --connect … --headless --bot`
 over UDP; each must see the other's avatar walk, and after the server's SIGTERM the page must report

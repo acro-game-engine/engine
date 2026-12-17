@@ -2,7 +2,7 @@
 // through `WebGPURenderDevice` in a browser, driving the frame loop itself (no `Engine`).
 //
 // Build and run (macOS, Chromium from Playwright in ~/.acro-webtools):
-//   Spikes/WebGPUSmoke/web/run.sh [mode ...]
+//   Checks/WebGPUSmoke/web/run.sh [mode ...]
 // Modes (`globalThis.acroSmokeMode`, set by the page from `?mode=`): msaa (default), fsr1, taau,
 // hdr (post-processing), bilinear. The page (web/index.html) creates the WebGPU device and canvas,
 // sets `globalThis.acro = { adapter, device, context, format }`, mounts the engine's shaders and

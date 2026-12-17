@@ -1,14 +1,16 @@
-// Browser check of the web platform layer (docs/wasm-spike.md, lane W1C): a CanvasWindow feeding
+// Browser check of the web platform layer (docs/WebInternals.md): a CanvasWindow feeding
 // an Input, the Gamepad API source, and a WebAudioDevice playing a test tone through the
 // engine's AudioSystem. Every animation frame it polls events and logs what the engine saw, as
 // one JSON object per console line prefixed "[acro]". smoke.mjs drives it with Playwright.
 //
 //   ENGINE_WASM=1 ~/.swiftly/bin/swift package --swift-sdk swift-6.4.2-RELEASE_wasm \
 //       --scratch-path .build-wasm js --product WebInputSmoke -c release
-//   cp Spikes/WebInputSmoke/index.html .build-wasm/plugins/PackageToJS/outputs/Package/
-//   (cd ~/.acro-webtools && node <repo>/Spikes/WebInputSmoke/smoke.mjs <repo>/.build-wasm/plugins/PackageToJS/outputs/Package)
+//   cp Checks/WebInputSmoke/index.html .build-wasm/plugins/PackageToJS/outputs/Package/
+//   (cd ~/.acro-webtools && node <repo>/Checks/WebInputSmoke/smoke.mjs <repo>/.build-wasm/plugins/PackageToJS/outputs/Package)
 //
 // Keys: C asks for mouse capture (pointer lock on the next click), F2 toggles text input.
+// Touches are logged as they change (touch.mjs drives them in mobile emulation); `?emulate=1`
+// turns on the window's mouse emulation for the primary touch.
 import JavaScriptKit
 import EngineCore
 import EngineBackends
@@ -68,10 +70,12 @@ final class Smoke {
     var lastComposition: String?
     var lastPadButtons: [Int: Set<GamepadButton>] = [:]
     var lastPadSticks: [Int: Vec2] = [:]
+    var lastInsets = SafeAreaInsets.zero
 
     init() throws {
         window = try CanvasWindow()
         window.title = "WebInputSmoke"
+        window.emulatesMouse = JSObject.global.location.search.string?.contains("emulate=1") ?? false
         do {
             let device = try WebAudioDevice()
             let audio = try AudioSystem(device: device)
@@ -150,6 +154,16 @@ final class Smoke {
         }
         if input.isMouseCaptured && input.mouseDelta != .zero {
             log([("t", "delta"), ("dx", input.mouseDelta.x), ("dy", input.mouseDelta.y)])
+        }
+        for event in input.touchEvents {
+            let pressure = input.touch(id: event.id)?.pressure ?? 0
+            let down = input.touches.filter { !$0.phase.isFinished }.count
+            log([("t", "touch"), ("id", event.id), ("phase", event.phase.rawValue), ("x", event.position.x), ("y", event.position.y),
+                 ("pressure", pressure), ("down", down)])
+        }
+        if window.safeAreaInsets != lastInsets {
+            lastInsets = window.safeAreaInsets
+            log([("t", "safeArea"), ("top", lastInsets.top), ("left", lastInsets.left), ("bottom", lastInsets.bottom), ("right", lastInsets.right)])
         }
         if input.scrollDelta != .zero { log([("t", "scroll"), ("x", input.scrollDelta.x), ("y", input.scrollDelta.y)]) }
         if input.isMouseCaptured != lastCaptured || window.hasPointerLock != lastLock {

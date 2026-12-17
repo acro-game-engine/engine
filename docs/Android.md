@@ -55,7 +55,7 @@ the target triple, just as with `ENGINE_WASM=1`. With it, `Package.swift`:
   (Sources/EngineCore/Core/AndroidExports.swift), so games that import Engine get it too. This is
   an `unsafeFlags` setting: Android builds use the engine as the root package or a path dependency
   (as the editor and samples do), not as a versioned dependency;
-- adds the `AndroidSmoke` spike, a `.dynamic` library product (`libAndroidSmoke.so`).
+- adds the `AndroidSmoke` smoke check, a `.dynamic` library product (`libAndroidSmoke.so`).
 
 Keep a separate scratch path (`.build-android`) so the macOS build isn't rebuilt. Products land in
 `.build-android/out/Products/Debug-android-aarch64/` (`Release-...` with `-c release`), with the
@@ -390,7 +390,7 @@ installed emulator), **Run after export**, **Bundle ID**, **Version** and build,
 
 ## The smoke script
 
-`Scripts/android-emulator-smoke.sh` builds the `AndroidSmoke` spike (Spikes/AndroidSmoke: a lit
+`Scripts/android-emulator-smoke.sh` builds the `AndroidSmoke` smoke check (Checks/AndroidSmoke: a lit
 scene, UI text, the safe area outlined, a ring per touch), packages an APK without Gradle,
 starts the `acro_phone` emulator headless if none is running, installs and launches the app, and
 checks:
@@ -406,7 +406,7 @@ checks:
 Scripts/android-emulator-smoke.sh                    # → .build-android/apk/{screenshot*.png,logcat.txt}
 KEEP_EMULATOR=1 Scripts/android-emulator-smoke.sh    # leave the emulator running
 Scripts/android-emulator-smoke.sh --package-only     # just the APK
-# A real game: SampleGame's player (samples/Spikes/AndroidPlayer) with an ASTC pack
+# A real game: SampleGame's player (samples/Players/AndroidPlayer) with an ASTC pack
 ../editor/.build/debug/Editor --cook ../samples/Projects/SampleGame --platform macos --gpu astc --out /tmp/sg
 PACKAGE=../samples PRODUCT=AndroidPlayer APP_ID=dev.acro.samplegame PACK=/tmp/sg/SampleGame.pack \
     Scripts/android-emulator-smoke.sh

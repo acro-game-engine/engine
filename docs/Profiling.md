@@ -1,6 +1,6 @@
 # Profiling: GPU passes and memory budgets
 
-> Since the repository split, `Editor` runs from [acro-game-engine/editor](https://github.com/acro-game-engine/editor), and `Demo`, `SampleGame`, `Projects/SampleGame` and the `WasmPlayer` spike are in [acro-game-engine/samples](https://github.com/acro-game-engine/samples); both depend on this engine (by path, `../engine`). Commands below that use them run there.
+> Since the repository split, `Editor` runs from [acro-game-engine/editor](https://github.com/acro-game-engine/editor), and `Demo`, `SampleGame`, `Projects/SampleGame` and the web player `WebPlayer` are in [acro-game-engine/samples](https://github.com/acro-game-engine/samples); both depend on this engine (by path, `../engine`). Commands below that use them run there.
 
 Acro measures GPU cost per render pass and tracks memory per asset type and per system. Budgets
 per platform live in `Project.json`. This page covers the editor panels, the MCP tools agents use,

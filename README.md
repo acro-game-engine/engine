@@ -12,7 +12,7 @@ Acro is a cross-platform 2D and 3D game engine written in Swift. It renders with
 This repository is the engine: the `Engine` library, `EngineMCP`, the `GameRunner` host, networking and server tools, and their tests. Its sibling repositories are:
 
 - [acro-game-engine/editor](https://github.com/acro-game-engine/editor): the Acro editor, its builder tools and MCP tools, and the editor's release archives.
-- [acro-game-engine/samples](https://github.com/acro-game-engine/samples): the Demo (feature and rendering scenes), SampleGame and its project, Orbfall, and the browser player spike.
+- [acro-game-engine/samples](https://github.com/acro-game-engine/samples): the Demo (feature and rendering scenes), SampleGame and its project, Orbfall, and the web, iOS and Android players.
 
 Both depend on this package, by path (`../engine`, in a checkout beside them) or by URL.
 
@@ -196,7 +196,7 @@ Rendering changes are checked with the demo scenes in [samples](https://github.c
 | `Sources/NetZone/`, `Sources/NetZoneKit/` | Network transport check |
 | `Sources/EngineMCP/` | MCP protocol implementation |
 | `Sources/C*`, `Windows/` | Vendored C libraries and system module maps |
-| `Web/`, `Spikes/` | The browser player page and WebAssembly checks |
+| `Web/`, `Checks/` | The browser player page, and the browser and device smoke checks |
 | `Scripts/` | Shader, CI, server and release tools |
 | `docs/` | Networking, server, gameplay, playtesting and scripting documentation |
 | `Sources/Engine/Engine.docc/` | DocC catalog: the API reference's landing page and articles |
