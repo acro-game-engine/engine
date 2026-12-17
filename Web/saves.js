@@ -1,5 +1,5 @@
 // Keeps a game's user data (save games, settings: `UserData` in Swift) in IndexedDB, so it
-// survives reloads (docs/wasm-spike.md, wave W2.5A).
+// survives reloads (docs/WebInternals.md, "Content fixes and saves").
 //
 // The wasm reads and writes files synchronously in the WASI shim's in-memory filesystem, while
 // IndexedDB is asynchronous. So:

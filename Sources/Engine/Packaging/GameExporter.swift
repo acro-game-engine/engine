@@ -800,7 +800,7 @@ public struct GameExporter: Sendable {
         let headless = options.server ? ["ENGINE_HEADLESS=1"] : []
         switch options.platform {
         case .macos: return ["ENGINE_DISABLE_VULKAN=1"] + headless
-        // The engine's manifest leaves out what WASI lacks (docs/wasm-spike.md).
+        // The engine's manifest leaves out what WASI lacks (docs/WebInternals.md).
         case .web: return ["ENGINE_WASM=1"]
         case .linux, .windows: return headless
         // The Package.swift conditions leave Vulkan and GLFW out for iOS already.
@@ -869,7 +869,7 @@ public struct GameExporter: Sendable {
             if !options.sceneOnly, Self.importsFullFoundation(sourcesIn: sources) {
                 progress?("Note: \(options.gameTarget) imports Foundation, so the web build links all of it (ICU included: "
                           + "about 35 MB more, 10 MB compressed). To leave it out, import it as "
-                          + "`#if os(WASI) import WASIFoundation #else import Foundation #endif` (see docs/wasm-spike.md)")
+                          + "`#if os(WASI) import WASIFoundation #else import Foundation #endif` (see docs/WebInternals.md)")
             }
             return try runWeb(cooks: cooks, start: start, progress: progress)
         }

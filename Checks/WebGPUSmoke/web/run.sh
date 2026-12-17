@@ -2,10 +2,10 @@
 # Builds WebGPUSmoke for WebAssembly, assembles a static site (page, wasm + JS glue, engine
 # resources, every generated WGSL) and runs it in Playwright's Chromium with WebGPU.
 #
-#   Spikes/WebGPUSmoke/web/run.sh [mode ...]     modes: msaa (default) fsr1 taau hdr bilinear shaders
+#   Checks/WebGPUSmoke/web/run.sh [mode ...]     modes: msaa (default) fsr1 taau hdr bilinear shaders
 #
 # SMOKE_OUT=<dir> picks where the site and screenshots go (default: a new temporary directory).
-# Needs the swiftly 6.4.2 toolchain with the Wasm SDK (docs/wasm-spike.md), Node, and Playwright
+# Needs the swiftly 6.4.2 toolchain with the Wasm SDK (docs/WebInternals.md), Node, and Playwright
 # in ~/.acro-webtools. Installs @bjorn3/browser_wasi_shim (the WASI shim) under .build-wasm/webtools.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
@@ -21,7 +21,7 @@ fi
 
 rm -rf "$site"
 mkdir -p "$site/wgsl"
-cp Spikes/WebGPUSmoke/web/index.html Spikes/WebGPUSmoke/web/smoke.js "$site/"
+cp Checks/WebGPUSmoke/web/index.html Checks/WebGPUSmoke/web/smoke.js "$site/"
 cp -R .build-wasm/plugins/PackageToJS/outputs/Package "$site/pkg"
 cp -R .build-wasm/out/Products/Debug-webassembly-wasm32/Acro_EngineCore.bundle "$site/engine"
 cp -R "$webtools/node_modules/@bjorn3/browser_wasi_shim/dist" "$site/wasi-shim"
@@ -38,4 +38,4 @@ fs.writeFileSync(process.argv[1] + "/engine-files.json", JSON.stringify(list(pro
 fs.writeFileSync(process.argv[1] + "/wgsl-files.json", JSON.stringify(list(process.argv[1] + "/wgsl")));
 ' "$site"
 
-node Spikes/WebGPUSmoke/web/shoot.mjs "$site" "$out" "${@:-msaa}"
+node Checks/WebGPUSmoke/web/shoot.mjs "$site" "$out" "${@:-msaa}"

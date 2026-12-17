@@ -245,11 +245,11 @@ takes a screenshot and checks the log. If the script booted the device, it shuts
 afterwards.
 
 ```sh
-# The IOSSmoke spike (Spikes/IOSSmoke): a lit scene, UI text, the safe area outlined, touches
+# The IOSSmoke smoke check (Checks/IOSSmoke): a lit scene, UI text, the safe area outlined, touches
 Scripts/ios-sim-smoke.sh                       # → .build-ios-sim/smoke/IOSSmoke.png and .log
 Scripts/ios-sim-smoke.sh --device "iPhone 17" --release --seconds 10
 
-# A real game: SampleGame's player (samples/Spikes/IOSPlayer) with an ASTC pack
+# A real game: SampleGame's player (samples/Players/IOSPlayer) with an ASTC pack
 ../editor/.build/debug/Editor --cook ../samples/Projects/SampleGame --platform macos --gpu astc --out /tmp/sg
 Scripts/ios-sim-smoke.sh --package ../samples --product IOSPlayer --pack /tmp/sg/SampleGame.pack
 

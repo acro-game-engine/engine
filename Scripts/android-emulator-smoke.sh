@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Android smoke test (docs/Android.md): cross-compiles a NativeActivity library (by default the
-# AndroidSmoke spike), packages a minimal APK without Gradle (aapt2 link + zip + zipalign +
+# AndroidSmoke smoke check), packages a minimal APK without Gradle (aapt2 link + zip + zipalign +
 # apksigner, debug keystore), installs it on an emulator (started headless if none is running),
 # launches it, takes a screenshot, injects a tap and checks logcat for the frames and the touch.
 #

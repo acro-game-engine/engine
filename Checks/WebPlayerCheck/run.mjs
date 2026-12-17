@@ -1,7 +1,7 @@
 // Runs an assembled web player (Scripts/web-player.sh --no-serve) in Playwright's Chromium with
-// WebGPU, sends some keyboard and mouse input, and records what happened (docs/wasm-spike.md).
+// WebGPU, sends some keyboard and mouse input, and records what happened (docs/WebInternals.md).
 //
-//   node Spikes/WebPlayerCheck/run.mjs <site dir> <out dir> [--name <n>] [--query <a=b&c=d>]
+//   node Checks/WebPlayerCheck/run.mjs <site dir> <out dir> [--name <n>] [--query <a=b&c=d>]
 //        [--seconds <s>] [--width <css px>] [--height <css px>] [--dpr <n>] [--headed] [--no-webgpu]
 //        [--count-calls]
 //

@@ -1,4 +1,4 @@
-// Checks a Web export's texture-family choice (W2.6C, docs/wasm-spike.md): runs the exported site
+// Checks a Web export's texture-family choice (docs/WebInternals.md, "Texture families"): runs the exported site
 // in Playwright's Chromium on WebGPU and WebGL 2, each with the GPU's texture formats as they are
 // and with BC, ASTC or both hidden (the WebGPU adapter's features and WebGL's extensions patched in
 // an init script), and reports for each run which pack the page downloaded, its `[acro] textures:`
@@ -6,7 +6,7 @@
 // from the run with nothing hidden on the same renderer (mean difference / 255, and the share of
 // channels off by more than 8).
 //
-//   node Spikes/WebPlayerCheck/textures.mjs <site dir> <out dir> [--renderers webgpu,webgl2] [--cases normal,bc,astc,none]
+//   node Checks/WebPlayerCheck/textures.mjs <site dir> <out dir> [--renderers webgpu,webgl2] [--cases normal,bc,astc,none]
 //        [--query <more page options>] [--name <prefix>]
 //
 // A site without per-family packs (the Demo: `--query args=--scene,compression`) only checks the

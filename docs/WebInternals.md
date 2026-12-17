@@ -1,39 +1,37 @@
-# WebAssembly spike (2026-11-23)
+# Web platform internals
 
-> Since the repository split, `Editor` runs from [acro-game-engine/editor](https://github.com/acro-game-engine/editor), and `Demo`, `SampleGame`, `Projects/SampleGame` and the `WasmPlayer` spike (with `Scripts/web-player.sh` and `Scripts/wasm-size.sh`) are in [acro-game-engine/samples](https://github.com/acro-game-engine/samples); both depend on this engine (by path, `../engine`). Commands below that use them run there.
+> Since the repository split, `Editor` runs from [acro-game-engine/editor](https://github.com/acro-game-engine/editor), and `Demo`, `SampleGame`, `Projects/SampleGame` and the web player `WebPlayer` (with `Scripts/web-player.sh` and `Scripts/wasm-size.sh`) are in [acro-game-engine/samples](https://github.com/acro-game-engine/samples); both depend on this engine (by path, `../engine`). Commands below that use them run there.
 
-The question: how hard would a browser (WebGPU) export be? This spike builds the engine for
-`wasm32-unknown-wasip1` with the official Swift Wasm SDK and runs an exported-style player
-under a WASI runtime, to find what breaks before any WebGPU work.
+How the web platform works inside the engine, and the measurements behind its design. The
+user guide (toolchain, exporting, phones, hosting) is [Web.md](Web.md).
 
-**Result: the whole engine (every module under `Engine`, plus SampleGame) compiles, links and
-runs on wasm32.** The player parses its arguments, registers components, mounts a cooked
-pack, builds the game and its UI (fonts, shaders), and stops at
-`The Vulkan backend was not compiled in`: the point where a WebGPU backend and a canvas
-window would take over. No blocker was found below the graphics/window/audio layer.
+The engine builds for `wasm32-unknown-wasip1` with the official Swift Wasm SDK: every module
+under `Engine`, plus the game, in one `.wasm`. In the browser a small JavaScript loader sets up
+WebGPU (or WebGL 2), fetches the pack and the engine resources, and runs the engine one frame per
+`requestAnimationFrame`. This page covers the loader and frame loop, the web export, download
+size, texture families, what changed in the engine for WASI, performance, the WebGL 2 renderer,
+rendering parity and browser coverage, with known limits in each section. "History" at the end
+says how the port was built; the wave labels (W1A, W2.5C, ...) in the text refer to it.
 
-## Reproducing
+## Building
 
 ```sh
 swiftly install 6.4.2                     # open-source toolchain (Xcode's can't use the SDK)
 swift sdk install <swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz>   # from swift.org/install
 ENGINE_WASM=1 ~/.swiftly/bin/swift build -c release --swift-sdk swift-6.4.2-RELEASE_wasm \
-    --scratch-path .build-wasm --product WasmPlayer
-B=$PWD/.build-wasm/out/Products/Release-webassembly-wasm32
-wasmkit run --dir <pack dir> --dir $B/Acro_EngineCore.bundle \
-    --env ENGINE_RESOURCES=$B/Acro_EngineCore.bundle $B/WasmPlayer.wasm --pack <pack dir>/Game.pack
+    --scratch-path .build-wasm --product WebPlayer
 ```
 
-`wasmkit` ships in the swiftly toolchain's `usr/bin`. `ENGINE_WASM=1` is a manifest switch
-(the manifest runs on the host, so it can't see the target triple). Native builds ignore it.
+`ENGINE_WASM=1` is a manifest switch (the manifest runs on the host, so it can't see the target
+triple). Native builds ignore it.
 
-### In a browser (W1B)
+### In a browser
 
 ```sh
 Scripts/web-player.sh <game.pack> [--release] [--port 8080]   # then open http://localhost:8080/
 ```
 
-It packages WasmPlayer with PackageToJS (`swift package ... js --product WasmPlayer`), assembles
+It packages WebPlayer with PackageToJS (`swift package ... js --product WebPlayer`), assembles
 `Web/index.html` + `Web/loader.js`, the PackageToJS output (`app/`), the WASI shim (`vendor/`),
 the engine resources (`engine/` + `manifest.json`) and the pack in `.build-wasm/web-player`, and
 serves it. The loader sets up WebGPU (`globalThis.acro = { adapter, device, context, format, canvas }`),
@@ -42,10 +40,11 @@ resources (put in the shim's in-memory filesystem at `/engine`, so `Bundle.engin
 works unchanged), and runs `main`. On WASI `GamePlayer.main` calls `Engine.start` and returns
 (PackageToJS builds a WASI reactor, so the instance stays alive; `exit` would end it);
 `WebFrameDriver` then calls `Engine.tick` from `requestAnimationFrame` and `finish` at the end.
-Errors go to the console and `acro.onError` (shown on the page). `?probe=<n>` (spike only) runs a
-stand-in tick n times when the engine can't start.
+Errors go to the console and `acro.onError` (shown on the page). `?probe=<n>`, a debugging option of
+the samples' `WebPlayer` (not of exported games), runs a stand-in tick n times when the engine
+can't start.
 
-### Running a game in the browser (W2A)
+### Running a game in the browser
 
 On WASI `Engine.init` creates `CanvasWindow` (`acro.canvas`) and `WebGPURenderDevice(sampleCount:)`
 (`acro.adapter/device/context/format`); `.webgpu` is the default backend there. The loader asks
@@ -55,7 +54,7 @@ for every feature and the largest limits the adapter has.
 Editor --cook Projects/SampleGame --out /tmp/pack          # or any cooked .pack (--gpu bc for non-Apple GPUs)
 Scripts/web-player.sh /tmp/pack/SampleGame.pack --release  # open http://localhost:8080/ (Chrome, Edge, Safari 26)
 Scripts/web-player.sh --demo                                # the Demo; ?args=--scene,<n or name>
-node Spikes/WebPlayerCheck/run.mjs .build-wasm/web-player <out dir> [--query ...]   # Playwright check (--no-webgpu, --count-calls: see WebGL 2 below)
+node Checks/WebPlayerCheck/run.mjs .build-wasm/web-player <out dir> [--query ...]   # Playwright check (--no-webgpu, --count-calls: see WebGL 2 below)
 ```
 
 Page options: `?env=ENGINE_OVERLAY=1,ENGINE_QUALITY=high,...` sets environment variables,
@@ -84,7 +83,7 @@ Known gaps (W2A): the Images, Net, Net Character and Compression scenes stopped 
 texture codec, W2C); Forest and Fur stopped (`AssetDatabase` found no files). All fixed in W2.5A,
 see below. Packs are cooked for one GPU family (ASTC for Apple, `--gpu bc` for the rest).
 
-### Content gaps (W2.5A)
+### Content fixes and saves
 
 - **The four stopped scenes** run with zlib and the texture codec built for WASI (W2C), unchanged:
   Images, Net, Net Character and Compression have 0 WebGPU errors and their `ENGINE_SCREENSHOT`
@@ -115,7 +114,7 @@ see below. Packs are cooked for one GPU family (ASTC for Apple, `--gpu bc` for t
   removing files; on the web `Engine` sets `UserData.onChange` to call `acro.onUserDataChange()`,
   and saves.js writes the folder's changes back (puts and deletes in one transaction, skipping
   `AtomicFile`'s temporary files), and again on `pagehide` / hidden. Without IndexedDB saves last
-  for the session. `node Spikes/WebPlayerCheck/saves.mjs .build-wasm/web-demo` checks it in
+  for the session. `node Checks/WebPlayerCheck/saves.mjs .build-wasm/web-demo` checks it in
   Playwright: the Demo's `character` scene finds no quick save, F5 saves, the page reloads
   (`[acro] user data: 1 file(s) from IndexedDB`), F9 loads it (largest distance from the save
   0.0001 m).
@@ -139,7 +138,7 @@ the web). IndexedDB writes are asynchronous, so a save made right before the tab
 lost. The web editor (W3) will need the same `fd_readdir` fix in its own loader if it doesn't
 reuse `Web/loader.js`.
 
-### Web export (W2B)
+### Web export
 
 A project exports to the web like to any other platform: **Web** in the editor's Export Game
 dialog, `game.build` with `platform: "web"` (MCP), or
@@ -153,7 +152,7 @@ The result, `<out>/<Name>/` (default `<project>/Build/web/<Name>/`), is a static
 layout `Web/loader.js` reads: `index.html`, `loader.js`, `app/` (PackageToJS output),
 `vendor/browser_wasi_shim/`, `engine/` (only `Shaders/*.wgsl` and `Fonts/`, listed in
 `engine/manifest.json`), a pack per texture family (`game.bc.pack`, `game.astc.pack`: see "Texture
-families (W2.6C)"; `game.pack` when the export has one family), `player.json` and a `README.txt` on hosting it (any static
+families"; `game.pack` when the export has one family), `player.json` and a `README.txt` on hosting it (any static
 server; `.wasm` as `application/wasm`; a WebGPU browser). `GameExporterWeb.swift` has the details:
 the same generated player package as native exports (in `.build/game-export-web/<Target>`, with a
 JavaScriptKit dependency for the `js` plugin), built with `ENGINE_WASM=1` by
@@ -167,14 +166,14 @@ SampleGame, release (2026-11-23): the first build takes about 11 minutes (all of
 wasm32); the folder is 59 MB: a 54.5 MB `.wasm` (79.0 MB linked; `-Os` gives 55.0 MB),
 **21.5 MB gzip -9, 14.2 MB brotli -q 11**, a 1.7 MB pack (BC textures, then the Web default; since W2.6C a pack per family), 3 MB
 of WGSL and fonts. After W2A the exported folder plays: served on localhost and run with
-`Spikes/WebPlayerCheck/run.mjs` in Playwright Chromium (Apple M5), it starts in 0.85 s, renders
+`Checks/WebPlayerCheck/run.mjs` in Playwright Chromium (Apple M5), it starts in 0.85 s, renders
 the scene at 60 Hz with 0 WebGPU errors, and every request (only `.wgsl` shaders) succeeds.
 
-`Scripts/web-player.sh <pack>` still builds the spike's `WasmPlayer` (SampleGame linked in) with
+`Scripts/web-player.sh <pack>` builds the samples' `WebPlayer` (SampleGame linked in) with
 a pack you cooked and copies the whole engine bundle (Metal and SPIR-V too); `--export` uses the
 exporter instead.
 
-### Download size (W2.5B)
+### Download size
 
 The test case is the Racing project (one scene, 27 assets): its pack was 126.5 MB, 89.9 MB of it
 meshes. Pack version 2 compresses blobs, for every platform (native players read the same packs):
@@ -244,7 +243,7 @@ Not done: the wasm isn't cached by the page (the browser's HTTP cache and code c
 the host sends cache headers), and textures could shrink further with a block-aware layout before
 deflate (BC7 endpoints and indices in separate streams).
 
-### Texture families (W2.6C)
+### Texture families
 
 A page is opened from any device, so a Web export no longer ships one GPU family's textures. It
 has **a pack per family**, `game.bc.pack` (BC7, BC5 normal maps, BC6H HDR) and `game.astc.pack`
@@ -282,7 +281,7 @@ has **a pack per family**, `game.bc.pack` (BC7, BC5 normal maps, BC6H HDR) and `
   cooked (`GamePlayer.textureSupportNote`, a warning listing the ones it will decode).
 
 **Checked** (2026-11-26, Playwright Chromium on an Apple M5, release SampleGame export,
-`Spikes/WebPlayerCheck/textures.mjs`, which hides formats by patching `GPUAdapter.prototype.features`
+`Checks/WebPlayerCheck/textures.mjs`, which hides formats by patching `GPUAdapter.prototype.features`
 and `WebGL2RenderingContext.prototype.getExtension`; ENGINE_SCREENSHOT frames, 1280x720, compared
 with the run where nothing is hidden on the same renderer; mean difference / 255, `ENGINE_GL_DEBUG=1`
 on WebGL 2):
@@ -335,9 +334,9 @@ import Foundation
 Games that don't import Foundation, or that import it only this way, are built without
 Foundation autolinking (`GameExporter.importsFullFoundation`).
 
-## What had to change
+## What changed for WASI
 
-| Problem | Change in the spike | Proper fix |
+| Problem | First change | Status |
 |---|---|---|
 | No Dispatch, no threads (`wasip1`) | `concurrentPerform` runs in order; `JobSystem` is inline (0 workers); `runInBackground` runs inline; `FileWatcher` doesn't poll | Fine for v1. Threads later need `wasip1-threads` and cross-origin isolation (COOP/COEP) |
 | `DispatchTime` | `monotonicNanoseconds()` (ContinuousClock) everywhere in the engine | Keep |
@@ -345,13 +344,13 @@ Foundation autolinking (`GameExporter.importsFullFoundation`).
 | No signals | CrashReporter installs no handlers on WASI | Report traps from the JS side |
 | No zlib in the sysroot | PNG writing and net snapshot compression are unavailable | Done (W2C): zlib 1.3.1 vendored in `Sources/CZlibWasm`, built as `CZlib` in Wasm builds only |
 | astc-encoder needs `std::mutex` | CTextureCodec left out (encoding/decoding throw) | Done (W2C): no-op `std::mutex` / `condition_variable` force-included on WASI (`CTextureCodec/wasi/wasi_threads_shim.h`); the codec builds and matches native output |
-| miniaudio needs pthreads | `CAudio` device functions are stubs on WASI | Web Audio (AudioWorklet) output pulling from the mixer |
+| miniaudio needs pthreads | `CAudio` device functions are stubs on WASI | Done (W1C): `WebAudioDevice`, AudioWorklet output pulling from the mixer |
 | `.atomic` writes are unavailable | `Data.WritingOptions.engineAtomic` (`[]` on WASI) | Keep |
 | MCP transports (sockets, stdio, URLSession) | Excluded from the target; GameMCP has no transport | Fine: not needed in a web game |
 | Exporter / game-module builder and loader (`Process`, `dlopen`) | Excluded; `GameModuleError` moved to its own file | Fine: editor-side |
 | **`Int` is 32-bit on wasm32** | Fixed a hash constant (MeshBuildSculpt) and the `mesh << 32 \| material` batch keys in ShadowMaps and RenderList: on 32-bit they silently became 0 and every batch would collide | **Audit**: only literals that overflow are compile errors. Shifts, byte counts and hash math can still be wrong without any warning. Audited in W2C (see "Size" below for the list) |
-| **Generated player `main.swift` traps** | `@_silgen_name("acro_module_v1")` declares the `@_cdecl` entry with Swift's calling convention; wasm traps on the signature mismatch (native tolerates it). Spike player uses `@_extern(c, …)` | Change GameExporter's template (needs the `Extern` experimental feature) |
-| `Bundle.module` traps (it goes through `Bundle.main`) | `Bundle.engineResources` reads a folder named by `ENGINE_RESOURCES` | Ship engine resources inside the pack, or fetch them into a virtual filesystem |
+| **Generated player `main.swift` traps** | `@_silgen_name("acro_module_v1")` declares the `@_cdecl` entry with Swift's calling convention; wasm traps on the signature mismatch (native tolerates it). The samples' `WebPlayer` uses `@_extern(c, …)` | Done (W2B): GameExporter's template declares it with `@_extern(c)` (the `Extern` experimental feature) |
+| `Bundle.module` traps (it goes through `Bundle.main`) | `Bundle.engineResources` reads a folder named by `ENGINE_RESOURCES` | Done (W1B): the loader fetches them into the WASI shim's in-memory filesystem (`/engine`) |
 | Foundation bug: `Bundle.url(forResource:withExtension:)` drops the extension's last character on WASI | `Bundle.engineResourceURL` builds paths directly on WASI (all 6 lookups) | Keep, and report upstream |
 
 ## Size
@@ -364,7 +363,7 @@ one-line test binary shows it: `import Foundation` and a `JSONEncoder` call is 5
 `import class Foundation.Bundle` in one file is enough to bring the 36 MB back.
 
 So in Wasm builds (W2C) the runtime modules (`EngineCore` … `Engine`, `EngineMCP`, `SampleGame`
-and the `Spikes` targets) import **`WASIFoundation`** instead of Foundation:
+and the `Checks` targets) import **`WASIFoundation`** instead of Foundation:
 
 ```swift
 #if os(WASI)
@@ -396,21 +395,21 @@ Foundation's extension members (`.whitespaces`, `String(format:)`) don't leak in
 import WASIFoundation. Code that really used Foundation would now fail to link, not silently
 add 35 MB. **New files under `Sources/Engine*` must use the import block above.**
 
-Release `WasmPlayer.wasm` (SampleGame linked in), stripped; MB = 10^6 bytes:
+Release `WebPlayer.wasm` (SampleGame linked in), stripped; MB = 10^6 bytes:
 
 | Step | Stripped | gzip -9 | brotli -q 11 | Code | Data |
 |---|---|---|---|---|---|
-| Spike / W1 baseline | 70.9 MB | 24.9 MB | 15.8 MB | 31.2 MB | 39.0 MB |
+| First build (W1 baseline) | 70.9 MB | 24.9 MB | 15.8 MB | 31.2 MB | 39.0 MB |
 | WASIFoundation, no ICU (+ vendored zlib and the texture codec, ≤ 0.4 MB of it) | 30.2 MB | 9.6 MB | 6.1 MB | 26.2 MB | 3.5 MB |
 | `wasm-opt -Oz` on top (binaryen 133) | 19.4 MB | 7.4 MB | 5.0 MB | 16.0 MB | 3.0 MB |
 
 `Scripts/wasm-size.sh [--no-build] [--wasm-opt]` builds the release player, strips it, prints
 these numbers and fails over its budgets (the second row plus ~10%: 33 MB stripped, 10.6 MB
 gzip, 6.7 MB brotli, 3.9 MB data) or when ICU's data (`icudt`) is linked in. `wasm-opt -Oz` takes
-about a minute and cuts another third; the web export should run it. Not measured: start-up
+about a minute and cuts another third; the web export runs it when binaryen is installed. Not measured: start-up
 time in a browser.
 
-**zlib and the texture codec on WASI.** `Spikes/WasmPortabilityCheck` encodes and decodes a test
+**zlib and the texture codec on WASI.** `Checks/WasmPortabilityCheck` encodes and decodes a test
 image in every BC and ASTC format (LDR and HDR), writes a PNG to disk and reads it back,
 round-trips zlib and prints the layouts of types stored in caches, with a hash per result. Its
 output under Node's WASI (wasmkit can't run modules that import JavaScriptKit) is identical to
@@ -428,7 +427,7 @@ rather than wrapping), `monotonicNanoseconds` (`UInt64`), the other `<< 32` keys
 mixers (all `UInt64` / `Int64`). Left as is: `Int(Float)` of huge coordinates and >2 GB files
 would trap on wasm32, which can't hold them anyway.
 
-## Performance (W2.5C)
+## Performance
 
 The question: where does a CPU-heavy frame go in a single-threaded browser build, and what's
 slow only because it's WebAssembly? Measured on the Crowd Demo scene (144 skinned foxes on a
@@ -444,7 +443,7 @@ ENGINE_WASM=1 ~/.swiftly/bin/swift package --swift-sdk swift-6.4.2-RELEASE_wasm 
 Scripts/web-player.sh --demo --release --no-build --no-serve
 # Frames 300-600 at fixed 1/60 s steps (ENGINE_SCREENSHOT mode: the same work in every run);
 # --profile adds Chrome's CPU profiler (CDP) with the top functions by self and total time:
-node Spikes/WebPlayerCheck/profile.mjs .build-wasm/web-demo <out> --frames 300:600 [--profile] \
+node Checks/WebPlayerCheck/profile.mjs .build-wasm/web-demo <out> --frames 300:600 [--profile] \
     --query 'args=--scene,crowd&env=ENGINE_SCREENSHOT=/s.png,ENGINE_SCREENSHOT_FRAME=100000'
 ```
 
@@ -490,7 +489,7 @@ render are the engine's own CPU times; medians of 4 alternated runs, frames 300-
 
 | Crowd (fixed 1/60 s steps) | frame (rAF callback) | update | render |
 |---|---|---|---|
-| Before (wasm-spike 364581d) | 17.9 | 11.1 | 5.9 |
+| Before (364581d) | 17.9 | 11.1 | 5.9 |
 | + WebGPU strings and bind groups | 16.8 | 11.9 | 3.9 |
 | + physics world shapes, GJK | 13.6 | 8.7 | 3.7 |
 | + SIMD128 | **12.5** | **7.9** | **3.4** |
@@ -568,7 +567,7 @@ Netlify, Cloudflare Pages and nginx set them in config. An isolated page also ca
 cross-origin iframes or popups that talk back (ads, some login flows). The export would need a
 single-threaded fallback for hosts without the headers, so two `.wasm` files.
 
-## WebGL 2 renderer (2026-11-26)
+## WebGL 2 renderer
 
 Browsers without WebGPU (older Safari and Firefox, Chrome with WebGPU blocklisted) get WebGL 2
 instead of an error, and a player can pick either renderer.
@@ -663,7 +662,7 @@ inside the table.
 - Compressed textures: BC7 / BC6H with `EXT_texture_compression_bptc`, BC5 with `_rgtc`, ASTC
   with `WEBGL_compressed_texture_astc` (ASTC HDR with its `hdr` profile). HDR targets need
   `EXT_color_buffer_float`. Upscalers: bilinear, FSR 1 and TAAU; asking for FSR 3 gives TAAU (FSR 1 without
-  `EXT_color_buffer_float`), see "Rendering parity (W2.6B)".
+  `EXT_color_buffer_float`), see "Rendering parity".
 - `ENGINE_GL_DEBUG=1` (`?env=ENGINE_GL_DEBUG=1`) checks `gl.getError()` after every command and
   names it in the console (`[acro] WebGL error 0x502 after END_PASS (...)`); it's slow.
 
@@ -804,9 +803,9 @@ emitters) costs nothing measurable: callback 1.2 ms on both renderers. Regressio
 **Known gaps:** compute itself (FSR 3 gives way to TAAU) and particle collisions against the depth
 buffer (GPU-only: off with a warning on WebGL 2); emitters above 65536 slots are thinned on the
 CPU; material graphs with more than 1024 values (a 16 KB uniform block) draw plain on WebGL 2. Firefox and
-WebKit: see "Firefox and Safari (W2.7B)".
+WebKit: see "Firefox and Safari".
 
-## Rendering parity (W2.6B, 2026-11-26)
+## Rendering parity
 
 Three places where the web renderers depended on something only Metal and Vulkan have:
 
@@ -858,7 +857,7 @@ MSAA at 1x (the sample count is chosen before the device exists, and the device 
 supports). The rewrite relies on naga's and spirv-to-gles' output style; a shader it can't parse
 keeps its stage unchanged (no alpha test) rather than failing.
 
-## Firefox and Safari (W2.7B, 2026-11-26)
+## Firefox and Safari
 
 Every Demo scene and SampleGame, in Playwright's Firefox and WebKit as well as Chromium, on every
 renderer each browser offers:
@@ -866,11 +865,11 @@ renderer each browser offers:
 ```sh
 Scripts/web-player.sh --demo --release --no-serve                 # .build-wasm/web-demo
 Scripts/web-player.sh --export Projects/SampleGame --release --no-serve
-node Spikes/WebPlayerCheck/browsers.mjs .build-wasm/web-demo <out> --browsers chromium
-ACRO_WEBTOOLS=<playwright 1.59 dir> node Spikes/WebPlayerCheck/browsers.mjs .build-wasm/web-demo <out> --browsers firefox,webkit
-node Spikes/WebPlayerCheck/browsers.mjs .build-wasm/web-export/SampleGame <out2> --scenes none ...
-node Spikes/WebPlayerCheck/browsers.mjs <site> <out> --compare-only     # the table below, from all of them
-node Spikes/WebPlayerCheck/browsers.mjs <site> <out3> --extras ...     # audio, saves, renderer switch, fallback, pack cache
+node Checks/WebPlayerCheck/browsers.mjs .build-wasm/web-demo <out> --browsers chromium
+ACRO_WEBTOOLS=<playwright 1.59 dir> node Checks/WebPlayerCheck/browsers.mjs .build-wasm/web-demo <out> --browsers firefox,webkit
+node Checks/WebPlayerCheck/browsers.mjs .build-wasm/web-export/SampleGame <out2> --scenes none ...
+node Checks/WebPlayerCheck/browsers.mjs <site> <out> --compare-only     # the table below, from all of them
+node Checks/WebPlayerCheck/browsers.mjs <site> <out3> --extras ...     # audio, saves, renderer switch, fallback, pack cache
 ```
 
 `browsers.mjs` first asks each browser what it has (WebGPU: `navigator.gpu`, an adapter and a
@@ -997,117 +996,41 @@ with Develop › Allow Remote Automation turned on, which this run didn't do). F
 the shipping browser, so its results carry over, except that all of it is macOS on Apple GPUs:
 Firefox on Windows (WebGPU on D3D12, WebGL on ANGLE/D3D11) and Linux were not run.
 
-## What's left for a browser build
+## Browser checks
 
-1. **WebGPU `RenderDevice`** (through JavaScriptKit), and a SPIR-V → WGSL step in
-   `compile-shaders.sh` (Tint or Naga). Push constants become a small uniform buffer.
-   `rgba16f` read-write storage images (FSR, some compute passes) need rework or a fallback.
-2. **Main loop inversion**: `Engine.run` is a blocking `while` loop. The browser needs a
-   per-frame `tick()` driven by `requestAnimationFrame`.
-3. **Canvas `PlatformWindow`** and input (DOM keyboard and mouse events, the Gamepad API).
-4. **Web Audio output.**
-5. **Asset loading**: fetch the pack and engine resources into memory or a virtual filesystem
-   instead of WASI preopened folders. Saves go to IndexedDB (done in W2.5A).
-6. **Web export target** in GameExporter: Wasm build, `wasm-opt`, an HTML/JS loader with a
-   WASI shim, and the pack. Includes the `@_extern(c)` entry-point fix.
-7. Cleanup: vendored zlib, a FoundationEssentials-only runtime for size, the 32-bit `Int` audit
-   (done in W2C, see "Size").
+The browser checks in `Checks/` (WebInputSmoke, WebNetClient, WebGPUSmoke and WebPlayerCheck's
+scripts) use Playwright from `~/.acro-webtools` (`import { chromium } from 'playwright'`, launched
+with `--enable-unsafe-webgpu`, pages served from `http://localhost`), which gives a real Apple
+Metal WebGPU adapter with BC and ASTC. Their Swift targets are in the manifest only with
+`ENGINE_WASM=1`. WebGPU's adapter and device requests are Promises and the engine starts
+synchronously, so the page gets the `GPUDevice` and canvas before it starts the wasm and passes
+them in through `globalThis.acro`; Swift reads them synchronously.
 
-None of this is blocked by the toolchain. The spike suggests about 3 roadmap waves:
-(1) WebGPU backend and WGSL, (2) loop, window, input, audio and asset loading,
-(3) export, size and the 32-bit audit.
+## History
 
-## Waves
+The port started on 2026-11-23 as a test of how hard a browser export would be: the whole engine
+(every module under `Engine`, plus SampleGame) compiled, linked and ran on wasm32 under
+`wasmkit`, parsing its arguments, mounting a cooked pack and building the game and its UI before
+stopping where a graphics backend and a window would take over. Nothing below the
+graphics/window/audio layer blocked it; the changes it needed are in "What changed for WASI".
 
-Each wave is three lanes that don't edit the same code. Agents work in their own worktrees and
-are merged into `wasm-spike` one at a time.
+The rest was built in waves of three parallel lanes, merged one at a time; the labels appear in
+the sections above:
 
-**Shared rules:**
-- Build with `ENGINE_WASM=1 ~/.swiftly/bin/swift build --swift-sdk swift-6.4.2-RELEASE_wasm --scratch-path .build-wasm`.
-- JavaScriptKit 0.63.0 is already a dependency of EngineBackends and EngineAudio in Wasm builds.
-  Its `js` plugin (`swift package ... js --product X`) packages a product with its JS glue.
-- Browser tests use Playwright's Chromium from `~/.acro-webtools` (`import { chromium } from 'playwright'`,
-  `chromium.launch({ channel: 'chromium', args: ['--enable-unsafe-webgpu'] })`, page served from
-  `http://localhost`). That gives a real Apple Metal WebGPU adapter with BC and ASTC.
-- WebGPU's adapter and device requests are Promises, and the engine starts synchronously. So the
-  page's JS gets the `GPUDevice` and canvas before starting the wasm and passes them in through
-  globals (`globalThis.acro = { device, canvas, ... }`). Swift reads them synchronously.
+- **W1**: the WebGPU render device and WGSL shaders (W1A); `Engine.start` / `tick` / `finish`, the
+  `requestAnimationFrame` driver and the page's loader (W1B); `CanvasWindow`, the Gamepad API
+  source and `WebAudioDevice` (W1C).
+- **W2**: games and Demo scenes running in Chromium (W2A), the Web export (W2B), and size and
+  robustness: WASIFoundation, vendored zlib, the texture codec on WASI, the 32-bit `Int` audit
+  (W2C).
+- **W2.5**: content fixes and saves on IndexedDB (W2.5A), download size (W2.5B), single-thread
+  performance (W2.5C).
+- **W2.6 and W2.7** (2026-11-26, renderer parity): WebGL 2 material graphs (W2.6A), shared
+  rendering parity (W2.6B), packs for every GPU family (W2.6C), WebGL 2 GPU particles and light
+  probes (W2.7A), Firefox and Safari (W2.7B).
 
-### Wave W1
-- **W1A: WebGPU render device.** `Sources/EngineBackends/Backends/WebGPU/` implements
-  `RenderDevice` through JavaScriptKit. `GraphicsBackend.webgpu`. WGSL fields in `ShaderSource`.
-  `compile-shaders.sh` adds a SPIR-V → WGSL step (naga-cli) and commits the `.wgsl` files.
-  Push constants become a uniform buffer. Fallbacks for anything WebGPU lacks.
-- **W1B: Web runtime host.** `Engine.run` split into `start` / `tick` / `finish` (native `run`
-  unchanged on top of them). A `requestAnimationFrame` driver for WASI. The page and JS loader
-  (PackageToJS output, WebGPU device and canvas setup, fetching the pack and engine resources
-  into memory). `AssetPack` loading from memory. Engine resources without a WASI preopened folder.
-- **W1C: Canvas window, input and audio.** `CanvasWindow: PlatformWindow` (size, devicePixelRatio,
-  keyboard, mouse, wheel, pointer lock, cursor, focus). A Gamepad API `GamepadSource`.
-  `WebAudioDevice: AudioDevice` (AudioWorklet fed from the main thread; no SharedArrayBuffer
-  needed).
-
-### Wave W2
-- **W2A: Integration.** `Engine` picks WebGPU and `CanvasWindow` on WASI. SampleGame and Demo
-  scenes run in Chromium. Screenshots compared with Metal. Fix what breaks.
-- **W2B: Web export.** A "Web" target in GameExporter and the editor (Wasm build, `wasm-opt`,
-  loader, pack, the `@_extern(c)` entry point). One folder that a static file server can host.
-- **W2C: Size and robustness.** Runtime modules on `FoundationEssentials` (drop ICU), vendored
-  zlib, CTextureCodec without threads (astc-encoder `std::mutex` shim, for the web editor),
-  the 32-bit `Int` audit, a size budget check.
-
-### Wave W2.5 (web polish)
-- **W2.5A: Content gaps.** Re-run the Images, Net, Net Character and Compression Demo scenes in
-  Chromium now that zlib and the texture codec build for WASI, and fix what still stops. A WGSL
-  path for material-graph shaders and terrain splat (the material graph builder's previews need
-  it too). Saves on IndexedDB (preload into the in-memory filesystem before start, write back
-  after a save). `Key` cases for punctuation and numpad keys in `CanvasWindow` (and every other
-  platform window that lacks them).
-- **W2.5B: Download size.** Racing's pack is ~120 MB, 86 MB of it meshes; the `.wasm` is not
-  the problem. Mesh quantization and meshopt-style compression in the pack (native players must
-  read it too), streaming the pack with a progress bar on the page, and optionally caching it
-  (Cache API) for repeat visits.
-- **W2.5C: Single-thread performance.** Profile Crowd (~20 fps) and Racing in the browser and fix
-  the worst Wasm hot spots (bounds checks, unspecialized generics, allocation in the frame loop).
-  Measure whether `wasip1-threads` with cross-origin isolation would be worth it later; write up
-  the numbers, don't build it.
-
-### Waves W2.6 and W2.7 (renderer parity)
-
-Planned 2026-11-26 from the gaps listed under "WebGL 2 renderer" and in `WebGPURenderDevice`'s
-doc comment.
-
-**Not fixable in a browser (kept, documented):** late readbacks (`mapAsync` is asynchronous and
-the main thread can't block, so captures, `readBack`, occlusion queries and GPU pass times stay a
-frame or more late on WebGPU; `waitIdle` can't wait) and `vsync` (the browser presents on
-`requestAnimationFrame`). WebGL 2 readbacks are already synchronous. FSR 3 on WebGL 2 is
-compute-only: it falls back to another upscaler instead of being refused.
-
-**Wave W2.6**
-- **W2.6A: WebGL 2 material graphs.** A GLSL ES variant of the graph templates (`mesh_graph`,
-  `mesh_graph_depth`, `decal_graph`) with the graph values in a uniform block instead of a storage
-  buffer, and `MaterialGraphCompiler` splicing the graph's code into it as it does for MSL and WGSL.
-  Terrain splatting comes with it. `noperspective` in `spirv-to-gles.c`: pass `v * w` and `w` and
-  divide in the fragment shader (debug_line). Done: see "Material graphs (W2.6A)" under the
-  WebGL 2 renderer.
-- **W2.6B: WebGPU and shared rendering parity.** Alpha-to-coverage without MSAA (alpha test at 0.5
-  in the shader, what one sample gives natively). Shadow lookups outside the map return lit in the
-  shader, so no backend needs a border colour (WebGPU and WebGL 2 have none). Upscaler choice
-  falls back (FSR 3 → TAAU) when the device can't run it, on every backend. Done: see "Rendering
-  parity (W2.6B, 2026-11-26)".
-- **W2.6C: Packs for every GPU family.** Web export cooks textures for ASTC and BC; the loader
-  fetches the set the adapter (WebGPU features or WebGL extensions) supports. Textures in a format
-  the device can't sample (no BC or ASTC at all, ASTC HDR on WebGPU) are decoded at load with
-  CTextureCodec (rgba8 / rgba16f). Done: a Web export ships `game.bc.pack` and `game.astc.pack`
-  and the page downloads one; see "Texture families (W2.6C)".
-
-**Wave W2.7**
-- **W2.7A: WebGL 2 GPU particles and light probes.** Particles simulate on the CPU when
-  `supportsCompute` is false and draw from instance attributes; probe data moves to textures read
-  with `texelFetch` in GLSL ES variants, with a fragment-pass or CPU bake. Done: see "Particles and
-  light probes (W2.7A)" under the WebGL 2 renderer.
-- **W2.7B: Firefox and Safari.** Playwright Firefox and WebKit (installed in `~/.acro-webtools`):
-  all Demo scenes and SampleGame on each renderer each browser offers, fix what breaks, record
-  results here. Done: all 54 Demo scenes and SampleGame run clean on Firefox 160 (WebGPU and
-  WebGL 2) and WebKit 26.4 (WebGL 2; no WebGPU in Playwright's build), frames within 0.005 / 255 of
-  Chromium's; see "Firefox and Safari (W2.7B, 2026-11-26)".
+Web became a full platform in 1.27.0. Limits that a browser imposes and that stay: readbacks
+(captures, `readBack`, occlusion queries, GPU pass times) arrive a frame or more late on WebGPU,
+since `mapAsync` is asynchronous and the main thread can't block, and `vsync` is the browser's
+(it presents on `requestAnimationFrame`). FSR 3 is compute-only, so on WebGL 2 it falls back to
+another upscaler.

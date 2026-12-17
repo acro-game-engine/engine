@@ -10,7 +10,7 @@ import EngineNet
 // A minimal shared zone for checking transports end to end (ACRO_NEEDS item 4): a server that
 // gives every client a player entity, and clients that walk their player in a circle and
 // watch the others. The native tool (Sources/NetZone) and the browser client
-// (Spikes/WebNetClient) both use it, so a UDP client on macOS / Linux / Windows and a WebSocket
+// (Checks/WebNetClient) both use it, so a UDP client on macOS / Linux / Windows and a WebSocket
 // client in a browser can stand in the same zone and see each other move.
 //
 // Protocol on top of NetServer / NetClient:

@@ -8,7 +8,7 @@ import Foundation
 // Set ENGINE_DISABLE_VULKAN=1 to skip it on macOS.
 // ENGINE_WASM=1: building for WebAssembly (swift build --swift-sdk <wasm sdk>). The manifest is
 // evaluated on the host, so it can't see the target triple; this switch turns off what the WASI
-// sysroot lacks (Vulkan/GLFW, system zlib). Spike: see docs/wasm-spike.md.
+// sysroot lacks (Vulkan/GLFW, system zlib). See docs/WebInternals.md.
 let wasmBuild = ProcessInfo.processInfo.environment["ENGINE_WASM"] != nil
 
 // ENGINE_HEADLESS=1: no Vulkan, GLFW or window system on any platform; the null graphics backend
@@ -148,7 +148,7 @@ let textureCodecWasmFlags: [CXXSetting] = wasmBuild
 // WebAssembly: `import Foundation` links all of Foundation, FoundationInternationalization and ICU
 // (~35 MB of data) even when nothing from them is used, so the runtime modules import
 // WASIFoundation there instead (FoundationEssentials plus the few Foundation-only APIs the engine
-// uses). See docs/wasm-spike.md, "Size". EngineCore has no resources there, so SwiftPM generates
+// uses). See docs/WebInternals.md, "Size". EngineCore has no resources there, so SwiftPM generates
 // no resource accessor (`Bundle.module`) that would import Foundation. So that a stray import costs nothing:
 // - Foundation isn't autolinked by the modules on top of EngineCore (its swiftmodule records
 //   Foundation as a library to link). Code that really used Foundation would fail to link.
@@ -162,7 +162,7 @@ let wasiFoundationProducts: [Product] = wasmBuild ? [.library(name: "WASIFoundat
 // from the Clang options): `SIMD3<Float>` / `SIMD4<Float>` math (Vec3, Quat, Mat4: physics,
 // animation, culling) becomes f32x4 instructions instead of one lane at a time. Every browser
 // with WebGPU has SIMD128 (Chrome 91, Firefox 89, Safari 16.4), and its float operations round
-// like the scalar ones, so results don't change. See docs/wasm-spike.md, "Performance".
+// like the scalar ones, so results don't change. See docs/WebInternals.md, "Performance".
 let wasmFoundationSettings: [SwiftSetting] = wasmBuild
     ? [.enableUpcomingFeature("MemberImportVisibility"),
        .unsafeFlags(["Foundation", "FoundationInternationalization", "_FoundationICU", "CoreFoundation"]
@@ -238,7 +238,7 @@ let webPackages: [Package.Dependency] = wasmBuild
 // packet encryption (docs/Networking.md, "Encrypted, authenticated connections"). On Apple
 // platforms it is a thin layer over CryptoKit; elsewhere (Linux, Windows) it compiles its
 // vendored BoringSSL. Not in WebAssembly builds: its resource bundles' accessors import Foundation,
-// which links ICU's data back in (+43 MB, see docs/wasm-spike.md "Size"); browser clients connect to
+// which links ICU's data back in (+43 MB, see docs/WebInternals.md "Size"); browser clients connect to
 // secure servers over wss:// instead (TLS, and the connect token).
 let cryptoPackages: [Package.Dependency] = wasmBuild ? [] : [.package(url: "https://github.com/apple/swift-crypto.git", "3.0.0"..<"6.0.0")]
 let cryptoDependencies: [Target.Dependency] = wasmBuild ? [] : [.product(name: "Crypto", package: "swift-crypto")]
@@ -307,36 +307,36 @@ let webDependencies: [Target.Dependency] = wasmBuild
     ? [.product(name: "JavaScriptKit", package: "JavaScriptKit")]
     : []
 
-// WebAssembly spikes, built only with ENGINE_WASM=1. (The player with a sample game linked in,
-// WasmPlayer, is in github.com/acro-game-engine/samples.)
-let wasmSpikeTargets: [Target] = wasmBuild
-    ? [// Browser check of CanvasWindow, input, gamepads and WebAudioDevice (see Spikes/WebInputSmoke/main.swift).
+// Browser checks, built only with ENGINE_WASM=1. (The player with a sample game linked in,
+// WebPlayer, is in github.com/acro-game-engine/samples.)
+let webCheckTargets: [Target] = wasmBuild
+    ? [// Browser check of CanvasWindow, input, gamepads and WebAudioDevice (see Checks/WebInputSmoke/main.swift).
        .executableTarget(name: "WebInputSmoke", dependencies: ["EngineBackends", "EngineAudio"] + webDependencies,
-                         path: "Spikes/WebInputSmoke", exclude: ["index.html", "smoke.mjs", "touch.mjs"], swiftSettings: wasmFoundationSettings),
-       // Browser client of the NetZone transport check (see Spikes/WebNetClient/main.swift).
+                         path: "Checks/WebInputSmoke", exclude: ["index.html", "smoke.mjs", "touch.mjs"], swiftSettings: wasmFoundationSettings),
+       // Browser client of the NetZone transport check (see Checks/WebNetClient/main.swift).
        .executableTarget(name: "WebNetClient", dependencies: ["NetZoneKit", "EngineNet"] + webDependencies,
-                         path: "Spikes/WebNetClient", exclude: ["index.html", "check.mjs", "game-check.mjs"], swiftSettings: wasmFoundationSettings),
-       // WebGPU backend smoke test: renders frames in a browser (see Spikes/WebGPUSmoke/main.swift).
+                         path: "Checks/WebNetClient", exclude: ["index.html", "check.mjs", "game-check.mjs"], swiftSettings: wasmFoundationSettings),
+       // WebGPU backend smoke test: renders frames in a browser (see Checks/WebGPUSmoke/main.swift).
        .executableTarget(name: "WebGPUSmoke", dependencies: ["EngineRendering", "EngineMeshBuild", "EngineUI", "EngineBackends"] + webDependencies,
-                         path: "Spikes/WebGPUSmoke", exclude: ["web"], swiftSettings: wasmFoundationSettings)]
+                         path: "Checks/WebGPUSmoke", exclude: ["web"], swiftSettings: wasmFoundationSettings)]
     : []
 // iOS smoke test: a scene with UI, touches and the safe area, started with Engine.runApp (see
-// Spikes/IOSSmoke/main.swift, Scripts/ios-sim-smoke.sh, docs/iOS.md). ENGINE_IOS_SMOKE=1 adds it.
+// Checks/IOSSmoke/main.swift, Scripts/ios-sim-smoke.sh, docs/iOS.md). ENGINE_IOS_SMOKE=1 adds it.
 let iosSmokeTargets: [Target] = ProcessInfo.processInfo.environment["ENGINE_IOS_SMOKE"] != nil
-    ? [.executableTarget(name: "IOSSmoke", dependencies: ["Engine"], path: "Spikes/IOSSmoke")]
+    ? [.executableTarget(name: "IOSSmoke", dependencies: ["Engine"], path: "Checks/IOSSmoke")]
     : []
 // Android smoke test: a scene with UI, touches and device motion in a NativeActivity, built as
-// libmain.so (see Spikes/AndroidSmoke/AndroidSmoke.swift, Scripts/android-emulator-smoke.sh).
+// libmain.so (see Checks/AndroidSmoke/AndroidSmoke.swift, Scripts/android-emulator-smoke.sh).
 let androidProducts: [Product] = androidBuild ? [.library(name: "AndroidSmoke", type: .dynamic, targets: ["AndroidSmoke"])] : []
-let androidSpikeTargets: [Target] = androidBuild
-    ? [.target(name: "AndroidSmoke", dependencies: ["Engine"], path: "Spikes/AndroidSmoke")]
+let androidSmokeTargets: [Target] = androidBuild
+    ? [.target(name: "AndroidSmoke", dependencies: ["Engine"], path: "Checks/AndroidSmoke")]
     : []
 // Codec, PNG/zlib and layout checks whose output must match between a native and a wasm32 build
-// (see Spikes/WasmPortabilityCheck/main.swift). ENGINE_WASM_CHECK=1 adds it to a native build.
+// (see Checks/WasmPortabilityCheck/main.swift). ENGINE_WASM_CHECK=1 adds it to a native build.
 // The NetZone tool (native only: sockets). Its zone logic is NetZoneKit, which the browser client shares.
 let netZoneTargets: [Target] = wasmBuild ? [] : [.executableTarget(name: "NetZone", dependencies: ["NetZoneKit", "EngineNet", "EngineScene", "EngineCore"], linkerSettings: windowsLinkerSettings)]
 let wasmCheckTargets: [Target] = wasmBuild || ProcessInfo.processInfo.environment["ENGINE_WASM_CHECK"] != nil
-    ? [.executableTarget(name: "WasmPortabilityCheck", dependencies: ["Engine", "CZlib"], path: "Spikes/WasmPortabilityCheck",
+    ? [.executableTarget(name: "WasmPortabilityCheck", dependencies: ["Engine", "CZlib"], path: "Checks/WasmPortabilityCheck",
                          swiftSettings: wasmFoundationSettings)]
     : []
 
@@ -350,7 +350,7 @@ let package = Package(
     ] + databaseProducts + botProducts + wasiFoundationProducts + androidProducts,
     dependencies: webPackages + cryptoPackages + databasePackages,
     // `as [Target]`: without it Swift 6.0's type checker gives up on this expression.
-    targets: vulkanTargets + databaseTargets + botTargets + wasmSpikeTargets + iosSmokeTargets + androidSpikeTargets + wasmCheckTargets + netZoneTargets + wasiFoundationTargets + quicTargets + ([
+    targets: vulkanTargets + databaseTargets + botTargets + webCheckTargets + iosSmokeTargets + androidSmokeTargets + wasmCheckTargets + netZoneTargets + wasiFoundationTargets + quicTargets + ([
         zlibModule,
         // Vendored stb_truetype (public domain): font parsing, kerning and SDF glyph rasterization.
         .target(name: "CStbTrueType"),

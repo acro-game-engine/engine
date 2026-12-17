@@ -52,8 +52,8 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
   - an orientation lock from player.json's optional `orientation` key.
 - `acro.stats` adds `quality`, `isPhone`, `dynamicResolution`, `renderScale`, `renderWidth` and
   `renderHeight`.
-- Checks: `Spikes/WebInputSmoke/touch.mjs` (multi-touch in Chromium's phone emulation) and
-  `Spikes/WebPlayerCheck/phone.mjs` (phone and desktop defaults of a player). docs/Web.md,
+- Checks: `Checks/WebInputSmoke/touch.mjs` (multi-touch in Chromium's phone emulation) and
+  `Checks/WebPlayerCheck/phone.mjs` (phone and desktop defaults of a player). docs/Web.md,
   "Phones and touch".
 
 ### Fixed
@@ -76,6 +76,8 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
   `GameSettings.defaultQuality` and `defaultRenderScale`, and
   `GPUCullingSettings.defaultMinimumInstances` are computed properties now, not constants. They
   follow `PlatformTraits.isPhone`.
+- The browser and device smoke checks are in `Checks/` (same target names), and the web
+  platform's internals and design record is [docs/WebInternals.md](docs/WebInternals.md).
 
 ## [1.26.2] - 2026-12-16
 

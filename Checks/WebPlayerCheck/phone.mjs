@@ -5,7 +5,7 @@
 // the guess. On the phone it also drags and pinches on the canvas (CDP touches) and checks that the
 // engine saw the touches and no mouse presses, and that the page didn't scroll or zoom.
 //
-//   node Spikes/WebPlayerCheck/phone.mjs <site dir> [out dir]
+//   node Checks/WebPlayerCheck/phone.mjs <site dir> [out dir]
 //
 // ACRO_WEBTOOLS (default ~/.acro-webtools) has playwright. Exits non-zero when a check fails.
 import { createRequire } from 'node:module';
