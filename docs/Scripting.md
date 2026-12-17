@@ -101,5 +101,5 @@ hook, offered on the next launch), multi-target games, `willUnload` / `didLoad` 
 3. **Fast rebuilds on Windows**: game modules load there (linked against the host's import
    library, see `GameModule.swift`), but every reload is `swift build` and a link, because the
    captured `swiftc` plan assumes POSIX paths and quoting.
-4. **Only if needed:** a Wasm scripting spike (WAMR or wasm3) for sandboxed mods, behind the same
+4. **Only if needed:** a Wasm scripting prototype (WAMR or wasm3) for sandboxed mods, behind the same
    `GameModule` registration shape.
