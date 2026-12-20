@@ -4,6 +4,23 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- `UITheme.rowSelectedBorder`: an outline around selected list, tree and grid rows. Light and High Contrast set it.
+- `UITheme.tooltipHideAfter` (8 s): a tooltip goes away after that long and stays hidden until the pointer leaves its widget.
+- `PropertyGrid.showsComponentHeaders`: off shows a component's fields without its header (a grid under a header of its own).
+- `PropertyGrid.title(ofName:)` and `PropertyGrid.acronyms`; `ColorSwatch.hexTextColor(on:)`; `TooltipLayout.frame(size:pointer:anchor:viewport:)`.
+
+### Changed
+
+- Tooltips sit just below the control they describe (above it at the window's bottom), at the pointer's x; over tall widgets (lists, panels) they still follow the pointer.
+- Light theme: tooltips are light (white box, dark text), selected rows are stronger with an accent outline. High Contrast: selected rows are a dark olive with a yellow outline, so white text stays readable (it was white on mustard).
+- Field titles spell acronyms in capitals: "UV Scale", "Entity ID", "HDR Intensity", "LOD Bias" (were "Uv Scale", "Entity Id"); "HDRIntensity" splits into "HDR Intensity".
+- Rotation fields show the same decimals as the other vectors (0.000, not 0.00).
+- A color swatch's hex code is near-black or white by the swatch's contrast, opaque (it was faint on light colors).
+- A horizontally scrolling `ScrollView` gives the content room below its horizontal scrollbar, so the bar no longer covers the last line.
+- Memory budget messages name the platform as menus do ("over the macOS budget").
+
 ## [1.30.0] - 2026-12-19
 
 ### Added

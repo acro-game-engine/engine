@@ -153,6 +153,8 @@ public struct MemoryBudgetViolation: Codable, Equatable, Sendable {
 
     public var message: String {
         let used = String(format: "%.1f", usedMB), budget = String(format: "%.1f", budgetMB)
+        // "macOS", not the key "macos".
+        let platform = CookPlatform(rawValue: self.platform)?.title ?? self.platform
         if let asset { return "\(asset): \(used) MB, over the \(platform) budget of \(budget) MB per \(key.dropFirst(MemoryBudgetCheck.maxAssetPrefix.count)) (\(key))" }
         return "\(key) uses \(used) MB, over the \(platform) budget of \(budget) MB"
     }

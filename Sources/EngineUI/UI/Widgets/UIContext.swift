@@ -152,6 +152,8 @@ public final class UIContext {
     public private(set) var tooltipTiming = TooltipController()
     private var tooltipLayout: TextLayout?
     private var tooltipPlacedFor: TooltipController.Target?
+    /// When the box shown appeared (`theme.tooltipHideAfter`).
+    private var tooltipShownAt: Double = 0
     /// The widget whose tooltip a press, scroll or key hid: it shows no tooltip until the pointer leaves it.
     private weak var tooltipDismissedOwner: Widget?
     /// The first pointer position seen, and whether the pointer has moved since: a pointer that
@@ -767,11 +769,16 @@ public final class UIContext {
         if tooltipPlacedFor != target || tooltipFrame == nil {
             let layout = TooltipLayout.textLayout(target.text, theme: theme)
             let size = TooltipLayout.boxSize(for: layout, theme: theme, scale: scale)
-            let box = TooltipLayout.frame(size: size, pointer: pointerPosition, viewport: viewport)
+            let box = TooltipLayout.frame(size: size, pointer: pointerPosition, anchor: found?.widget.frame, viewport: viewport)
             tooltipLayout = layout
             tooltipFrame = UIRect(x: UILayout.snap(box.x, scale: scale), y: UILayout.snap(box.y, scale: scale),
                                   width: box.width, height: box.height)
             tooltipPlacedFor = target
+            tooltipShownAt = time
+        } else if theme.tooltipHideAfter > 0, time - tooltipShownAt >= theme.tooltipHideAfter {
+            // Read by now: it stops covering what is under it until the pointer leaves the widget.
+            dismissTooltip()
+            return
         }
         if tooltipText != target.text { paintDirty = true }
         tooltipText = target.text

@@ -172,7 +172,8 @@ struct ScrollbarInteraction {
 /// its measured height. With `scrollsHorizontally` the content gets its measured width
 /// (unconstrained, so text doesn't wrap) when that is wider than the viewport, and a second
 /// scrollbar runs along the bottom. Horizontal wheel deltas (trackpads, tilt wheels) scroll
-/// sideways, and so does the vertical wheel with Shift held. `scrollsVertically = false`
+/// sideways, and so does the vertical wheel with Shift held. While that bar shows, the content
+/// gets room below it to scroll clear of the bar. `scrollsVertically = false`
 /// makes a horizontal-only strip.
 public final class ScrollView: Widget {
     public let content: Widget
@@ -239,9 +240,12 @@ public final class ScrollView: Widget {
             return
         }
         let width = max(content.measure(width: nil).x, viewport.width)
-        let height = scrollsVertically ? max(content.measure(width: width).y, viewport.height) : viewport.height
+        // With the horizontal bar showing, the content scrolls up past it: the bar never covers its last line.
+        let barRoom = width > viewport.width ? theme.scrollbarWidth + 4 : 0
+        let measured = scrollsVertically ? content.measure(width: width).y : viewport.height
+        let height = max(measured, viewport.height)
         horizontalScroll.setLengths(content: width, viewport: viewport.width)
-        scroll.setLengths(content: height, viewport: viewport.height)
+        scroll.setLengths(content: scrollsVertically ? max(measured + barRoom, viewport.height) : height, viewport: viewport.height)
         if let pending = pendingOffset {
             scroll.scroll(to: pending)
             pendingOffset = nil

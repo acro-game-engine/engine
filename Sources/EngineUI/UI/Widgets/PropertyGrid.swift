@@ -118,6 +118,9 @@ public final class PropertyGrid: Stack {
     public var componentFilter: ((String) -> Bool)? { didSet { rebuild(); refresh() } }
     /// Also show components whose type opts out of serialization.
     public var showsDerivedComponents = false { didSet { rebuild(); refresh() } }
+    /// Show each component's header (title, fold, remove). Off for a grid that edits one known
+    /// component under a header of its own (the Inspector's material section): its fields only.
+    public var showsComponentHeaders = true { didSet { if showsComponentHeaders != oldValue { rebuild(); refresh() } } }
     /// Use a slider next to the number for fields with a finite `range` hint.
     public var usesSlidersForRanges = false
     /// Width of the label column of a top-level field, in points.
@@ -236,8 +239,10 @@ public final class PropertyGrid: Stack {
         for component in visibleComponents() {
             let name = Swift.type(of: component).componentName
             let header = GridHeader(title: name, isComponent: true, name: "header.\(name)")
-            let body = VStack(spacing: 3, padding: EdgeInsets(top: 6, left: 8, bottom: 8, right: 8), name: "body.\(name)")
+            let body = VStack(spacing: 3, padding: EdgeInsets(top: showsComponentHeaders ? 6 : 0, left: 8, bottom: 8, right: 8),
+                              name: "body.\(name)")
             let section = Section(name: name, header: header, body: body)
+            header.isHidden = !showsComponentHeaders
             header.showsRemove = onRemoveComponent != nil
             header.icon = componentIcon?(name)
             let collapsedNow = collapsed.contains("\(name)/")
@@ -342,21 +347,52 @@ public final class PropertyGrid: Stack {
         }
     }
 
-    /// "castsShadows" -> "Casts Shadows"; array elements "[2]"; the `displayName` hint wins.
+    /// "castsShadows" -> "Casts Shadows", "uvScale" -> "UV Scale", "hdrIntensity" -> "HDR Intensity";
+    /// array elements "[2]"; the `displayName` hint wins.
     static func title(of field: FieldDescriptor) -> String {
         if let name = field.hints.displayName { return name }
-        if !field.name.isEmpty, field.name.allSatisfy(\.isNumber) { return "[\(field.name)]" }
+        return title(ofName: field.name)
+    }
+
+    /// Words shown in capitals wherever they appear in a field name ("uv" -> "UV", "entityId" -> "Entity ID").
+    public static let acronyms: Set<String> = [
+        "ai", "ao", "cpu", "dpi", "fov", "fps", "fx", "gpu", "hdr", "hud", "id", "ik", "lod", "rgb", "rgba", "sdf", "ssao",
+        "ui", "url", "uv", "uvs", "vfx", "xr",
+    ]
+
+    /// The title of a field named `name` (see `title(of:)`).
+    public static func title(ofName name: String) -> String {
+        if !name.isEmpty, name.allSatisfy(\.isNumber) { return "[\(name)]" }
         // Names like "sRGB" (one lowercase letter, then capitals) stay as written, not "S RGB".
-        let head = Array(field.name.prefix(3))
-        if head.count == 3, head[0].isLowercase, head[1].isUppercase, head[2].isUppercase { return field.name }
-        var result = ""
-        var previousLower = false
-        for character in field.name {
-            if character.isUppercase && previousLower { result.append(" ") }
-            result.append(result.isEmpty ? Character(character.uppercased()) : character)
-            previousLower = character.isLowercase || character.isNumber
+        let head = Array(name.prefix(3))
+        if head.count == 3, head[0].isLowercase, head[1].isUppercase, head[2].isUppercase { return name }
+        // Words: a capital starts one after a lowercase letter or digit, and a run of capitals
+        // ends before the capital that starts the next word ("HDRIntensity" -> "HDR", "Intensity").
+        let characters = Array(name)
+        var words: [String] = []
+        var word = ""
+        for (i, character) in characters.enumerated() {
+            if character == "_" || character == " " {
+                if !word.isEmpty { words.append(word) }
+                word = ""
+                continue
+            }
+            if character.isUppercase, let previous = word.last {
+                let next = i + 1 < characters.count ? characters[i + 1] : nil
+                if previous.isLowercase || previous.isNumber || (previous.isUppercase && next?.isLowercase == true) {
+                    words.append(word)
+                    word = ""
+                }
+            }
+            word.append(character)
         }
-        return result
+        if !word.isEmpty { words.append(word) }
+        return words.map { word in
+            // "uv2" -> "UV2": the letters before trailing digits decide.
+            let letters = word.lowercased().prefix { !$0.isNumber }
+            if acronyms.contains(String(letters)) { return word.uppercased() }
+            return word.prefix(1).uppercased() + word.dropFirst()
+        }.joined(separator: " ")
     }
 
     // MARK: Editors
@@ -514,10 +550,8 @@ public final class PropertyGrid: Stack {
             }
             let count = kind == .vec2 ? 2 : kind == .vec4 ? 4 : 3
             let vector = VectorField(count: count, values: values, range: field.hints.range, step: field.hints.step ?? 0, name: name)
-            if kind == .quat {
-                vector.step = 1
-                vector.precision = 2
-            }
+            // Euler degrees step by one, shown with the same decimals as the other vectors.
+            if kind == .quat { vector.step = 1 }
             vector.onEditBegan = { [weak self, weak b] _ in if let self, let b { self.beginEdit(b) } }
             vector.onChange = { [weak self, weak b] v in if let self, let b { self.changeEdit(b, Self.vectorValue(kind, v)) } }
             vector.onEditEnded = { [weak self, weak b] _, end in if let self, let b { self.endEdit(b, Self.vectorValue(kind, end)) } }

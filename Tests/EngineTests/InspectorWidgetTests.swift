@@ -663,3 +663,48 @@ private struct Marker: Component, Equatable {
     #expect(tree.scroll.offset > offset)
     d.release()
 }
+
+// MARK: Field titles, hex text, tooltip anchoring
+
+@MainActor @Test func fieldTitlesSpellAcronymsInCapitals() {
+    #expect(PropertyGrid.title(ofName: "castsShadows") == "Casts Shadows")
+    #expect(PropertyGrid.title(ofName: "uvScale") == "UV Scale")
+    #expect(PropertyGrid.title(ofName: "uv2Offset") == "UV2 Offset")
+    #expect(PropertyGrid.title(ofName: "entityId") == "Entity ID")
+    #expect(PropertyGrid.title(ofName: "hdrIntensity") == "HDR Intensity")
+    #expect(PropertyGrid.title(ofName: "HDRIntensity") == "HDR Intensity")
+    #expect(PropertyGrid.title(ofName: "lodBias") == "LOD Bias")
+    #expect(PropertyGrid.title(ofName: "fov") == "FOV")
+    #expect(PropertyGrid.title(ofName: "uiScale") == "UI Scale")
+    #expect(PropertyGrid.title(ofName: "sRGB") == "sRGB")
+    #expect(PropertyGrid.title(ofName: "2") == "[2]")
+    // Words that merely start like an acronym stay words.
+    #expect(PropertyGrid.title(ofName: "identity") == "Identity")
+    #expect(PropertyGrid.title(ofName: "uiv") == "Uiv")
+}
+
+@MainActor @Test func swatchHexTextFollowsTheSwatchsLuminance() {
+    let dark = UIColor(hex: 0x111318)
+    #expect(ColorSwatch.hexTextColor(on: .white) == dark)
+    #expect(ColorSwatch.hexTextColor(on: UIColor(hex: 0xffd600)) == dark)
+    #expect(ColorSwatch.hexTextColor(on: .black) == .white)
+    #expect(ColorSwatch.hexTextColor(on: UIColor(hex: 0x2563eb)) == .white)
+    for color in [UIColor.white, .black, UIColor(hex: 0x808080), UIColor(hex: 0x2a66dc), UIColor(hex: 0xe8b04a)] {
+        #expect(ColorSwatch.hexTextColor(on: color).contrastRatio(with: color) >= 4.5)
+    }
+}
+
+@Test func tooltipAnchorsBelowSmallControls() {
+    let viewport = UIRect(x: 0, y: 0, width: 400, height: 300)
+    let button = UIRect(x: 40, y: 50, width: 80, height: 26)
+    let box = TooltipLayout.frame(size: Vec2(100, 30), pointer: Vec2(60, 60), anchor: button, viewport: viewport)
+    #expect(box.y == button.maxY + TooltipLayout.anchorGap && box.x == 60)
+    // No room below: above the control.
+    let low = UIRect(x: 40, y: 270, width: 80, height: 26)
+    let above = TooltipLayout.frame(size: Vec2(100, 30), pointer: Vec2(60, 280), anchor: low, viewport: viewport)
+    #expect(above.maxY == low.y - TooltipLayout.anchorGap)
+    // A tall widget (a list, a panel): at the pointer as before.
+    let panel = UIRect(x: 0, y: 0, width: 400, height: 200)
+    #expect(TooltipLayout.frame(size: Vec2(100, 30), pointer: Vec2(50, 60), anchor: panel, viewport: viewport)
+            == TooltipLayout.frame(size: Vec2(100, 30), pointer: Vec2(50, 60), viewport: viewport))
+}
