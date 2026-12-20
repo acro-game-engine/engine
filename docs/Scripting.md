@@ -53,7 +53,7 @@ Swift figures are measured above; Lua and Wasm figures are typical published one
 | | Swift game modules (built) | Lua (e.g. Lua 5.4 / LuaJIT) | Wasm runtime |
 |---|---|---|---|
 | Iteration (one-line change) | ~1.7 s, with play state kept | ~10–50 ms to re-run a chunk; state kept only if the script is written for it (tables survive, closures don't) | compile to Wasm (Rust/AssemblyScript/C: 0.2–2 s) + instantiate (ms); state lives in linear memory, lost on re-instantiate unless serialized |
-| Safety | None: game code runs in-process with full access; a crash or `fatalError` takes the editor down, but unsaved edits are kept in recovery files and offered on the next launch | Sandboxed by construction (only what we bind); errors are catchable; infinite loops need instruction hooks | Strong sandbox (linear memory, explicit imports), fuel/epoch interruption; traps are catchable |
+| Safety | No sandbox: game code runs natively with full access. In the editor, play mode runs it in a child process (`Editor --play-host`, the editor's docs/PlayHost.md), so a crash, `fatalError` or endless loop ends play with a crash report and the editor goes on; with that setting off (or in a shipped game) a crash ends the process, and unsaved editor edits are kept in recovery files | Sandboxed by construction (only what we bind); errors are catchable; infinite loops need instruction hooks | Strong sandbox (linear memory, explicit imports), fuel/epoch interruption; traps are catchable |
 | Debugging | Full: Xcode / lldb attach to the editor, breakpoints in game code, Swift types, the same profiler | Separate debugger (mobdebug / VS Code adapters), print debugging in practice; no engine-side types | Poor in-engine: DWARF in Wasm is patchy across runtimes; mostly logging |
 | Performance | Native, same as engine code; direct access to `World` queries, no marshalling | Interpreter 10–50× slower than Swift for math-heavy code (LuaJIT 2–5×, but no iOS JIT); every ECS access crosses a binding | Interpreted (wasm3) ~5–15× slower; JIT/AOT runtimes near native, but every host call marshals across the boundary and component data must be copied into linear memory |
 | Engine API surface | All of Engine, typed, nothing to maintain | Hand-written or generated bindings for every type and call; reflection (`FieldDescriptor`, Codable) helps for components only | Same binding problem as Lua, plus a memory-layout ABI for shared data |
@@ -97,11 +97,14 @@ Done in card 657: faster rebuilds (direct `swiftc`), crash recovery files (autos
 hook, offered on the next launch), multi-target games, `willUnload` / `didLoad` state hooks (ABI
 1.1), undo kept across reloads, no more Objective-C duplicate-class noise. Still open:
 
-1. **Real crash isolation:** a Swift trap can't be caught and continued from in-process (no
-   unwinding; leaving the signal handler with `siglongjmp` skips deinitializers and `defer`s and
-   leaves locks, the runtime's exclusivity-tracking list and the world's iteration state broken).
-   The way to survive one is play mode in a child process (the game world simulated there, the
-   editor rendering its snapshots or sharing state over IPC), as Godot runs games out of process.
+1. ~~**Real crash isolation**~~ (done: out-of-process play). A Swift trap can't be caught and
+   continued from in-process (no unwinding; leaving the signal handler with `siglongjmp` skips
+   deinitializers and `defer`s and leaves locks, the runtime's exclusivity-tracking list and the
+   world's iteration state broken), so the editor plays the game in a child process instead: the
+   world is simulated there and mirrored into the editor every frame (`WorldMirrorSource` /
+   `WorldMirrorTarget`, EngineNet), including network play, playtests and game code reloads while
+   playing; see the editor's docs/PlayHost.md. Still open: running a crashed game's last frames
+   again under a debugger automatically, and isolation for shipped games (a launcher process).
 2. **Incremental direct compiles** for large game targets (an output file map and `-incremental`,
    or a long-lived build service), once a game target is big enough for whole-module recompiles
    to hurt.

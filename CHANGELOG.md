@@ -6,6 +6,7 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ### Added
 
+- World mirroring after replaced component types (a game code reload while playing out of process): `WorldMirrorSource.invalidate()` makes the next frame full and re-encoded (edits stay acknowledged) and `WorldMirrorTarget.rememberWorld()` is public (the replaced values count as written, not as edits). docs/Scripting.md: crash isolation now exists (the editor's out-of-process play).
 - `WorldMirrorSource` / `WorldMirrorTarget` (EngineNet, NetMirror.swift): mirror one world into another as `NetSnapshot` deltas over a reliable stream (every registered component except `GlobalTransform`, transforms exact, entity fields mapped, parents, spawns, despawns, `world.time`), for the editor's out-of-process play mode.
 - `AssetDatabase.readOnlyLibrary`: load only what the Library already has, never import or write it (a second process sharing a project).
 - World mirroring both ways: `WorldMirrorTarget.takeLocalEdits()` collects what changed on the mirror (component values, adds, removes, spawns, despawns, reparenting, sibling order) as `WorldMirrorEdits`, pinned there until the source acknowledges them (`apply(_:acknowledging:)`), and `WorldMirrorSource.apply(_:)` applies them to the source world. Sibling and root order are mirrored (`$prev`); world state outside components travels as `WorldMirrorChannel`s (`WorldMirror.register`, `registerStandardChannels()`: weather's clock, overrides and surface wetness/snow; a mirrored `WeatherNode` renders without its system).
