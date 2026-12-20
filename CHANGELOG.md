@@ -8,6 +8,9 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 - `WorldMirrorSource` / `WorldMirrorTarget` (EngineNet, NetMirror.swift): mirror one world into another as `NetSnapshot` deltas over a reliable stream (every registered component except `GlobalTransform`, transforms exact, entity fields mapped, parents, spawns, despawns, `world.time`), for the editor's out-of-process play mode.
 - `AssetDatabase.readOnlyLibrary`: load only what the Library already has, never import or write it (a second process sharing a project).
+- World mirroring both ways: `WorldMirrorTarget.takeLocalEdits()` collects what changed on the mirror (component values, adds, removes, spawns, despawns, reparenting, sibling order) as `WorldMirrorEdits`, pinned there until the source acknowledges them (`apply(_:acknowledging:)`), and `WorldMirrorSource.apply(_:)` applies them to the source world. Sibling and root order are mirrored (`$prev`); world state outside components travels as `WorldMirrorChannel`s (`WorldMirror.register`, `registerStandardChannels()`: weather's clock, overrides and surface wetness/snow; a mirrored `WeatherNode` renders without its system).
+- `GameUILayer.shownViews` / `shownView(id:)` (every shown view with an id and its source), `isMirror` / `mirrorEvents` (a mirror layer forwards widget events instead of handling them); `UIBuildView.deliver(_:)` runs an event as if the view raised it.
+- `AssetDatabase.importRequester`: a read-only Library asks its owner to import what it lacks, then loads it. `DialogueRunner.State` and its lines and choices are `Codable`.
 - `GameUILayer.shownLayouts`; crash reports on macOS and Linux name the faulting instruction (SA_SIGINFO handler: the program counter as the first frame below the trampoline, and the bad address for SIGSEGV / SIGBUS).
 
 ## [1.32.0] - 2026-12-20
