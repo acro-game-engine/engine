@@ -4,6 +4,12 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- `WorldMirrorSource` / `WorldMirrorTarget` (EngineNet, NetMirror.swift): mirror one world into another as `NetSnapshot` deltas over a reliable stream (every registered component except `GlobalTransform`, transforms exact, entity fields mapped, parents, spawns, despawns, `world.time`), for the editor's out-of-process play mode.
+- `AssetDatabase.readOnlyLibrary`: load only what the Library already has, never import or write it (a second process sharing a project).
+- `GameUILayer.shownLayouts`; crash reports on macOS and Linux name the faulting instruction (SA_SIGINFO handler: the program counter as the first frame below the trampoline, and the bad address for SIGSEGV / SIGBUS).
+
 ## [1.32.0] - 2026-12-20
 
 ### Added
