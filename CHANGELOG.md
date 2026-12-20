@@ -4,6 +4,16 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- `GameModuleBundle`: a relocatable copy of the engine's compiled modules for installed editors (`EngineModules`: every Swift module `import Engine` loads, found with `swiftc -scan-dependencies`, and the C modules' maps rewritten to relative paths with the headers they read, plus `modules.json`). `GameModuleBundle.write(from:to:)` makes it from a build; `GameModuleHost.current` finds it (`EngineModules` beside the executable, or in the app's `Contents/Resources`) before the executable's own folder, and `GameModuleHost.at` / `bundled(at:)` read one. An installed editor compiles game code against it without an engine checkout.
+- Library targets in the game's own package are compiled without SwiftPM on the first build too: one `swiftc` call each, dependencies first, into `.build/game-modules/<config>-libraries/` (`GameModuleBuilder.directLibrariesFolder`), then the game target against them; a changed library target is recompiled directly on later reloads (and the ones after it). Targets' `swiftSettings` (defines, unsafe flags, upcoming and experimental features, language mode) and linker settings are passed on (`GameTargetSettings`); other packages' products, resources, C targets, C/C++ settings and plugins still go through `swift build`, with the reason in the build report.
+- `GameModuleBuildPlan.direct(...settings:searchPaths:)`, `GameModuleBuildPlan.libraryCommand(sources:folder:)`, `GamePackageTargets.librarySources` / `excludedLibrarySources`; `GameModuleBuilder.engineModules` is public.
+
+### Changed
+
+- `GameModuleHost` moved to `GameModule/GameModuleHost.swift`. The build-plan cache under `.build/game-modules/` has a format number: caches from older editors describe the package again.
+
 ## [1.31.0] - 2026-12-19
 
 ### Added

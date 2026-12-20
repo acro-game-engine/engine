@@ -39,6 +39,13 @@ to 5–9 ms: it now also converts the undo history and writes a crash-recovery c
 target is compiled whole; games can now be several targets (library targets are linked from
 SwiftPM's objects), so stable code can move out of the target that is recompiled.
 
+**Update (1.32):** the first build skips SwiftPM too. Library targets in the game's own package
+are compiled with one direct `swiftc` call each (into `.build/game-modules/<config>-libraries/`),
+then the game target against them and the host's compiled engine modules, and a change in a
+library target recompiles it directly. Installed editors ship those modules (`EngineModules`, see
+`GameModuleHost.swift`), so a new project's game code builds in about a second there too, without
+an engine checkout.
+
 ## Comparison
 
 Swift figures are measured above; Lua and Wasm figures are typical published ones, not measured in this engine.
