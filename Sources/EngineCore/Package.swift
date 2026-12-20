@@ -1,5 +1,5 @@
 // swift-tools-version: 6.0
-// Windows only: this folder's engine module as a package of its own, so that it builds into a
+// Windows only (or ENGINE_WINDOWS=1 on macOS): this folder's engine module as a package of its own, so that it builds into a
 // DLL of its own (EngineCore.dll and so on). A PE image exports at most 65,535 symbols and the
 // engine has more, so on Windows the root Package.swift uses these packages instead of declaring
 // the modules itself (see its "Engine DLLs on Windows"). macOS, Linux and WebAssembly builds
@@ -76,17 +76,23 @@ let rootPackageName = String(rootFolder.unicodeScalars.enumerated().map { index,
     return letter || (digit && index > 0) ? Character(scalar) : "_"
 })
 
-// Header and library folders of Vulkan, GLFW and zlib, as in Package.swift.
+// Header and library folders of Vulkan, GLFW and zlib, as in Package.swift (also when
+// cross-compiling on macOS with ENGINE_WINDOWS=1, docs/WindowsCross.md).
+#if os(Windows)
+let sep = "\\"
+#else
+let sep = "/"
+#endif
 var cFlags: [String] = [], libFlags: [String] = []
 var dirs = env["ZLIB_DIR"].map { [$0] } ?? []
 if !headless, let sdk = env["VULKAN_SDK"] {
-    cFlags += ["-Xcc", "-I\(sdk)\\Include"]
-    libFlags += ["-L\(sdk)\\Lib"]
+    cFlags += ["-Xcc", "-I\(sdk)\(sep)Include"]
+    libFlags += ["-L\(sdk)\(sep)Lib"]
 }
 if !headless, let glfw = env["GLFW_DIR"] { dirs.append(glfw) }
 for dir in dirs {
-    cFlags += ["-Xcc", "-I\(dir)\\include"]
-    libFlags += ["-L\(dir)\\lib"]
+    cFlags += ["-Xcc", "-I\(dir)\(sep)include"]
+    libFlags += ["-L\(dir)\(sep)lib"]
 }
 
 let package = Package(

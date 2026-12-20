@@ -22,10 +22,26 @@ let headlessBuild = ProcessInfo.processInfo.environment["ENGINE_HEADLESS"].map {
 // the server-only packages (PostgreSQL, bots) are left out. See docs/Android.md.
 let androidBuild = ProcessInfo.processInfo.environment["ENGINE_ANDROID"].map { $0 != "0" && !$0.isEmpty } ?? false
 
+// ENGINE_WINDOWS=1: cross-compiling for Windows on macOS (swift build --swift-sdk
+// x86_64-unknown-windows-msvc, see docs/WindowsCross.md). The manifest runs on the host, so
+// `#if os(Windows)` is false there; this switch picks the Windows layout instead (module maps
+// under Windows/, engine DLLs). Building on Windows sets it implicitly.
+#if os(Windows)
+let windowsBuild = true
+#else
+let windowsBuild = ProcessInfo.processInfo.environment["ENGINE_WINDOWS"].map { $0 != "0" && !$0.isEmpty } ?? false
+#endif
+// The host's path separator, for the header and library folders below.
+#if os(Windows)
+let hostPathSeparator = "\\"
+#else
+let hostPathSeparator = "/"
+#endif
+
 #if os(macOS)
 let vulkanEnabled: Bool = {
     if wasmBuild || headlessBuild { return false }
-    if androidBuild { return true }
+    if androidBuild || windowsBuild { return true }
     if ProcessInfo.processInfo.environment["ENGINE_DISABLE_VULKAN"] != nil { return false }
     let prefixes = ["/opt/homebrew", "/usr/local"]
     let sdk = ProcessInfo.processInfo.environment["VULKAN_SDK"].map { [$0] } ?? []
@@ -62,15 +78,17 @@ if vulkanEnabled && androidBuild {
     // Foundation on Android doesn't re-export the C library (Glibc does on Linux): every engine
     // file gets `import Android` (sinf, signal, ...) implicitly. EngineCore re-exports it to games.
     engineSwiftSettings.append(.unsafeFlags(["-Xfrontend", "-import-module", "-Xfrontend", "Android"]))
-} else if vulkanEnabled {
-    #if os(Windows)
+} else if vulkanEnabled && windowsBuild {
     // No pkg-config on Windows. Separate module maps (under Windows/) link vulkan-1 and
     // glfw3; header and library locations come from VULKAN_SDK / GLFW_DIR (see below).
     vulkanTargets = [
         .systemLibrary(name: "CVulkan", path: "Windows/CVulkan"),
         .systemLibrary(name: "CGLFW", path: "Windows/CGLFW"),
     ]
-    #else
+    backendDependencies += [.target(name: "CVulkan", condition: .when(platforms: vulkanPlatforms)),
+                            .target(name: "CGLFW", condition: .when(platforms: vulkanPlatforms))]
+    engineSwiftSettings.append(.define("ENGINE_VULKAN", .when(platforms: vulkanPlatforms)))
+} else if vulkanEnabled {
     vulkanTargets = [
         .systemLibrary(
             name: "CVulkan",
@@ -83,7 +101,6 @@ if vulkanEnabled && androidBuild {
             providers: [.brew(["glfw"]), .apt(["libglfw3-dev"])]
         ),
     ]
-    #endif
     // Not on iOS: the manifest is evaluated on the macOS host, so `#if os(macOS)` above is true
     // for an iOS build too; platform conditions keep Vulkan and GLFW to the desktop platforms.
     backendDependencies += [.target(name: "CVulkan", condition: .when(platforms: vulkanPlatforms)),
@@ -98,37 +115,29 @@ if vulkanEnabled && androidBuild {
 // Without the env vars, set CPATH / LIB yourself or pass -Xcc -I... -Xlinker /LIBPATH:... on
 // the command line.
 var windowsLinkerSettings: [LinkerSetting] = []
-#if os(Windows)
-do {
+if windowsBuild {
     let env = ProcessInfo.processInfo.environment
     var cFlags: [String] = []
     var libFlags: [String] = []
     var dirs: [String] = env["ZLIB_DIR"].map { [$0] } ?? []
     if vulkanEnabled, let sdk = env["VULKAN_SDK"] {
-        cFlags += ["-Xcc", "-I\(sdk)\\Include"]
-        libFlags += ["-L\(sdk)\\Lib"]
+        cFlags += ["-Xcc", "-I\(sdk)\(hostPathSeparator)Include"]
+        libFlags += ["-L\(sdk)\(hostPathSeparator)Lib"]
     }
     if vulkanEnabled, let glfw = env["GLFW_DIR"] { dirs.append(glfw) }
     for dir in dirs {
-        cFlags += ["-Xcc", "-I\(dir)\\include"]
-        libFlags += ["-L\(dir)\\lib"]
+        cFlags += ["-Xcc", "-I\(dir)\(hostPathSeparator)include"]
+        libFlags += ["-L\(dir)\(hostPathSeparator)lib"]
     }
     if !cFlags.isEmpty { engineSwiftSettings.append(.unsafeFlags(cFlags)) }
     if !libFlags.isEmpty { windowsLinkerSettings = [.unsafeFlags(libFlags)] }
 }
-#endif
 
 // zlib for the PNG writer (Image.swift). Ships with macOS and virtually every Linux distro;
 // on Windows it comes from vcpkg or similar (see ZLIB_DIR above).
-#if os(Windows)
-let zlibTarget: Target = .systemLibrary(name: "CZlib", path: "Windows/CZlib")
-#else
-let zlibTarget: Target = .systemLibrary(
-    name: "CZlib",
-    pkgConfig: "zlib",
-    providers: [.apt(["zlib1g-dev"]), .brew(["zlib"])]
-)
-#endif
+let zlibTarget: Target = windowsBuild
+    ? .systemLibrary(name: "CZlib", path: "Windows/CZlib")
+    : .systemLibrary(name: "CZlib", pkgConfig: "zlib", providers: [.apt(["zlib1g-dev"]), .brew(["zlib"])])
 
 // No zlib in the WASI sysroot: WebAssembly builds compile a vendored copy (Sources/CZlibWasm) as
 // the same `CZlib` module.
@@ -214,11 +223,7 @@ let exportsSymbols: [LinkerSetting] = isDependencyCheckout ? [] : [.unsafeFlags(
 // (`.package(path: "../engine")`), not yet as a versioned one.
 // `applyEngineDLLs` (at the end) rewrites the package for that. ACRO_ENGINE_DLLS=1 builds this
 // layout on macOS and Linux too (dylibs, .so), to check it there.
-#if os(Windows)
-let engineDLLs = !wasmBuild
-#else
-let engineDLLs = ProcessInfo.processInfo.environment["ACRO_ENGINE_DLLS"].map { $0 != "0" && !$0.isEmpty } ?? false
-#endif
+let engineDLLs = windowsBuild ? !wasmBuild : ProcessInfo.processInfo.environment["ACRO_ENGINE_DLLS"].map { $0 != "0" && !$0.isEmpty } ?? false
 let engineProductType: Product.Library.LibraryType? = engineDLLs ? .dynamic : nil
 
 // The engine's modules, bottom up; the Engine product has all of them (only Engine with `engineDLLs`).
@@ -247,11 +252,7 @@ let cryptoDependencies: [Target.Dependency] = wasmBuild ? [] : [.product(name: "
 // targets link it (GameRunner, the DBChaos harness; exported servers through the EngineDB
 // product), never Engine itself: not in WebAssembly builds (browsers never talk to the database),
 // and not on Windows, where DedicatedServer doesn't run yet.
-#if os(Windows)
-let databaseEnabled = false
-#else
-let databaseEnabled = !wasmBuild && !androidBuild
-#endif
+let databaseEnabled = !wasmBuild && !androidBuild && !windowsBuild
 let databasePackages: [Package.Dependency] = databaseEnabled ? [
     .package(url: "https://github.com/vapor/postgres-nio.git", from: "1.21.0"),
     // Already in the graph through postgres-nio; named here for the account service's HTTP server.
