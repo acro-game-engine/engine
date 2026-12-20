@@ -219,6 +219,16 @@ public final class AssetDatabase {
     private var watcher: FileWatcher?
     /// Whether the watcher started by `startWatching` prints what it reloaded.
     public var logsHotReloads = true
+    /// Never writes `Library/`: assets load from what is already imported there, and one that
+    /// isn't (or is out of date with no cache) fails to load instead of importing; the index
+    /// isn't saved. For a second process reading a project an editor has open (the editor's play
+    /// host), which must not import into the same folder at the same time.
+    public var readOnlyLibrary = false
+    /// With `readOnlyLibrary`: asks whoever owns the Library (the editor, for its play host) to
+    /// import an asset that isn't imported yet (its id and path); returns once that is done
+    /// (true: imported, read it from the Library now). Called on the thread that loads the
+    /// asset, which waits for it.
+    public var importRequester: (@Sendable (AssetID, String) -> Bool)?
 
     /// Background loads run on `jobs` (the engine's shared job system by default), at most
     /// `maxConcurrentLoads` at once (default: up to 4, one fewer than its workers).
@@ -466,7 +476,8 @@ public final class AssetDatabase {
                                     cacheDirectory: directory.appendingPathComponent("cache", isDirectory: true),
                                     assetsByPath: idsByPath)
         return AssetImportJob(importer: importer, context: context, settings: record.sidecar.settings,
-                              cacheDirectory: directory, sourceHash: record.sourceHash, cacheOnly: false)
+                              cacheDirectory: directory, sourceHash: record.sourceHash, cacheOnly: readOnlyLibrary,
+                              readOnly: readOnlyLibrary, requestImport: readOnlyLibrary ? importRequester : nil)
     }
 
     /// Takes in a finished import: keeps its objects, updates the index and bumps the revision.
@@ -529,7 +540,7 @@ public final class AssetDatabase {
     }
 
     private func saveIndex(_ report: inout AssetScanReport) {
-        guard pack == nil else { return }
+        guard pack == nil, !readOnlyLibrary else { return }
         do {
             try index.save(to: Self.indexURL(project))
         } catch {
@@ -923,7 +934,7 @@ extension AssetDatabase {
             return
         }
         guard var job = importJob(for: id) else { return }
-        job.cacheOnly = cacheOnly
+        job.cacheOnly = cacheOnly || readOnlyLibrary
         if loadProgress.pending == 0 { loadProgress = AssetLoadProgress() }
         loadProgress.total += 1
         pendingJobs[id] = job.sourceHash
@@ -941,12 +952,26 @@ public struct AssetImportJob: Sendable {
     let sourceHash: String
     /// Read the Library cache instead of importing, when it is valid.
     var cacheOnly: Bool
+    /// Never import (`AssetDatabase.readOnlyLibrary`): without a cache the load fails, unless
+    /// `requestImport` has the Library's owner import it.
+    var readOnly = false
+    var requestImport: (@Sendable (AssetID, String) -> Bool)?
 
     /// Runs the importer and writes the result to the Library cache. Nonisolated and GPU-free.
     public func run() -> AssetImportResult {
         if cacheOnly, let cached = AssetArtifacts.read(from: cacheDirectory) {
             return AssetImportResult(id: context.assetID, importer: importer.name, settings: settings, sourceHash: sourceHash,
                                      outcome: .success(cached), warnings: [], dependencies: nil, fromCache: true)
+        }
+        if readOnly, let requestImport, requestImport(context.assetID, context.assetPath),
+           let cached = AssetArtifacts.read(from: cacheDirectory) {
+            return AssetImportResult(id: context.assetID, importer: importer.name, settings: settings, sourceHash: sourceHash,
+                                     outcome: .success(cached), warnings: [], dependencies: nil, fromCache: true)
+        }
+        if readOnly {
+            return AssetImportResult(id: context.assetID, importer: importer.name, settings: settings, sourceHash: sourceHash,
+                                     outcome: .failure("not imported yet (read-only Library)"), warnings: [], dependencies: nil,
+                                     fromCache: true)
         }
         var context = self.context
         let fm = FileManager.default
