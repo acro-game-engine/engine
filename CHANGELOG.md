@@ -4,6 +4,8 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-12-19
+
 ### Added
 
 - `AppMenuItem(inDockMenu:)`: a macOS app menu item that is also in the Dock icon's menu (right-click or hold the icon), as the editor's New Window is.
