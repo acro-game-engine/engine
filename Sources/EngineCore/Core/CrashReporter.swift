@@ -250,7 +250,7 @@ private func crashSignalActionHandler(_ signalNumber: Int32, _ info: UnsafeMutab
     alarm(5)
     CrashReporter.runFatalHooks()
     var reason = crashSignalName(signalNumber)
-    if signalNumber == SIGSEGV || signalNumber == SIGBUS, let address = info?.pointee.si_addr {
+    if signalNumber == SIGSEGV || signalNumber == SIGBUS, let address = crashFaultAddress(info) {
         reason += " at 0x" + String(UInt(bitPattern: address), radix: 16)
     }
     var backtrace = Thread.callStackSymbols
@@ -276,18 +276,48 @@ private func crashProgramCounter(_ context: UnsafeMutableRawPointer?) -> UInt? {
     #elseif os(Linux) && arch(arm64)
     return UInt(uc.pointee.uc_mcontext.pc)
     #elseif os(Linux) && arch(x86_64)
-    return withUnsafeBytes(of: uc.pointee.uc_mcontext.gregs) { UInt($0.load(fromByteOffset: Int(REG_RIP) * 8, as: Int64.self)) }
+    // REG_RIP (16) is only declared with _GNU_SOURCE, which Swift's Glibc module doesn't set.
+    return withUnsafeBytes(of: uc.pointee.uc_mcontext.gregs) { UInt(bitPattern: Int($0.load(fromByteOffset: 16 * 8, as: Int64.self))) }
     #else
     return nil
     #endif
 }
 
+/// The faulting address of a SIGSEGV / SIGBUS (glibc's `si_addr` is a macro into a union).
+private func crashFaultAddress(_ info: UnsafeMutablePointer<siginfo_t>?) -> UnsafeMutableRawPointer? {
+    #if canImport(Darwin)
+    return info?.pointee.si_addr
+    #else
+    return info?.pointee._sifields._sigfault.si_addr
+    #endif
+}
+
+#if canImport(Darwin)
+private typealias CrashDlInfo = Dl_info
+private func crashDladdr(_ address: UnsafeRawPointer?, _ info: inout CrashDlInfo) -> Bool { dladdr(address, &info) != 0 }
+#else
+/// glibc's `Dl_info` and `dladdr` are only declared with _GNU_SOURCE: the same layout, and the
+/// function looked up at run time.
+private struct CrashDlInfo {
+    var dli_fname: UnsafePointer<CChar>? = nil
+    var dli_fbase: UnsafeMutableRawPointer? = nil
+    var dli_sname: UnsafePointer<CChar>? = nil
+    var dli_saddr: UnsafeMutableRawPointer? = nil
+}
+private func crashDladdr(_ address: UnsafeRawPointer?, _ info: inout CrashDlInfo) -> Bool {
+    typealias Dladdr = @convention(c) (UnsafeRawPointer?, UnsafeMutableRawPointer) -> Int32
+    guard let symbol = dlsym(nil, "dladdr") else { return false }
+    let dladdr = unsafeBitCast(symbol, to: Dladdr.self)
+    return withUnsafeMutablePointer(to: &info) { dladdr(address, UnsafeMutableRawPointer($0)) } != 0
+}
+#endif
+
 /// `pc` as a `Thread.callStackSymbols` line: "0   Image   0x0000000104b7c5d8 symbol + 12".
 private func crashFrameDescription(_ pc: UInt) -> String {
-    var info = Dl_info()
+    var info = CrashDlInfo()
     var image = "???", symbol = "0x" + String(pc, radix: 16)
     var offset: UInt = 0
-    if dladdr(UnsafeRawPointer(bitPattern: pc), &info) != 0 {
+    if crashDladdr(UnsafeRawPointer(bitPattern: pc), &info) {
         if let file = info.dli_fname { image = (String(cString: file) as NSString).lastPathComponent }
         if let name = info.dli_sname, let start = info.dli_saddr {
             symbol = String(cString: name)
