@@ -374,6 +374,13 @@ public final class GameUILayer {
         return view
     }
 
+    /// The `.ui` files game code showed with `show(_:order:focus:)` that are still on the layer,
+    /// in the order they were shown, with their order (a host mirroring this layer elsewhere
+    /// shows the same ones: the editor's out-of-process play).
+    public var shownLayouts: [(layout: String, order: Int)] {
+        extras.filter { !$0.source.isEmpty && $0.widget is UIBuildView }.map { ($0.source, $0.order) }
+    }
+
     /// Hangs any widget on the layer (a `DialogueBox`, a game's own panel), above widgets of
     /// lower `order`. It is laid out like a child of a full-screen widget (use `style.position`).
     public func add(_ widget: Widget, order: Int = 0) {

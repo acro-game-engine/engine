@@ -3,6 +3,11 @@ import WASIFoundation
 #else
 import Foundation
 #endif
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// Writes a crash report when the engine hits `engineFatal` or the process gets a fatal signal
 /// (SIGSEGV, SIGABRT, SIGILL, SIGBUS, SIGFPE, SIGTRAP: what Swift traps and `precondition`
@@ -58,8 +63,21 @@ public enum CrashReporter {
             return enabled && !installed
         }
         guard shouldInstall else { return }
-        #if !os(WASI)
+        #if os(Windows)
         for signalNumber in signals { signal(signalNumber, crashSignalHandler) }
+        #elseif canImport(Darwin) || canImport(Glibc)
+        // With SA_SIGINFO, so the report can name the instruction that faulted: a backtrace
+        // taken in the handler starts at the faulting function's caller.
+        for signalNumber in signals {
+            var action = sigaction()
+            #if canImport(Darwin)
+            action.__sigaction_u = __sigaction_u(__sa_sigaction: crashSignalActionHandler)
+            #else
+            action.__sigaction_handler = .init(sa_sigaction: crashSignalActionHandler)
+            #endif
+            action.sa_flags = SA_SIGINFO
+            sigaction(signalNumber, &action, nil)
+        }
         #endif
     }
 
@@ -219,6 +237,69 @@ private func crashSignalHandler(_ signalNumber: Int32) {
     #if !os(Windows)
     alarm(5)
     #endif
+    CrashReporter.runFatalHooks()
+    CrashReporter.writeReport(reason: crashSignalName(signalNumber))
+    raise(signalNumber)
+}
+
+#if canImport(Darwin) || canImport(Glibc)
+/// The SA_SIGINFO handler: like `crashSignalHandler`, plus the faulting instruction as the
+/// backtrace's first frame below the signal trampoline (and the bad address for SIGSEGV / SIGBUS).
+private func crashSignalActionHandler(_ signalNumber: Int32, _ info: UnsafeMutablePointer<siginfo_t>?, _ context: UnsafeMutableRawPointer?) {
+    signal(signalNumber, SIG_DFL)
+    alarm(5)
+    CrashReporter.runFatalHooks()
+    var reason = crashSignalName(signalNumber)
+    if signalNumber == SIGSEGV || signalNumber == SIGBUS, let address = info?.pointee.si_addr {
+        reason += " at 0x" + String(UInt(bitPattern: address), radix: 16)
+    }
+    var backtrace = Thread.callStackSymbols
+    if let pc = crashProgramCounter(context) {
+        // Below the handler's own frames and the trampoline (_sigtramp, __restore_rt).
+        let trampoline = backtrace.firstIndex { $0.contains("_sigtramp") || $0.contains("__restore_rt") }
+        backtrace.insert(crashFrameDescription(pc), at: trampoline.map { $0 + 1 } ?? 0)
+    }
+    CrashReporter.writeReport(reason: reason, backtrace: backtrace)
+    raise(signalNumber)
+}
+
+/// The interrupted program counter in a signal handler's context.
+private func crashProgramCounter(_ context: UnsafeMutableRawPointer?) -> UInt? {
+    guard let context else { return nil }
+    let uc = context.assumingMemoryBound(to: ucontext_t.self)
+    #if canImport(Darwin) && arch(arm64)
+    guard let machine = uc.pointee.uc_mcontext else { return nil }
+    return UInt(machine.pointee.__ss.__pc)
+    #elseif canImport(Darwin) && arch(x86_64)
+    guard let machine = uc.pointee.uc_mcontext else { return nil }
+    return UInt(machine.pointee.__ss.__rip)
+    #elseif os(Linux) && arch(arm64)
+    return UInt(uc.pointee.uc_mcontext.pc)
+    #elseif os(Linux) && arch(x86_64)
+    return withUnsafeBytes(of: uc.pointee.uc_mcontext.gregs) { UInt($0.load(fromByteOffset: Int(REG_RIP) * 8, as: Int64.self)) }
+    #else
+    return nil
+    #endif
+}
+
+/// `pc` as a `Thread.callStackSymbols` line: "0   Image   0x0000000104b7c5d8 symbol + 12".
+private func crashFrameDescription(_ pc: UInt) -> String {
+    var info = Dl_info()
+    var image = "???", symbol = "0x" + String(pc, radix: 16)
+    var offset: UInt = 0
+    if dladdr(UnsafeRawPointer(bitPattern: pc), &info) != 0 {
+        if let file = info.dli_fname { image = (String(cString: file) as NSString).lastPathComponent }
+        if let name = info.dli_sname, let start = info.dli_saddr {
+            symbol = String(cString: name)
+            offset = pc &- UInt(bitPattern: start)
+        }
+    }
+    let hex = String(pc, radix: 16)
+    return "0   \(image)   0x\(String(repeating: "0", count: max(16 - hex.count, 0)))\(hex) \(symbol) + \(offset)"
+}
+#endif
+
+private func crashSignalName(_ signalNumber: Int32) -> String {
     let name: String
     switch signalNumber {
     case SIGSEGV: name = "SIGSEGV (invalid memory access)"
@@ -231,8 +312,6 @@ private func crashSignalHandler(_ signalNumber: Int32) {
     #endif
     default: name = "signal \(signalNumber)"
     }
-    CrashReporter.runFatalHooks()
-    CrashReporter.writeReport(reason: name)
-    raise(signalNumber)
+    return name
 }
 #endif
