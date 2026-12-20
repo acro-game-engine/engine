@@ -34,6 +34,22 @@ public final class VectorField: Stack {
     public var step: Double { didSet { for f in fields { f.step = step } } }
     public var precision: Int? { didSet { for f in fields { f.precision = precision } } }
 
+    /// Names shown before the components instead of X, Y, Z, W (`["Min", "Max"]`), in the
+    /// secondary text color rather than the axis colors; nil restores the axis names.
+    public var componentLabels: [String]? {
+        didSet {
+            for (i, field) in fields.enumerated() {
+                if let label = componentLabels?[safe: i] {
+                    field.prefix = label
+                    field.prefixAxis = nil
+                } else {
+                    field.prefix = Self.axisNames[i]
+                    field.prefixAxis = i
+                }
+            }
+        }
+    }
+
     private var gestureStart: [Double]?
 
     /// `count` (2...4) components starting at `values` (missing ones are 0).
