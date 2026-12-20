@@ -4,6 +4,8 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.31.0] - 2026-12-19
+
 ### Added
 
 - `UITheme.rowSelectedBorder`: an outline around selected list, tree and grid rows. Light and High Contrast set it.
