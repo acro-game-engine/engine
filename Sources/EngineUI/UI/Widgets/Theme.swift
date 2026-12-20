@@ -68,6 +68,9 @@ public struct UITheme {
     public var rowHover = UIColor(hex: 0xffffff, alpha: 0.05)
     public var rowSelected = UIColor(hex: 0x3478f6, alpha: 0.35)
     public var rowSelectedFocused = UIColor(hex: 0x3478f6, alpha: 0.6)
+    /// An outline around selected rows (nil: none), for themes whose selection fill alone is too
+    /// faint (light) or must stay dark under white text (high contrast).
+    public var rowSelectedBorder: UIColor?
     public var scrollbarThumb = UIColor(hex: 0xffffff, alpha: 0.22)
     public var scrollbarThumbActive = UIColor(hex: 0xffffff, alpha: 0.4)
     public var tooltipBackground = UIColor(hex: 0x252c3a)
@@ -135,6 +138,8 @@ public struct UITheme {
     public var tooltipDelay: Double = 0.5
     /// Seconds after a tooltip went away during which the next one shows without the delay.
     public var tooltipSwitchWindow: Double = 0.4
+    /// Seconds a tooltip stays up while the pointer rests on its widget (0: until it leaves).
+    public var tooltipHideAfter: Double = 8
     public var tooltipFontSize: Float = 12
     /// Widest a tooltip box gets (padding included); longer text wraps.
     public var tooltipMaxWidth: Float = 300
@@ -194,13 +199,17 @@ public struct UITheme {
         t.textSelection = UIColor(hex: 0x2563eb, alpha: 0.25)
         t.caret = UIColor(hex: 0x1d2330)
         t.rowHover = UIColor(hex: 0x000000, alpha: 0.05)
-        t.rowSelected = UIColor(hex: 0x2563eb, alpha: 0.15)
-        t.rowSelectedFocused = UIColor(hex: 0x2563eb, alpha: 0.28)
+        // Stronger than a hover at a glance (0.15 was barely there on the light panels), with an
+        // accent outline; dark text keeps over 9:1 on it.
+        t.rowSelected = UIColor(hex: 0x2563eb, alpha: 0.2)
+        t.rowSelectedFocused = UIColor(hex: 0x2563eb, alpha: 0.3)
+        t.rowSelectedBorder = UIColor(hex: 0x2563eb, alpha: 0.6)
         t.scrollbarThumb = UIColor(hex: 0x000000, alpha: 0.22)
         t.scrollbarThumbActive = UIColor(hex: 0x000000, alpha: 0.4)
-        t.tooltipBackground = UIColor(hex: 0x1d2330)
-        t.tooltipBorder = UIColor(hex: 0x1d2330)
-        t.tooltipText = UIColor(hex: 0xf3f4f7)
+        // Light like the popups, not a dark box on the light editor.
+        t.tooltipBackground = UIColor(hex: 0xffffff)
+        t.tooltipBorder = UIColor(hex: 0xc6ccd7)
+        t.tooltipText = UIColor(hex: 0x1d2330)
         t.barBackground = UIColor(0, 0, 0, 0.12)
         t.hudTextColor = UIColor(hex: 0x1d2330)
         t.hudTextShadow = UIColor(1, 1, 1, 0.5)
@@ -239,9 +248,12 @@ public struct UITheme {
         t.textSelection = UIColor(hex: 0xffd600, alpha: 0.5)
         t.caret = .white
         t.rowHover = UIColor(hex: 0xffffff, alpha: 0.15)
-        t.rowSelected = UIColor(hex: 0xffd600, alpha: 0.35)
-        // White text keeps 6:1 on it (at 0.55 it was 4.46).
-        t.rowSelectedFocused = UIColor(hex: 0xffd600, alpha: 0.45)
+        // A dark olive fill with a yellow outline: the outline shows the selection, the fill stays
+        // dark enough for white text (about 7:1 as blended on screen, which mixes in linear light;
+        // the 0.35 / 0.45 mustard left white text near 3:1).
+        t.rowSelected = UIColor(hex: 0xffd600, alpha: 0.1)
+        t.rowSelectedFocused = UIColor(hex: 0xffd600, alpha: 0.14)
+        t.rowSelectedBorder = UIColor(hex: 0xffd600)
         t.scrollbarThumb = UIColor(hex: 0xffffff, alpha: 0.6)
         t.scrollbarThumbActive = .white
         t.tooltipBackground = .black
@@ -335,6 +347,7 @@ public struct UITheme {
         ] {
             t[keyPath: path] = hc[keyPath: path]
         }
+        t.rowSelectedBorder = hc.rowSelectedBorder
         t.borderWidth = max(borderWidth, hc.borderWidth)
         t.focusRingWidth = max(focusRingWidth, hc.focusRingWidth)
         t.focusRingOffset = max(focusRingOffset, hc.focusRingOffset)

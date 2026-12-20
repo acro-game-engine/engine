@@ -499,7 +499,9 @@ import Testing
     scroll.scrollsHorizontally = true
     d.ui.root.addChild(scroll)
     d.ui.layoutIfNeeded()
-    #expect(scroll.horizontalScroll.maxOffset == 300 && scroll.scroll.maxOffset == 200)
+    // Vertically it scrolls past the bottom bar, which then doesn't cover the content's last line.
+    let barRoom = d.ui.theme.scrollbarWidth + 4
+    #expect(scroll.horizontalScroll.maxOffset == 300 && scroll.scroll.maxOffset == 200 + barRoom)
     #expect(content.frame == UIRect(x: 0, y: 0, width: 500, height: 300))
 
     d.move(to: Vec2(50, 50))

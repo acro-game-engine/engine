@@ -474,3 +474,27 @@ private struct Hinted: Component, Equatable {
     d.ui.draw(into: list)
     #expect(d.ui.tooltipText == nil)
 }
+
+@MainActor @Test func tooltipGoesAwayAfterTheThemesTimeUntilThePointerLeaves() {
+    let d = Driver()
+    var theme = d.ui.theme
+    theme.tooltipHideAfter = 2
+    d.ui.theme = theme
+    let button = Button("Go")
+    button.tooltip = "tip"
+    place(button, d, at: Vec2(20, 20))
+    let inside = Vec2(40, 30)
+    d.hover(inside)
+    #expect(d.ui.tooltipText == "tip")
+    // Anchored under the button, not over it.
+    #expect(d.ui.tooltipFrame.map { $0.y >= button.frame.maxY } == true)
+    d.wait(1)
+    #expect(d.ui.tooltipText == "tip")
+    d.wait(1.5)
+    #expect(d.ui.tooltipText == nil)
+    d.wait(1)
+    #expect(d.ui.tooltipText == nil)  // not back while the pointer stays
+    d.hover(Vec2(300, 200))
+    d.hover(inside)
+    #expect(d.ui.tooltipText == "tip")
+}

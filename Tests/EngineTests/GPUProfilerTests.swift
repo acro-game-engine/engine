@@ -119,7 +119,7 @@ private func frame(_ index: Int, _ passes: [(String, Double)], draws: Int = 10, 
         #expect(report.gpuBytes == 4 << 20 && report.cpuBytes == 64 << 20)
         let over = MemoryBudgetCheck.violations(report, budget: ["gpu": 2, "cpu": 100, "gpu.renderTarget": 0.5], platform: "macos")
         #expect(over.map(\.key) == ["gpu", "gpu.renderTarget"])
-        #expect(over[0].usedMB == 4 && over[0].budgetMB == 2 && over[0].message == "gpu uses 4.0 MB, over the macos budget of 2.0 MB")
+        #expect(over[0].usedMB == 4 && over[0].budgetMB == 2 && over[0].message == "gpu uses 4.0 MB, over the macOS budget of 2.0 MB")
     }
 }
 
@@ -188,8 +188,8 @@ private func frame(_ index: Int, _ passes: [(String, Double)], draws: Int = 10, 
         let warnings = report.warnings
         // 512² takes over 0.5 MB (GPU copy with mips plus the pixels kept): over both per-asset limits.
         #expect(warnings.contains { $0.hasPrefix("MemoryBudgetTests big.png:") && $0.contains("over the default budget") && $0.contains("maxAsset.texture") })
-        #expect(warnings.contains { $0.hasPrefix("MemoryBudgetTests big.png:") && $0.contains("over the web budget") })
-        #expect(warnings.contains { $0.contains("with it, the loaded assets' asset.texture") && $0.contains("web") })
+        #expect(warnings.contains { $0.hasPrefix("MemoryBudgetTests big.png:") && $0.contains("over the Web budget") })
+        #expect(warnings.contains { $0.contains("with it, the loaded assets' asset.texture") && $0.contains("Web") })
         #expect(!warnings.contains { $0.hasPrefix("MemoryBudgetTests small.png") && $0.contains("maxAsset") })
         let entries = database.memoryEntries()
         #expect(entries.first { $0.id == "asset.texture" }?.count == 2)

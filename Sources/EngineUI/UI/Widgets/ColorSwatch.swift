@@ -158,10 +158,17 @@ public final class ColorSwatch: Widget {
         list.strokeRect(frame, color: isOpen ? theme.accent : isHovered ? theme.controlBorder.mixed(with: .white, 0.25)
                         : theme.controlBorder, width: isOpen ? theme.borderWidth + 0.5 : theme.borderWidth, radii: radii)
         guard showsHexCode else { return }
-        // The hex code, dark or light for contrast.
-        let luma = 0.299 * color.r + 0.587 * color.g + 0.114 * color.b
+        // The hex code, dark or light for contrast with the swatch (over the field it sits on).
+        let shown = color.withAlpha(enabled ? 1 : 0.5).composited(over: theme.fieldBackground)
         let layout = cache.get(color.hexString, font: theme.font, size: theme.smallFontSize)
         drawLine(layout, font: theme.font, in: frame, alignment: .center,
-                 color: (luma > 0.55 ? UIColor.black : UIColor.white).withAlpha(enabled ? 0.75 : 0.4), list: list)
+                 color: Self.hexTextColor(on: shown).withAlpha(enabled ? 1 : 0.6), list: list)
+    }
+
+    /// Near-black or white, whichever contrasts more with `color` (the swatch's own luminance
+    /// decides, whatever the theme).
+    public static func hexTextColor(on color: UIColor) -> UIColor {
+        let dark = UIColor(hex: 0x111318), light = UIColor.white
+        return color.contrastRatio(with: dark) >= color.contrastRatio(with: light) ? dark : light
     }
 }

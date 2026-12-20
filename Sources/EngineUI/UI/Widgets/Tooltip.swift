@@ -96,6 +96,29 @@ public enum TooltipLayout {
              layout.height + 2 * theme.tooltipPadding.y)
     }
 
+    /// Tallest control (points) a tooltip anchors to: below it, at the pointer's x. Over taller
+    /// widgets (lists, panels) the box follows the pointer instead.
+    public static let maxAnchorHeight: Float = 48
+    /// Gap between the anchoring control and the box.
+    public static let anchorGap: Float = 4
+
+    /// Where a box of `size` goes for the pointer at `pointer` over `anchor` (the frame of the
+    /// widget that owns the tooltip): just below a control no taller than `maxAnchorHeight`
+    /// (above it when there is no room below), starting at the pointer's x, so it sits next to
+    /// what it describes and never covers it; otherwise as `frame(size:pointer:viewport:)`.
+    public static func frame(size: Vec2, pointer: Vec2, anchor: UIRect?, viewport: UIRect) -> UIRect {
+        guard let anchor, anchor.height <= maxAnchorHeight, anchor.width > 0 else {
+            return frame(size: size, pointer: pointer, viewport: viewport)
+        }
+        var x = pointer.x
+        var y = anchor.maxY + anchorGap
+        if y + size.y > viewport.maxY - margin { y = anchor.y - anchorGap - size.y }
+        if x + size.x > viewport.maxX - margin { x = viewport.maxX - margin - size.x }
+        x = max(x, viewport.x + margin)
+        y = max(y, viewport.y + margin)
+        return UIRect(x: x, y: y, width: size.x, height: size.y)
+    }
+
     /// Where a box of `size` goes for a pointer at `pointer`: below-right of it, flipped to the
     /// left / above when it would cross the right / bottom edge of `viewport`, then clamped inside it.
     public static func frame(size: Vec2, pointer: Vec2, viewport: UIRect) -> UIRect {

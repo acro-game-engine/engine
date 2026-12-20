@@ -206,6 +206,9 @@ open class RowListView: Widget {
                 let selected = isRowSelected(row)
                 if selected {
                     list.fillRect(rect, color: isFocused ? theme.rowSelectedFocused : theme.rowSelected, radii: UICornerRadii(theme.rowCornerRadius))
+                    if let border = theme.rowSelectedBorder {
+                        list.strokeRect(rect, color: border, width: theme.borderWidth, radii: UICornerRadii(theme.rowCornerRadius))
+                    }
                 } else if row == hoveredRow {
                     list.fillRect(rect, color: theme.rowHover, radii: UICornerRadii(theme.rowCornerRadius))
                 }
