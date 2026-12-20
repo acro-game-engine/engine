@@ -88,9 +88,11 @@ public enum BuildArchitecture: String, Codable, Sendable, CaseIterable {
     /// (`swift build --arch`), only the machine's own architecture elsewhere (the C libraries the
     /// engine links are the system's, for one architecture).
     /// iOS: arm64 (devices, and the Simulator on Apple silicon), on a Mac. Android: arm64-v8a, on
-    /// macOS or Linux (the Swift SDK for Android cross-compiles from either).
+    /// macOS or Linux (the Swift SDK for Android cross-compiles from either). Windows on a Mac:
+    /// x86_64, cross-compiled (GameExporterWindows.swift).
     public func canBuild(for platform: CookPlatform) -> Bool {
         if platform == .ios { return self == .arm64 && CookPlatform.current == .macos }
+        if platform == .windows && CookPlatform.current == .macos { return self == .x86_64 }
         if platform == .android { return self == .arm64 && (CookPlatform.current == .macos || CookPlatform.current == .linux) }
         guard platform == .current else { return false }
         return platform == .macos || self == .current
@@ -245,6 +247,8 @@ public enum GameExportError: Error, Equatable, CustomStringConvertible {
     case androidToolchain(String)
     /// Android: signing failed (no keystore password, apksigner or jarsigner failed).
     case androidSigning(String)
+    /// Cross-compiling for Windows on a Mac isn't set up (WindowsCrossToolchain.problem).
+    case windowsToolchain(String)
 
     public var description: String {
         switch self {
@@ -263,6 +267,7 @@ public enum GameExportError: Error, Equatable, CustomStringConvertible {
         case .mobile(let reason): reason
         case .androidToolchain(let reason): reason
         case .androidSigning(let reason): reason
+        case .windowsToolchain(let reason): reason
         }
     }
 }
@@ -295,6 +300,10 @@ public struct GameExporter: Sendable {
             }
             if (options.android?.format ?? .apk).writesAAB, let reason = AndroidToolchain.find().bundleProblem {
                 throw GameExportError.androidToolchain(reason)
+            }
+        } else if platform == .windows && CookPlatform.current == .macos {
+            if let reason = unbuildableReason(platform: .windows, architecture: options.architecture, useDocker: false) {
+                throw GameExportError.windowsToolchain(reason)
             }
         } else {
             guard platform == .current else { throw GameExportError.wrongPlatform(platform) }
@@ -340,6 +349,10 @@ public struct GameExporter: Sendable {
             }
             if architecture != .arm64 { return "Android exports are arm64-v8a (phones, tablets and the arm64 emulator)" }
             return AndroidToolchain.find().problem
+        }
+        if platform == .windows && CookPlatform.current == .macos {
+            if architecture != .x86_64 { return "Windows games cross-compiled on a Mac are x86_64 (arm64 Windows runs them emulated)" }
+            return WindowsCrossToolchain.find().problem
         }
         if platform != .current {
             let docker = platform == .linux ? " (or build in Docker)" : ""
@@ -787,8 +800,14 @@ public struct GameExporter: Sendable {
         if options.platform == .android {
             return [AndroidToolchain.find().swift?.path ?? "swift", "build"] + buildFlags + ["--product", playerTarget]
         }
+        if crossCompilesWindows {
+            return [WindowsCrossToolchain.find().swift?.path ?? "swift", "build"] + buildFlags + ["--product", playerTarget]
+        }
         return ["swift", "build"] + buildFlags + ["--product", playerTarget]
     }
+
+    /// A Windows export built on a Mac (GameExporterWindows.swift).
+    var crossCompilesWindows: Bool { options.platform == .windows && CookPlatform.current == .macos && !options.useDocker }
 
     /// `NAME=value` settings for the build (`/usr/bin/env` takes them before the command): a
     /// macOS export builds without the Vulkan backend (Metal only, what macOS uses anyway). With
@@ -802,6 +821,7 @@ public struct GameExporter: Sendable {
         case .macos: return ["ENGINE_DISABLE_VULKAN=1"] + headless
         // The engine's manifest leaves out what WASI lacks (docs/WebInternals.md).
         case .web: return ["ENGINE_WASM=1"]
+        case .windows where crossCompilesWindows: return WindowsCrossToolchain.find().buildEnvironment + headless
         case .linux, .windows: return headless
         // The Package.swift conditions leave Vulkan and GLFW out for iOS already.
         case .ios: return []
@@ -830,6 +850,8 @@ public struct GameExporter: Sendable {
         case .android:
             // The Swift SDK for Android (GameExporterAndroid.swift); arm64-v8a only.
             flags += ["--swift-sdk", AndroidToolchain.swiftSDKTarget]
+        case .windows where crossCompilesWindows:
+            flags += WindowsCrossToolchain.buildFlags
         case .windows, .web:
             break
         }
@@ -911,8 +933,10 @@ public struct GameExporter: Sendable {
             _ = GameModuleBuilder.run(["codesign", "--force", "--sign", "-", app.path], in: options.output)
         } else if options.cook.target.platform == .windows {
             // No run.sh, strip or ldd: the .exe finds its pack next to it, and the DLLs it loads go beside it.
+            // Cross-compiled on a Mac: the Swift runtime's DLLs come from the Swift SDK's setup, not `Path`.
             let sources = Self.windowsLibraries(builtIn: built.executable.deletingLastPathComponent(),
-                                                environment: ProcessInfo.processInfo.environment)
+                                                environment: ProcessInfo.processInfo.environment,
+                                                runtime: crossCompilesWindows ? WindowsCrossToolchain.find().runtimeDLLs : nil)
             for source in sources {
                 let destination = app.appendingPathComponent(source.lastPathComponent)
                 guard !fm.fileExists(atPath: destination.path) else { continue }
@@ -988,7 +1012,7 @@ public struct GameExporter: Sendable {
         let build = GameModuleBuilder.run(buildEnvironment + buildCommand, in: playerPackage)
         guard build.succeeded else { throw GameExportError.buildFailed(build.output) }
         progress?(String(format: "Built in %.1f s", build.seconds))
-        let binPath = GameModuleBuilder.run(buildEnvironment + ["swift", "build"] + buildFlags + ["--show-bin-path"], in: playerPackage)
+        let binPath = GameModuleBuilder.run(buildEnvironment + [buildCommand[0], "build"] + buildFlags + ["--show-bin-path"], in: playerPackage)
         let shown = Self.lastAbsolutePath(in: binPath.output)
         let shownBin = binPath.succeeded ? shown.map { URL(fileURLWithPath: $0, isDirectory: true) } : nil
         let bin = (shownBin ?? playerPackage.appendingPathComponent(".build/\(options.configuration.rawValue)", isDirectory: true))
@@ -1008,7 +1032,9 @@ public struct GameExporter: Sendable {
     /// zlib 1.4 builds `libz.dll`). The Vulkan loader comes
     /// with the GPU driver and GLFW is linked statically; the MSVC runtime is the player's
     /// Visual C++ Redistributable. One file per name, first found wins.
-    static func windowsLibraries(builtIn bin: URL, environment: [String: String]) -> [URL] {
+    /// `runtime`: the Swift runtime's folder, instead of the one on `Path` (cross-compiled exports;
+    /// it also holds the MSVC runtime DLLs, so those ship too and no Redistributable is needed).
+    static func windowsLibraries(builtIn bin: URL, environment: [String: String], runtime: URL? = nil) -> [URL] {
         let fm = FileManager.default
         func dlls(in folder: URL, matching keep: (String) -> Bool = { _ in true }) -> [URL] {
             ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
@@ -1023,7 +1049,11 @@ public struct GameExporter: Sendable {
         }
 
         var found = dlls(in: bin)
-        if let swiftCore = onPath("swiftCore.dll") { found += dlls(in: swiftCore.deletingLastPathComponent()) }
+        if let runtime {
+            found += dlls(in: runtime)
+        } else if let swiftCore = onPath("swiftCore.dll") {
+            found += dlls(in: swiftCore.deletingLastPathComponent())
+        }
         let zlibBin = environment.first { $0.key.uppercased() == "ZLIB_DIR" }.map {
             URL(fileURLWithPath: $0.value, isDirectory: true).appendingPathComponent("bin", isDirectory: true)
         }

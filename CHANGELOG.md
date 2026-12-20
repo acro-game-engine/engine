@@ -7,6 +7,7 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 ### Added
 
 - `AppMenuItem(inDockMenu:)`: a macOS app menu item that is also in the Dock icon's menu (right-click or hold the icon), as the editor's New Window is.
+- Windows exports on a Mac: `GameExporter` cross-compiles an x86_64 `.exe` with the engine DLLs and the Swift and MSVC runtime DLLs beside it (`WindowsCrossToolchain`). `Scripts/windows-cross-setup.sh` assembles the Swift SDK for Windows once, and `ENGINE_WINDOWS=1` makes the manifests take the Windows layout on a Mac. See docs/WindowsCross.md.
 
 ## [1.27.2] - 2026-12-17
 
