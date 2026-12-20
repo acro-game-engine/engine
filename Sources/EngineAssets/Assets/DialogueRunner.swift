@@ -7,7 +7,7 @@ import EngineCore
 import EngineScene
 
 /// The line on screen: who says what (localized, `{variables}` filled in).
-public struct DialogueLine: Equatable, Sendable {
+public struct DialogueLine: Codable, Equatable, Sendable {
     public var node: String
     /// The speaker's id ("" for none) and, when listed, the speaker.
     public var speakerID: String
@@ -22,7 +22,7 @@ public struct DialogueLine: Equatable, Sendable {
 }
 
 /// An option the player can pick.
-public struct DialogueOption: Equatable, Sendable {
+public struct DialogueOption: Codable, Equatable, Sendable {
     /// What to pass to `DialogueRunner.choose(_:)`: the position among the shown options.
     public var index: Int
     /// The option's index in its node's `choices` (hidden options count).
@@ -33,7 +33,7 @@ public struct DialogueOption: Equatable, Sendable {
 }
 
 /// The options on screen, with the node's optional prompt.
-public struct DialogueChoices: Equatable, Sendable {
+public struct DialogueChoices: Codable, Equatable, Sendable {
     public var node: String
     public var speakerID: String
     public var speaker: DialogueSpeaker?
@@ -88,7 +88,7 @@ public struct DialogueListener: Hashable, Sendable {
 /// A UI shows `state` and answers with `advance()` / `choose(_:)` (see `DialoguePresenter`).
 @MainActor
 public final class DialogueRunner {
-    public enum State: Equatable, Sendable {
+    public enum State: Codable, Equatable, Sendable {
         /// Not started (or stopped).
         case idle
         /// A line is shown; `advance()` continues.

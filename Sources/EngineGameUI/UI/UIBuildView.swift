@@ -262,6 +262,26 @@ public final class UIBuildView: Widget {
         layerHandler?(event)
     }
 
+    /// Delivers an event as if this view's widget sent it (another process's copy of the view
+    /// was used: the editor's out-of-process play): a button is pressed and an input changed as
+    /// the player would (`press`, `change`); other events (HUD widgets) go to the handlers as they are.
+    public func deliver(_ event: UIBuildEvent) {
+        if let spec = build.widget(event.widget) {
+            if spec.type == .button, event.value == nil, press(event.widget) { return }
+            if spec.type.isInput, let value = event.value, change(event.widget, to: value) { return }
+        }
+        if let key = event.key, let value = event.value, values[key] != value {
+            values[key] = value
+            applyValues()
+        }
+        for handler in handlers[event.name] ?? [] { handler() }
+        onEvent?(event)
+        layerHandler?(event)
+    }
+
+    /// The asset this view follows (`follow`, or loaded by path), if any.
+    public var followedAssetID: AssetID? { followedAsset }
+
     /// The game UI layer's hook (`GameUILayer`), called after `onEvent`.
     var layerHandler: ((UIBuildEvent) -> Void)?
 

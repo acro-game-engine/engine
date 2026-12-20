@@ -209,8 +209,9 @@ extension SceneRenderer {
             unmapped = max(unmapped, v.influence(at: eye, volumeWorld: item.matrix))
         }
         let surfacesOutdoors = 1 - unmapped
-        // Surfaces lag the weather when the "weather" system runs; else they show its targets.
-        if world.systemNames(in: .update).contains("weather") {
+        // Surfaces lag the weather when the "weather" system runs (here, or in the process this
+        // world mirrors); else they show its targets.
+        if node.isMirrored || world.systemNames(in: .update).contains("weather") {
             state.wetness = node.surfaceWetness * surfacesOutdoors
             state.snow = node.surfaceSnow * surfacesOutdoors
         } else {

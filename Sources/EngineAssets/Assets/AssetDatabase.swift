@@ -224,6 +224,11 @@ public final class AssetDatabase {
     /// isn't saved. For a second process reading a project an editor has open (the editor's play
     /// host), which must not import into the same folder at the same time.
     public var readOnlyLibrary = false
+    /// With `readOnlyLibrary`: asks whoever owns the Library (the editor, for its play host) to
+    /// import an asset that isn't imported yet (its id and path); returns once that is done
+    /// (true: imported, read it from the Library now). Called on the thread that loads the
+    /// asset, which waits for it.
+    public var importRequester: (@Sendable (AssetID, String) -> Bool)?
 
     /// Background loads run on `jobs` (the engine's shared job system by default), at most
     /// `maxConcurrentLoads` at once (default: up to 4, one fewer than its workers).
@@ -472,7 +477,7 @@ public final class AssetDatabase {
                                     assetsByPath: idsByPath)
         return AssetImportJob(importer: importer, context: context, settings: record.sidecar.settings,
                               cacheDirectory: directory, sourceHash: record.sourceHash, cacheOnly: readOnlyLibrary,
-                              readOnly: readOnlyLibrary)
+                              readOnly: readOnlyLibrary, requestImport: readOnlyLibrary ? importRequester : nil)
     }
 
     /// Takes in a finished import: keeps its objects, updates the index and bumps the revision.
@@ -947,12 +952,19 @@ public struct AssetImportJob: Sendable {
     let sourceHash: String
     /// Read the Library cache instead of importing, when it is valid.
     var cacheOnly: Bool
-    /// Never import (`AssetDatabase.readOnlyLibrary`): without a cache the load fails.
+    /// Never import (`AssetDatabase.readOnlyLibrary`): without a cache the load fails, unless
+    /// `requestImport` has the Library's owner import it.
     var readOnly = false
+    var requestImport: (@Sendable (AssetID, String) -> Bool)?
 
     /// Runs the importer and writes the result to the Library cache. Nonisolated and GPU-free.
     public func run() -> AssetImportResult {
         if cacheOnly, let cached = AssetArtifacts.read(from: cacheDirectory) {
+            return AssetImportResult(id: context.assetID, importer: importer.name, settings: settings, sourceHash: sourceHash,
+                                     outcome: .success(cached), warnings: [], dependencies: nil, fromCache: true)
+        }
+        if readOnly, let requestImport, requestImport(context.assetID, context.assetPath),
+           let cached = AssetArtifacts.read(from: cacheDirectory) {
             return AssetImportResult(id: context.assetID, importer: importer.name, settings: settings, sourceHash: sourceHash,
                                      outcome: .success(cached), warnings: [], dependencies: nil, fromCache: true)
         }

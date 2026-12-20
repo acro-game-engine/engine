@@ -256,8 +256,37 @@ public final class WeatherNode {
     public var onChange: ((ZoneWeather) -> Void)?
     private var lastTypes: [String: String] = [:]
     private var cache: [String: ZoneWeather] = [:]
+    /// Set by `applyMirror`: another process runs this weather (the editor's out-of-process
+    /// play), so the surfaces are shown as they are rather than as the schedule's targets.
+    public private(set) var isMirrored = false
 
     init(world: World) { self.world = world }
+
+    /// What a mirror of this world needs to show the same weather (the schedule follows from the
+    /// volumes and the clock): the clock offset, the server's and the GM's zone states and the surfaces.
+    public struct MirrorState: Codable, Equatable, Sendable {
+        public var clockOffset: Double
+        public var replicated: [String: ZoneWeather]
+        public var overrides: [String: ZoneWeather]
+        public var surfaceWetness: Float
+        public var surfaceSnow: Float
+    }
+
+    public var mirrorState: MirrorState {
+        MirrorState(clockOffset: clockOffset, replicated: replicated, overrides: overrides, surfaceWetness: surfaceWetness, surfaceSnow: surfaceSnow)
+    }
+
+    /// Takes the state another process's weather sent (`mirrorState`).
+    public func applyMirror(_ state: MirrorState) {
+        clockOffset = state.clockOffset
+        replicated = state.replicated
+        overrides = state.overrides
+        surfaceWetness = state.surfaceWetness
+        surfaceSnow = state.surfaceSnow
+        settleSurfaces = false
+        cache = [:]
+        isMirrored = true
+    }
 
     /// The weather clock now.
     public var now: Double { clock() + clockOffset }

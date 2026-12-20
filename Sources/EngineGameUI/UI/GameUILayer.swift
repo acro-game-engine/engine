@@ -288,7 +288,8 @@ public final class GameUILayer {
     weak var world: World?
     private var players: [Entity: Player] = [:]
     /// Layouts and widgets game code put on the layer, with their order.
-    private var extras: [(widget: Widget, order: Int, source: String)] = []
+    private var extras: [(widget: Widget, order: Int, source: String, id: Int)] = []
+    private var nextExtraID = 0
     private var listeners: [Int: (UIBuildEvent, Entity?) -> Void] = [:]
     private var handlers: [String: [(UIBuildEvent, Entity?) -> Void]] = [:]
     private var nextListener = 0
@@ -375,11 +376,38 @@ public final class GameUILayer {
     }
 
     /// The `.ui` files game code showed with `show(_:order:focus:)` that are still on the layer,
-    /// in the order they were shown, with their order (a host mirroring this layer elsewhere
-    /// shows the same ones: the editor's out-of-process play).
+    /// in the order they were shown, with their order.
     public var shownLayouts: [(layout: String, order: Int)] {
         extras.filter { !$0.source.isEmpty && $0.widget is UIBuildView }.map { ($0.source, $0.order) }
     }
+
+    /// A layout on the layer that isn't a `UILayoutPlayer`'s: shown by code (a `.ui` file, a
+    /// layout built in code such as the menus, settings, toasts and HUD windows) or added as a
+    /// `UIBuildView` (a visual script's `ui.show`). `id` stays the same while it is on the layer.
+    public struct ShownView {
+        public let id: Int
+        public let view: UIBuildView
+        public let order: Int
+        /// The layout file as `show` named it ("" when built in code or added).
+        public let source: String
+    }
+
+    /// Every `ShownView`, in the order they were added (a host mirroring this layer elsewhere
+    /// shows the same ones: the editor's out-of-process play).
+    public var shownViews: [ShownView] {
+        extras.compactMap { extra in (extra.widget as? UIBuildView).map { ShownView(id: extra.id, view: $0, order: extra.order, source: extra.source) } }
+    }
+
+    /// The `ShownView` with `id`, if it is still on the layer.
+    public func shownView(id: Int) -> UIBuildView? {
+        extras.first { $0.id == id }?.widget as? UIBuildView
+    }
+
+    /// A mirror of a layer in another process (the editor's out-of-process play): events of the
+    /// `UILayoutPlayer` layouts still write their bound keys here, then go to `mirrorEvents`
+    /// (to be delivered over there) instead of handlers and menus.
+    public var isMirror = false
+    public var mirrorEvents: ((UIBuildEvent, Entity?) -> Void)?
 
     /// Hangs any widget on the layer (a `DialogueBox`, a game's own panel), above widgets of
     /// lower `order`. It is laid out like a child of a full-screen widget (use `style.position`).
@@ -389,7 +417,8 @@ public final class GameUILayer {
 
     private func add(_ widget: Widget, order: Int, source: String) {
         remove(widget)
-        extras.append((widget, order, source))
+        nextExtraID += 1
+        extras.append((widget, order, source, nextExtraID))
         container.addChild(widget)
         orderDirty = true
         sortIfNeeded()
@@ -481,6 +510,10 @@ public final class GameUILayer {
         if let key = event.key, let value = event.value {
             values[key] = value
             for view in views where view.value(key) != value { view.set(key, value) }
+        }
+        if isMirror {
+            mirrorEvents?(event, entity)
+            return
         }
         for handler in handlers[event.name] ?? [] { handler(event, entity) }
         // A menu shown by a `UILayoutPlayer` (a title scene) works without game code.
