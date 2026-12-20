@@ -213,11 +213,22 @@ public final class WorldMirrorSource {
         return previous
     }
 
+    /// Forgets the encoded values (after the component types were replaced, e.g. a game code
+    /// reload) and makes the next frame a full one. The edits applied so far stay acknowledged.
+    public func invalidate() {
+        cache = [:]
+        failedNames = []
+        forceFull = true
+    }
+
+    private var forceFull = false
+
     /// The next frame's wire bytes: the whole state for the first frame (or with `full`), else
     /// the change since the last frame. `time` travels with it (the world's elapsed time).
     public func nextFrame(full: Bool = false) -> (bytes: [UInt8], stats: WorldMirrorFrameStats) {
         let now = capture()
-        let isFull = full || tick == 0
+        let isFull = full || tick == 0 || forceFull
+        forceFull = false
         tick &+= 1
         let snapshot = NetSnapshot(tick: tick, serverTime: world.time.elapsed, state: now, baseline: isFull ? nil : state,
                                    baselineTick: isFull ? nil : tick &- 1)
@@ -317,8 +328,10 @@ public final class WorldMirrorTarget {
         WorldMirrorSource(world: world, excluded: excluded).capture()
     }
 
-    /// Takes the world as it is now as what the mirror wrote.
-    private func rememberWorld() {
+    /// Takes the world as it is now as what the mirror wrote (call it after replacing the
+    /// world's component types, e.g. a game code reload, so the new values don't count as edits).
+    /// Edits not yet acknowledged stay pinned.
+    public func rememberWorld() {
         written = [:]
         writtenLinks = [:]
         let previous = WorldMirrorSource.previousSiblings(in: world)

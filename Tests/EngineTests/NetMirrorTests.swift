@@ -218,4 +218,38 @@ import Testing
         let idle = mirror.nextFrame()
         #expect(idle.stats.changedEntities == 0)
     }
+
+    /// A game code reload replaces component values on both sides: `invalidate` makes the next
+    /// frame full (re-encoding everything) and keeps edits acknowledged; `rememberWorld` takes
+    /// the target's replaced values as written, so they aren't sent back as edits.
+    @Test func invalidateAndRememberWorldAfterReplacingComponents() throws {
+        let (source, target, _, child) = try makeWorlds()
+        let mirror = WorldMirrorSource(world: source)
+        let applier = WorldMirrorTarget(world: target, baseline: WorldMirrorTarget.capture(of: target))
+        try applier.apply(mirror.nextFrame().bytes, acknowledging: mirror.appliedEdits)
+        let targetChild = try #require(entity(target, like: child, in: source))
+
+        // An edit on the target's side, applied by the source.
+        target.modify(Transform.self, for: targetChild) { $0.position.x = 7 }
+        let edits = try #require(applier.takeLocalEdits())
+        mirror.apply(edits)
+        try applier.apply(mirror.nextFrame().bytes, acknowledging: mirror.appliedEdits)
+
+        // "Reload": the target's component replaced by an equal-content value set without the mirror.
+        let old = try #require(target.get(NetMirrorTestsTag.self, for: targetChild))
+        target.remove(NetMirrorTestsTag.self, from: targetChild)
+        target.add(NetMirrorTestsTag(label: old.label, target: old.target), to: targetChild)
+        applier.rememberWorld()
+        #expect(applier.takeLocalEdits() == nil)
+
+        mirror.invalidate()
+        let frame = mirror.nextFrame()
+        #expect(frame.stats.full)
+        #expect(mirror.appliedEdits == edits.sequence)
+        let applied = try applier.apply(frame.bytes, acknowledging: mirror.appliedEdits)
+        #expect(applied.full && applied.changedComponents == 0)
+        #expect(target.get(Transform.self, for: targetChild)?.position.x == 7)
+        // Back to deltas.
+        #expect(!mirror.nextFrame().stats.full)
+    }
 }
