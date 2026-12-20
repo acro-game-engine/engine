@@ -420,6 +420,33 @@ private struct Marker: Component, Equatable {
     #expect((grid.descendant(named: "Test.Everything.other") as? Label)?.text == "Target")
 }
 
+/// The label column follows the grid's width (larger UI scales, narrow panels): a share of the
+/// row up to `labelWidth`, narrower while the editors would get under `minValueWidth`, never
+/// under `minLabelWidth`; nested rows' editors line up with the top level's.
+@MainActor @Test func gridLabelColumnFollowsTheWidth() {
+    let (d, _, _, grid) = gridSetup()
+    grid.labelWidth = 120
+    #expect(grid.labelColumnWidth(rowWidth: 600) == 120)
+    #expect(grid.labelColumnWidth(rowWidth: 260) == 104)  // 40%
+    #expect(grid.labelColumnWidth(rowWidth: 200) == 74)  // the editors keep 120
+    #expect(grid.labelColumnWidth(rowWidth: 120) == 56)  // the minimum
+    #expect(grid.labelColumnWidth(rowWidth: 260, depth: 1) == 104 - grid.indentWidth)
+    for width: Float in [600, 240, 180] {
+        grid.style.position = .absolute(Anchors(left: 0, top: 0))
+        grid.style.width = width
+        d.ui.layoutIfNeeded()
+        let rows = ["pos", "count", "name", "inner.a"].compactMap { grid.descendant(named: "row.Test.Everything.\($0)") as? FieldRow }
+        #expect(rows.count == 4)
+        for row in rows {
+            #expect(abs(row.editor.frame.x - rows[0].editor.frame.x) < 0.5, "\(row.name) at \(width)")
+            if row.fillsWidth {
+                #expect(row.editor.frame.width >= min(grid.minValueWidth, row.frame.width - grid.minLabelWidth - 6) - 0.5,
+                        "\(row.name) at \(width): \(row.editor.frame.width)")
+            }
+        }
+    }
+}
+
 @MainActor @Test func sliderAppearsForRangedFieldsWhenAsked() {
     let d = Driver()
     let world = World()
