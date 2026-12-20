@@ -182,6 +182,8 @@ extension GameExporter {
                                       buildSeconds: built.seconds, totalSeconds: 0, executableBytes: Self.size(of: executable),
                                       totalBytes: Self.size(of: bundle), linking: "static")
         report.cook.packPath = pack.path
+        report.engineCache = engineCacheState
+        report.compiledModules = built.compiledModules
         report.bundleIdentifier = app.identifier
         report.signing = signing
         report.ipaPath = ipa?.path

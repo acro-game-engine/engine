@@ -770,17 +770,19 @@ extension GameExporter {
     func buildAndroid(toolchain: AndroidToolchain, progress: (@Sendable (String) -> Void)?) throws -> (library: URL, bundles: [URL], seconds: Double) {
         progress?("Building \(options.gameTarget) with Engine for Android (\(options.configuration.rawValue), \(AndroidToolchain.abi)) "
                   + "(in \(playerPackage.path): \((buildEnvironment + buildCommand).joined(separator: " ")))")
+        let started = Date()
         let build = GameModuleBuilder.run(buildEnvironment + buildCommand, in: playerPackage)
         guard build.succeeded else { throw GameExportError.buildFailed(build.output) }
         progress?(String(format: "Built in %.1f s", build.seconds))
+        _ = finishEngineBuild(since: started, progress: progress)
         let swift = toolchain.swift?.path ?? "swift"
         let shown = GameModuleBuilder.run(buildEnvironment + [swift, "build"] + buildFlags + ["--show-bin-path"], in: playerPackage)
         let file = "lib\(playerTarget).so"
         let config = options.configuration == .release ? "Release" : "Debug"
         let candidates = [shown.succeeded ? Self.lastAbsolutePath(in: shown.output).map { URL(fileURLWithPath: $0, isDirectory: true) } : nil,
-                          playerPackage.appendingPathComponent(".build/out/Products/\(config)-android-aarch64", isDirectory: true),
-                          playerPackage.appendingPathComponent(".build/\(AndroidToolchain.swiftSDKTarget)/\(options.configuration.rawValue)", isDirectory: true),
-                          playerPackage.appendingPathComponent(".build/\(options.configuration.rawValue)", isDirectory: true)]
+                          scratchFolder.appendingPathComponent("out/Products/\(config)-android-aarch64", isDirectory: true),
+                          scratchFolder.appendingPathComponent("\(AndroidToolchain.swiftSDKTarget)/\(options.configuration.rawValue)", isDirectory: true),
+                          scratchFolder.appendingPathComponent(options.configuration.rawValue, isDirectory: true)]
             .compactMap { $0?.resolvingSymlinksInPath() }
         guard let bin = candidates.first(where: { FileManager.default.fileExists(atPath: $0.appendingPathComponent(file).path) }) else {
             throw GameExportError.missingProduct(candidates.first?.appendingPathComponent(file).path ?? file)
@@ -933,6 +935,7 @@ extension GameExporter {
                                       buildSeconds: built.seconds, totalSeconds: 0, executableBytes: staged.libraryBytes,
                                       totalBytes: Self.size(of: output), linking: "static")
         report.cook.packPath = packs[0].path
+        report.engineCache = engineCacheState
         report.bundleIdentifier = app.identifier
         report.signing = key.title
         report.apkPath = apk?.path

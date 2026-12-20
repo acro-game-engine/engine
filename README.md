@@ -111,7 +111,7 @@ For a larger example with custom components and systems, see SampleGame in [acro
 swift run GameRunner MyGame [scene.json]
 ```
 
-The editor and `GameRunner` build and load game modules dynamically. While you edit, the editor can watch the source and reload game code without closing the open scene. Cooking and exporting a project for distribution is in the editor (`Editor --build-game`); the packaging code it runs is in this repository (`Sources/Engine/Packaging`). On Linux, when the engine is a URL dependency SwiftPM drops its unsafe flags, so run `GameRunner` with `-Xlinker --export-dynamic` for game modules to load.
+The editor and `GameRunner` build and load game modules dynamically. While you edit, the editor can watch the source and reload game code without closing the open scene. Cooking and exporting a project for distribution is in the editor (`Editor --build-game`); the packaging code it runs is in this repository (`Sources/Engine/Packaging`). Exports compile the engine once per engine version, toolchain and target into a cache every project shares, then only the game ([docs/EngineCache.md](docs/EngineCache.md)). On Linux, when the engine is a URL dependency SwiftPM drops its unsafe flags, so run `GameRunner` with `-Xlinker --export-dynamic` for game modules to load.
 
 ## Builder tools
 

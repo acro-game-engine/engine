@@ -64,8 +64,13 @@ Editor --build-game <project> --platform windows [--config release|debug]
 ```
 
 which writes `<project>/Build/windows-x86_64/<Name>/` (zip that folder to ship it). The first build
-compiles the whole engine for Windows (15 to 20 minutes on an M-series Mac, release); later ones
-reuse it. The engine's own executables build the same way:
+compiles the whole engine for Windows (release: minutes, about 4.5 on an M-series MacBook Air with
+`ACRO_BUILD_JOBS=4`) into the shared engine build cache (`~/Library/Caches/Acro/engine/windows-x86_64-release-<hash>/`,
+[EngineCache.md](EngineCache.md)); every later export, of any project, compiles only the game and
+links it against the cached engine DLLs (3 s for a second SampleGame-sized project). The cache key includes the swiftly toolchain's version,
+the Swift release in `~/.acro-wintools/swift-version` and the `ENGINE_WINDOWS`, `VULKAN_SDK`,
+`GLFW_DIR` and `ZLIB_DIR` settings, so re-running the setup script for another release starts a
+new entry. The engine's own executables build the same way:
 
 ```sh
 ENGINE_WINDOWS=1 VULKAN_SDK=~/.acro-wintools/deps/vulkan GLFW_DIR=~/.acro-wintools/deps/glfw \

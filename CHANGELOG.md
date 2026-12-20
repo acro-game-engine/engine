@@ -4,6 +4,11 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- **Exports compile the engine once, not once per project** (`EngineBuildCache`, Sources/Engine/Packaging/EngineBuildCache.swift): `GameExporter` builds the generated player package with `swift build --scratch-path <entry> --build-system native` in a cache entry shared by every project, one per engine (folder, version and a hash of its sources), Swift toolchain and SDK, platform, architecture, configuration and manifest switches (`ENGINE_WASM`, `ENGINE_WINDOWS`, ...), in `~/Library/Caches/Acro/engine` (macOS), `$XDG_CACHE_HOME/acro/engine` (Linux) or `%LOCALAPPDATA%\Acro\engine` (Windows); `ACRO_ENGINE_CACHE=<folder>` moves it and `ACRO_ENGINE_CACHE=off` turns it off. The first export for a target builds the engine; every later one, of any project, compiles only the game module and the generated main.swift (MacBook Air: macOS arm64 release 238 s, then 5.7 s for the second project; Windows x86_64 cross 260 s, then 3.2 s; web debug 74 s, then 2.2 s). Covers macOS, Linux, Windows (also cross-compiled on a Mac) and the web (Play in Browser); iOS and Android keep their own `.build` for now, Docker builds their volume. SwiftPM's native build system, because swift-build recompiles the engine's Swift modules whenever the root package (the project) changes. Entries are locked while an export builds and copies out of them, an engine folder whose sources changed rebuilds in its entry only what changed, and entries unused for 30 days are deleted. docs/EngineCache.md has the layout and the key.
+- `GameExportOptions.engineCache` (false: build in the player package's own `.build`, as before), `GameExportReport.engineCache` ("cached", "building", "updating", "off") and `compiledModules`; the export's progress says "Engine: cached (…)" or "Building engine (first time for …)" and which modules it compiled.
+
 ## [1.31.0] - 2026-12-19
 
 ### Added

@@ -156,7 +156,8 @@ families"; `game.pack` when the export has one family), `player.json` and a `REA
 server; `.wasm` as `application/wasm`; a WebGPU browser). `GameExporterWeb.swift` has the details:
 the same generated player package as native exports (in `.build/game-export-web/<Target>`, with a
 JavaScriptKit dependency for the `js` plugin), built with `ENGINE_WASM=1` by
-`~/.swiftly/bin/swift package --swift-sdk swift-6.4.2-RELEASE_wasm js -c <cfg> --no-optimize`,
+`~/.swiftly/bin/swift package --swift-sdk swift-6.4.2-RELEASE_wasm --scratch-path <engine cache entry> js -c <cfg> --no-optimize`
+(the scratch folder is shared by every project's web export: [EngineCache.md](EngineCache.md)),
 DWARF stripped at link time in release, then `wasm-opt -Oz` when binaryen is installed. The
 generated `main.swift` now declares the entry point with `@_extern(c)` (and the `Extern` feature)
 for every platform. A missing toolchain or SDK disables Web in the dialog with how to install it
