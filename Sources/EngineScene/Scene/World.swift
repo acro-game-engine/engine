@@ -109,6 +109,11 @@ public final class World {
     /// Makes new ids. Replace it for deterministic ids in tests or replays.
     public var entityIDGenerator: () -> EntityID = { EntityID.random() }
 
+    /// What the last `load(_:)` did with components that didn't decode as their registered
+    /// types (fields filled from defaults, fields reset, components kept as raw JSON). Empty
+    /// when everything decoded as it was.
+    public internal(set) var lastLoadReport = ComponentResolveReport()
+
     // Systems and timing (see World+Systems.swift).
     var systems: [[SystemEntry]] = Array(repeating: [], count: SystemStage.allCases.count)
     /// Each stage's levels (indices into `systems`), computed on the stage's next run after a

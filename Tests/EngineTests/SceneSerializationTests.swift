@@ -421,3 +421,38 @@ private func text(_ data: Data) -> String { String(decoding: data, as: UTF8.self
     print("Scene benchmark, \(count) entities (\(data.count / 1024) KiB): save \(bestSave), load \(bestLoad), "
         + "snapshot \(bestSnapshot), restore \(bestRestore); Kitchen.fields() \(reflect), setField \(set)")
 }
+
+// A component that gained fields after a scene was saved (bug 2026-12-18 #3): `riding` and
+// `gliding` have defaults, but synthesized Decodable requires them.
+private struct Rider: Component, Equatable {
+    static let componentName = "Test.Rider"
+    var speed: Float = 2
+    var riding = -1
+    var gliding = false
+}
+
+@MainActor @Test func aSceneMissingFieldsTheTypeGainedLoadsWithTheirDefaults() throws {
+    ComponentRegistry.register(Rider.self)
+    ComponentRegistry.setDefault(named: Rider.componentName) { Rider() }
+    defer { ComponentRegistry.unregister([Rider.componentName]) }
+    // As saved before `riding` and `gliding` existed.
+    let file = #"{"format":"Acro.Scene","version":2,"entities":[{"id":0,"components":{"Test.Rider":{"speed":5}}}]}"#
+    let world = World()
+    let roots = try world.load(Data(file.utf8))
+    #expect(roots.count == 1)
+    #expect(world.get(Rider.self, for: roots[0]) == Rider(speed: 5, riding: -1, gliding: false))
+    #expect(world.get(UnresolvedComponents.self, for: roots[0]) == nil)
+    #expect(world.lastLoadReport.defaultedFields[Rider.componentName] == ["riding", "gliding"])
+    // Data that's wrong (not just missing) still fails the load, naming where.
+    let bad = #"{"format":"Acro.Scene","version":2,"entities":[{"id":0,"components":{"Test.Rider":{"speed":"fast"}}}]}"#
+    #expect(throws: DecodingError.self) { try World().load(Data(bad.utf8)) }
+}
+
+@MainActor @Test func aMissingFieldWithoutARegisteredDefaultStillFailsTheLoad() throws {
+    ComponentRegistry.register(Rider.self)
+    defer { ComponentRegistry.unregister([Rider.componentName]) }
+    let file = #"{"format":"Acro.Scene","version":2,"entities":[{"id":0,"components":{"Test.Rider":{"speed":5}}}]}"#
+    let world = World()
+    #expect(throws: DecodingError.self) { try world.load(Data(file.utf8)) }
+    #expect(world.entityCount == 0)
+}

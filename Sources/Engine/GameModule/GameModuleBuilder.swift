@@ -138,6 +138,23 @@ public struct GameModuleBuilder: Sendable {
         throw GameModuleError.linkFailed("No objects for target '\(target)' in \(searched): build it first (swift build --target \(target) -c \(configuration))")
     }
 
+    /// Whether a Swift source of the game target (or one of its library targets, under
+    /// `Sources/<Target>`) changed after its newest compiled object: the objects are stale, and
+    /// linking them would load old code. True when there are no objects. Deleted files aren't
+    /// noticed (nothing newer appears). Blocks (walks the source folders).
+    public func sourcesChangedSinceObjects() -> Bool {
+        guard let objects = try? objectFiles(), let built = objects.compactMap(Self.modificationDate).max() else { return true }
+        let manager = FileManager.default
+        for name in [target] + libraryTargets {
+            let folder = packageURL.appendingPathComponent("Sources", isDirectory: true).appendingPathComponent(name, isDirectory: true)
+            guard let files = manager.enumerator(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
+            for case let file as URL in files where file.pathExtension == "swift" {
+                if let date = Self.modificationDate(file), date > built { return true }
+            }
+        }
+        return false
+    }
+
     /// `target`'s objects in one bin folder (empty when there are none).
     static func objectFiles(of target: String, in bin: URL) -> [URL] {
         let prelinked = bin.appendingPathComponent("\(target).o")

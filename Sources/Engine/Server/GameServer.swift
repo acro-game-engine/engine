@@ -69,7 +69,11 @@ public enum GameServer {
                                   log: ServerLog) throws -> DedicatedServer {
         GamePlayer.registerEngineComponents()
         let module = try GamePlayer.register(module: entry)
-        for component in module.components { ComponentRegistry.register(component.type) }
+        for component in module.components {
+            ComponentRegistry.register(component.type)
+            // Fills in fields a scene saved before they existed doesn't have (World.load).
+            ComponentRegistry.setDefault(named: component.type.componentName, component.makeDefault)
+        }
         if let warning = GamePlayer.packVersionWarning(pack.manifest) { log.warning("pack.version", ["message": .string(warning)]) }
         let assets = AssetDatabase(mounting: pack)
         let name = module.name.isEmpty ? pack.manifest.name : module.name

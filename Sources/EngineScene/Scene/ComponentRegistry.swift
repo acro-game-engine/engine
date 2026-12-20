@@ -39,6 +39,23 @@ public enum ComponentRegistry {
         }
     }
 
+    /// Makes default values of the component type registered as `name`: what fills in the
+    /// fields a scene file doesn't have (a field added to the type since the file was saved).
+    /// The editor's component catalog and game modules' components set these; without one, a
+    /// component whose data lacks a field stays raw JSON (`UnresolvedComponents`) when it loads.
+    public static func setDefault(named name: String, _ make: @escaping () -> any Component) {
+        defaults[name] = make
+    }
+
+    /// A default value of the component type registered as `name`, if one was set (`setDefault`).
+    public static func makeDefault(named name: String) -> (any Component)? {
+        defaults[name]?()
+    }
+
+    private static var defaults: [String: () -> any Component] = [:]
+    /// The default makers by name, for decoding off the main actor (`SceneDecodingContext`).
+    package static var defaultMakers: [String: () -> any Component] { defaults }
+
     /// Called when a world first stores `type`. Unlike `register`, a name clash isn't fatal
     /// here (two unrelated modules may both have a `Position`); the first type keeps the
     /// name, and saving the other throws `SceneError.componentNameConflict`.
@@ -52,7 +69,10 @@ public enum ComponentRegistry {
     /// every world). Returns the names that were registered.
     @discardableResult
     public static func unregister(_ names: some Sequence<String>) -> [String] {
-        names.filter { byName.removeValue(forKey: $0) != nil }
+        names.filter {
+            defaults[$0] = nil
+            return byName.removeValue(forKey: $0) != nil
+        }
     }
 
     /// The type registered as `name`, if any.

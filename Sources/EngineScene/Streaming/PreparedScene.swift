@@ -26,6 +26,8 @@ import EngineCore
 /// so decoding can run on any thread.
 public struct ComponentTypeTable: @unchecked Sendable {
     let types: [String: any Component.Type]
+    /// Default values by name (`ComponentRegistry.setDefault`), for fields a file lacks.
+    var defaults: [String: () -> any Component] = [:]
 
     /// The names it knows.
     public var names: [String] { types.keys.sorted() }
@@ -34,7 +36,7 @@ public struct ComponentTypeTable: @unchecked Sendable {
 extension ComponentRegistry {
     /// The registered types right now, for decoding on another thread (`PreparedScene`).
     public static func snapshot() -> ComponentTypeTable {
-        ComponentTypeTable(types: Dictionary(uniqueKeysWithValues: names.map { ($0, type(named: $0)!) }))
+        ComponentTypeTable(types: Dictionary(uniqueKeysWithValues: names.map { ($0, type(named: $0)!) }), defaults: defaultMakers)
     }
 }
 
@@ -66,6 +68,7 @@ public struct PreparedScene: @unchecked Sendable {
             return
         }
         let context = SceneDecodingContext(registry: types.types)
+        context.defaults = types.defaults
         let decoder = SceneCoder.decoder()
         decoder.userInfo[.sceneDecoding] = context
         let file = try decoder.decode(SceneFile.self, from: data)

@@ -234,7 +234,11 @@ public enum GamePlayer {
     /// called): iOS registers it before the app starts, and makes the engine once it has.
     static func prepare(options: Options, registered module: GameModule,
                         openPack: () throws -> AssetPack) throws -> (engine: Engine, game: any Game) {
-        for component in module.components { ComponentRegistry.register(component.type) }
+        for component in module.components {
+            ComponentRegistry.register(component.type)
+            // Fills in fields a scene saved before they existed doesn't have (World.load).
+            ComponentRegistry.setDefault(named: component.type.componentName, component.makeDefault)
+        }
         let pack = try openPack()
         if let warning = packVersionWarning(pack.manifest) { FileHandle.standardError.write(Data((warning + "\n").utf8)) }
         let assets = AssetDatabase(mounting: pack)

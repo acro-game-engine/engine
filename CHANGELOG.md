@@ -9,6 +9,11 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 - `AppMenuItem(inDockMenu:)`: a macOS app menu item that is also in the Dock icon's menu (right-click or hold the icon), as the editor's New Window is.
 - Windows exports on a Mac: `GameExporter` cross-compiles an x86_64 `.exe` with the engine DLLs and the Swift and MSVC runtime DLLs beside it (`WindowsCrossToolchain`). `Scripts/windows-cross-setup.sh` assembles the Swift SDK for Windows once, and `ENGINE_WINDOWS=1` makes the manifests take the Windows layout on a Mac. See docs/WindowsCross.md.
 
+### Fixed
+
+- A scene saved before a component gained a field loads again: synthesized `Decodable` requires every key, so one missing field (`var riding = -1`) used to fail the whole scene. When a component's data lacks a field and the type has a registered default (`ComponentRegistry.setDefault(named:_:)`, which game modules' components and the editor's catalog set), `World.load` and streamed scenes decode it over that default; `World.lastLoadReport.defaultedFields` says which fields were filled in. Data that's wrong rather than missing, or a missing field without a default, still fails the load as before. Hot reload's `ComponentResolveReport` lists defaulted fields too.
+- `GameModuleBuilder.sourcesChangedSinceObjects()`: whether the game's sources changed after its objects were built (the editor builds instead of linking old code when it opens a project).
+
 ## [1.27.2] - 2026-12-17
 
 ### Fixed

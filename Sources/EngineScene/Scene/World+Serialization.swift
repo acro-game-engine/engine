@@ -190,7 +190,9 @@ extension World {
 
         var roots: [Entity] = []
         var unresolvedNames: Set<String> = []
+        var report = ComponentResolveReport()
         for (record, entity) in zip(file.entities, entities) {
+            for (name, fields) in record.defaulted where !fields.isEmpty { report.defaultedFields[name, default: []].formUnion(fields) }
             var unresolved: [String: JSONValue] = [:]
             for (name, value) in record.components {
                 switch value {
@@ -209,9 +211,13 @@ extension World {
                 if let parent { setParent(entity, to: parent) }
             }
         }
+        for (name, fields) in report.defaultedFields.sorted(by: { $0.key < $1.key }) {
+            print("Scene: \(name) had no \(fields.sorted().joined(separator: ", ")) (added since the scene was saved): defaults used")
+        }
         if !unresolvedNames.isEmpty {
             print("Scene: unknown components \(unresolvedNames.sorted().joined(separator: ", ")) kept as UnresolvedComponents")
         }
+        lastLoadReport = report
         propagateTransforms()
         return roots
     }
@@ -280,6 +286,8 @@ package struct SceneFile: Codable {
         var parent: Int?
         var uid: EntityID?
         var components: [String: ComponentValue]
+        /// Per component, the fields the file didn't have that took the type's default values.
+        var defaulted: [String: Set<String>] = [:]
 
         private enum CodingKeys: String, CodingKey { case id, parent, uid, components }
 
@@ -301,7 +309,24 @@ package struct SceneFile: Codable {
             for key in map.allKeys {
                 let name = key.stringValue
                 if let type = context?.registry[name], type.isSerialized {
-                    components[name] = .typed(try Self.decode(type, from: map, forKey: key))
+                    do {
+                        components[name] = .typed(try Self.decode(type, from: map, forKey: key))
+                    } catch DecodingError.keyNotFound(let missing, let errorContext) {
+                        // A field added since the file was saved: synthesized Decodable requires it even
+                        // with a default value. Decode the data over the type's default instead
+                        // (`ComponentRegistry.setDefault`); anything else wrong still fails the load.
+                        let error = DecodingError.keyNotFound(missing, errorContext)
+                        let raw = try map.decode(JSONValue.self, forKey: key)
+                        guard let made = context?.defaults[name]?(),
+                              case .object(let base)? = try? JSONValue.encoding(AnyComponent(made)), case .object(let fields) = raw
+                        else { throw error }
+                        let nested = SceneCoder.decoder()
+                        nested.userInfo = decoder.userInfo
+                        guard let component = try? Self.decode(type, from: SceneCoder.encoder().encode(JSONValue.object(base).merging(raw)), with: nested)
+                        else { throw error }
+                        components[name] = .typed(component)
+                        defaulted[name] = Set(base.keys).subtracting(fields.keys)
+                    }
                 } else {
                     components[name] = .raw(try map.decode(JSONValue.self, forKey: key))
                 }
@@ -326,6 +351,10 @@ package struct SceneFile: Codable {
             _: C.Type, from container: KeyedDecodingContainer<JSONKey>, forKey key: JSONKey
         ) throws -> any Component {
             try container.decode(C.self, forKey: key)
+        }
+
+        private static func decode<C: Component>(_: C.Type, from data: Data, with decoder: JSONDecoder) throws -> any Component {
+            try decoder.decode(C.self, from: data)
         }
     }
 
@@ -406,6 +435,8 @@ final class SceneDecodingContext: @unchecked Sendable {
     let reusable: [Entity]
     let nextIndex: UInt32
     let registry: [String: any Component.Type]
+    /// Default values by component name (`ComponentRegistry.setDefault`), for fields a file lacks.
+    var defaults: [String: () -> any Component] = [:]
     /// The largest id an entity reference used, checked against the entity count after
     /// decoding (references may point forward, so it can't be checked while decoding).
     var maxReferencedID = -1
@@ -416,6 +447,7 @@ final class SceneDecodingContext: @unchecked Sendable {
         self.reusable = reusable
         self.nextIndex = nextIndex
         registry = Dictionary(uniqueKeysWithValues: ComponentRegistry.names.map { ($0, ComponentRegistry.type(named: $0)!) })
+        defaults = ComponentRegistry.defaultMakers
     }
 
     /// For decoding without a world (`PreparedScene`): entity references aren't bound to anything.

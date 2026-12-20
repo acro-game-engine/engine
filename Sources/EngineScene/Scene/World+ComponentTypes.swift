@@ -25,6 +25,9 @@ public struct ComponentResolveReport: Equatable, Sendable {
     public var resolved = 0
     /// Per component name: fields that were reset to the default because their data didn't decode.
     public var resetFields: [String: Set<String>] = [:]
+    /// Per component name: fields the data didn't have, which took the default's value (the
+    /// type gained them since the data was written).
+    public var defaultedFields: [String: Set<String>] = [:]
     /// Per component name: why it couldn't be decoded (it stays raw JSON).
     public var failures: [String: String] = [:]
     /// Names still unresolved afterwards: not registered, or failed.
@@ -97,6 +100,10 @@ extension World {
                     remaining[name] = nil
                     report.resolved += 1
                     if !reset.isEmpty { report.resetFields[name, default: []].formUnion(reset) }
+                    if case .object(let base)?? = baseJSON[name], case .object(let fields) = raw {
+                        let missing = Set(base.keys).subtracting(fields.keys)
+                        if !missing.isEmpty { report.defaultedFields[name, default: []].formUnion(missing) }
+                    }
                 case .failure(let error):
                     if report.failures[name] == nil { report.failures[name] = Self.describe(error) }
                 }

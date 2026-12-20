@@ -16,6 +16,27 @@ struct GameModuleBinFolderTests {
         try Data().write(to: url)
     }
 
+    /// Project open links the built objects only when no source is newer (bug 2026-12-18 #1).
+    @Test func sourcesNewerThanTheObjectsMeanTheyAreStale() throws {
+        let package = try makePackage()
+        defer { try? FileManager.default.removeItem(at: package) }
+        let object = package.appendingPathComponent(".build/release/Game.build/main.swift.o")
+        let source = package.appendingPathComponent("Sources/Game/Scripts/Player.swift")
+        try touch(object)
+        try touch(source)
+        let builder = GameModuleBuilder(packageURL: package, target: "Game", configuration: "release")
+        func setDate(_ url: URL, _ seconds: TimeInterval) throws {
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: seconds)], ofItemAtPath: url.path)
+        }
+        try setDate(source, -120)
+        try setDate(object, -60)
+        #expect(!builder.sourcesChangedSinceObjects())
+        try setDate(source, -10)  // edited after the build (a nested folder too)
+        #expect(builder.sourcesChangedSinceObjects())
+        // No objects at all: nothing to link.
+        #expect(GameModuleBuilder(packageURL: package, target: "Other", configuration: "release").sourcesChangedSinceObjects())
+    }
+
     @Test func findsObjectsInTripleFolderWhenStandardFolderIsMissing() throws {
         let package = try makePackage()
         defer { try? FileManager.default.removeItem(at: package) }
