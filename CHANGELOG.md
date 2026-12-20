@@ -4,6 +4,12 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.33.1] - 2026-12-20
+
+### Fixed
+
+- The crash reporter builds on Linux again: 1.33.0's faulting-instruction frame used `si_addr`, `REG_RIP` and `dladdr`, which glibc only declares with `_GNU_SOURCE`. Linux now reads the fault address from the `siginfo_t` union, the instruction pointer by register index, and looks `dladdr` up at run time.
+
 ## [1.33.0] - 2026-12-20
 
 ### Added
