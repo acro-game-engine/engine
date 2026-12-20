@@ -10,6 +10,7 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 - `UITheme.tooltipHideAfter` (8 s): a tooltip goes away after that long and stays hidden until the pointer leaves its widget.
 - `PropertyGrid.showsComponentHeaders`: off shows a component's fields without its header (a grid under a header of its own).
 - `PropertyGrid.title(ofName:)` and `PropertyGrid.acronyms`; `ColorSwatch.hexTextColor(on:)`; `TooltipLayout.frame(size:pointer:anchor:viewport:)`.
+- `FieldHints.componentLabels` (and `FieldHints.minMax(range:step:tooltip:)`), `VectorField.componentLabels`: a vector whose components aren't axes shows its own labels ("Min" / "Max", "Root" / "Tip") instead of X / Y / Z / W. `ParticleEmitter` and `VFXEmitter` `lifetime`, `speed` and `size` read Min / Max, `GroomBuild.thickness` Root / Tip.
 
 ### Changed
 

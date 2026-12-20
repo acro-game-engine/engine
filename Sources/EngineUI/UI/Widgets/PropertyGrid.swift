@@ -40,7 +40,7 @@ public struct PropertyEdit: Equatable, Sendable {
 /// | `bool` | `Checkbox` |
 /// | `int` / `float` | `NumberField` (range / step hints; with `usesSlidersForRanges`, a `Slider` beside it when a finite range is hinted) |
 /// | `string` | `TextField` (commits on Enter or focus loss, Esc reverts); a `Dropdown` when `stringChoices` lists options for the field (for an optional, nil or "" shows as the "" option and picking "" sets nil); a `PickerField` that opens a dialog when `stringPicker` gives one (e.g. mesh / material keys) |
-/// | `vec2` / `vec3` / `vec4` | `VectorField`; `vec3` / `vec4` with the `color` hint: `ColorSwatch` (linear RGB, or sRGB with the `srgb` hint; opens a `ColorPicker`; alpha is kept; HDR values above 1 are clamped by the picker) |
+/// | `vec2` / `vec3` / `vec4` | `VectorField`; `vec3` / `vec4` with the `color` hint: `ColorSwatch` (linear RGB, or sRGB with the `srgb` hint; opens a `ColorPicker`; alpha is kept; HDR values above 1 are clamped by the picker); `componentLabels` names the components instead of X, Y, Z, W ("Min", "Max") |
 /// | `quat` | `VectorField` of Euler degrees (`Quat.eulerDegrees`) |
 /// | `enumeration` | `Dropdown` |
 /// | `entity` | a read-only label with the entity's name (`entityName`) or index. A picker is future work |
@@ -561,6 +561,7 @@ public final class PropertyGrid: Stack {
             let vector = VectorField(count: count, values: values, range: field.hints.range, step: field.hints.step ?? 0, name: name)
             // Euler degrees step by one, shown with the same decimals as the other vectors.
             if kind == .quat { vector.step = 1 }
+            if let labels = field.hints.componentLabels { vector.componentLabels = labels }
             vector.onEditBegan = { [weak self, weak b] _ in if let self, let b { self.beginEdit(b) } }
             vector.onChange = { [weak self, weak b] v in if let self, let b { self.changeEdit(b, Self.vectorValue(kind, v)) } }
             vector.onEditEnded = { [weak self, weak b] _, end in if let self, let b { self.endEdit(b, Self.vectorValue(kind, end)) } }

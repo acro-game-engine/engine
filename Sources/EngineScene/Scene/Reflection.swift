@@ -130,9 +130,13 @@ public struct FieldHints: Equatable, Sendable {
     public var displayName: String?
     /// Help text.
     public var tooltip: String?
+    /// Labels for a vector's components instead of X, Y, Z, W: `["Min", "Max"]` for a random
+    /// range, `["Root", "Tip"]` for a value along a strand.
+    public var componentLabels: [String]?
 
     public init(range: ClosedRange<Double>? = nil, step: Double? = nil, readOnly: Bool = false, hidden: Bool = false,
-                color: Bool = false, srgb: Bool = false, displayName: String? = nil, tooltip: String? = nil) {
+                color: Bool = false, srgb: Bool = false, displayName: String? = nil, tooltip: String? = nil,
+                componentLabels: [String]? = nil) {
         self.range = range
         self.step = step
         self.readOnly = readOnly
@@ -141,6 +145,12 @@ public struct FieldHints: Equatable, Sendable {
         self.srgb = srgb
         self.displayName = displayName
         self.tooltip = tooltip
+        self.componentLabels = componentLabels
+    }
+
+    /// A random `vec2` range: its components labelled Min and Max.
+    public static func minMax(range: ClosedRange<Double>? = nil, step: Double? = nil, tooltip: String? = nil) -> FieldHints {
+        FieldHints(range: range, step: step, tooltip: tooltip, componentLabels: ["Min", "Max"])
     }
 }
 
