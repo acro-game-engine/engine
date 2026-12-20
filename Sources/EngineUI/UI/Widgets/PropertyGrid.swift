@@ -120,10 +120,17 @@ public final class PropertyGrid: Stack {
     public var showsDerivedComponents = false { didSet { rebuild(); refresh() } }
     /// Use a slider next to the number for fields with a finite `range` hint.
     public var usesSlidersForRanges = false
-    /// Width of the label column of a top-level field, in points.
-    public var labelWidth: Float = 140
+    /// Widest the label column of a top-level field gets, in points (a wide grid gives the rest
+    /// to the editors).
+    public var labelWidth: Float = 140 { didSet { setNeedsLayout() } }
     /// Narrowest the label column gets when the grid is too narrow for `labelWidth` and the editors.
-    public var minLabelWidth: Float = 56
+    public var minLabelWidth: Float = 56 { didSet { setNeedsLayout() } }
+    /// The label column's share of a row's width while that is under `labelWidth`: the column
+    /// follows the grid's width (larger UI scales, narrow panels) instead of squeezing the editors.
+    public var labelFraction: Float = 0.4 { didSet { setNeedsLayout() } }
+    /// Width the editors keep before the label column goes under its share (down to
+    /// `minLabelWidth`): labels ellipsize before values do.
+    public var minValueWidth: Float = 120 { didSet { setNeedsLayout() } }
     /// Indentation per nesting level, in points.
     public var indentWidth: Float = 14
     /// Elements of an array shown (the rest are counted in the title).
@@ -367,22 +374,24 @@ public final class PropertyGrid: Stack {
         let label = FieldLabel(Self.title(of: field), tooltip: field.hints.tooltip)
         // The field's title names its editor for introspection ("Position", then "Position X").
         editor.accessibilityLabel = label.text
-        label.style.width = max(40, labelWidth - Float(depth) * indentWidth)
-        if fillsWidth {
-            editor.style.grow = 1
-            editor.style.width = 0
-            // In a narrow grid the label column gives way (down to `minLabelWidth`, ellipsized with
-            // its full title as tooltip) before the editor gets too small to show its value.
-            label.style.shrink = 1
-            label.style.minWidth = min(minLabelWidth, label.style.width ?? minLabelWidth)
-            if editor.style.minWidth == 0 {
-                editor.style.minWidth = (editor as? VectorField).map { Float($0.fields.count) * 32 + Float($0.fields.count - 1) * 4 } ?? 72
-            }
+        if fillsWidth, editor.style.minWidth == 0 {
+            editor.style.minWidth = (editor as? VectorField).map { Float($0.fields.count) * 32 + Float($0.fields.count - 1) * 4 } ?? 72
         }
         if readOnly { editor.isEnabled = false }
-        let row = HStack(spacing: 6, padding: EdgeInsets(left: Float(depth) * indentWidth), name: "row.\(name)", [label, editor])
+        let row = FieldRow(label: label, editor: editor, fillsWidth: fillsWidth, depth: depth, grid: self, name: "row.\(name)")
+        row.padding = EdgeInsets(left: Float(depth) * indentWidth)
         row.style.minHeight = 24
         return row
+    }
+
+    /// The label column's width for a row `width` points wide (its indentation included) at
+    /// nesting `depth`: `labelFraction` of the row, between `minLabelWidth` and `labelWidth`,
+    /// and narrower (down to `minLabelWidth`) while the editors would get under `minValueWidth`.
+    /// Deeper rows' labels are an indentation narrower, so every editor starts at the same x.
+    public func labelColumnWidth(rowWidth width: Float, depth: Int = 0) -> Float {
+        var column = min(labelWidth, max(minLabelWidth, width * labelFraction))
+        column = min(column, max(minLabelWidth, width - FieldRow.spacing - minValueWidth))
+        return max(40, column - Float(depth) * indentWidth)
     }
 
     private static func number(_ value: FieldValue?) -> Double? {
@@ -765,6 +774,61 @@ final class GridHeader: Widget {
             let color = hovered ? theme.textColor : theme.secondaryTextColor
             list.drawLine(from: center + Vec2(-3.5, -3.5), to: center + Vec2(3.5, 3.5), width: theme.iconStrokeWidth, color: color, cap: .round)
             list.drawLine(from: center + Vec2(3.5, -3.5), to: center + Vec2(-3.5, 3.5), width: theme.iconStrokeWidth, color: color, cap: .round)
+        }
+    }
+}
+
+/// A field's row: its label in the grid's label column (`PropertyGrid.labelColumnWidth`, which
+/// follows the row's width), then its editor, stretched over the rest of the row when it
+/// `fillsWidth` (never under its `minWidth`) or at its own width.
+final class FieldRow: Widget {
+    static let spacing: Float = 6
+    let label: FieldLabel
+    let editor: Widget
+    let fillsWidth: Bool
+    let depth: Int
+    private weak var grid: PropertyGrid?
+
+    init(label: FieldLabel, editor: Widget, fillsWidth: Bool, depth: Int, grid: PropertyGrid, name: String) {
+        self.label = label
+        self.editor = editor
+        self.fillsWidth = fillsWidth
+        self.depth = depth
+        self.grid = grid
+        super.init(name: name)
+        addChildren([label, editor])
+    }
+
+    /// The label's width in a row `width` points wide (padding included).
+    private func labelWidth(rowWidth width: Float?) -> Float {
+        guard let grid else { return 140 }
+        let rowWidth = width ?? (grid.labelWidth / grid.labelFraction)
+        return grid.labelColumnWidth(rowWidth: rowWidth, depth: depth)
+    }
+
+    private func editorWidth(content: Float, label: Float) -> Float {
+        let natural = editor.measure(width: nil).x
+        return fillsWidth ? max(editor.style.minWidth, content - label - Self.spacing) : min(natural, max(0, content - label - Self.spacing))
+    }
+
+    override func measureContent(width: Float?) -> Vec2 {
+        let labelWidth = labelWidth(rowWidth: width.map { $0 + padding.horizontal })
+        let editorWidth = width.map { editorWidth(content: $0, label: labelWidth) }
+            ?? (fillsWidth ? editor.style.minWidth : editor.measure(width: nil).x)
+        let height = max(label.measure(width: labelWidth).y, editor.isHidden ? 0 : editor.measure(width: editorWidth).y)
+        return Vec2(labelWidth + Self.spacing + editorWidth, height)
+    }
+
+    override func layoutChildren() {
+        let content = contentRect
+        let labelWidth = labelWidth(rowWidth: frame.width)
+        func place(_ widget: Widget, x: Float, width: Float) {
+            let height = min(widget.measure(width: width).y, content.height)
+            widget.layout(in: UIRect(x: x, y: content.y + (content.height - height) / 2, width: width, height: height))
+        }
+        place(label, x: content.x, width: labelWidth)
+        if !editor.isHidden {
+            place(editor, x: content.x + labelWidth + Self.spacing, width: editorWidth(content: content.width, label: labelWidth))
         }
     }
 }

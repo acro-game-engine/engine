@@ -4,6 +4,10 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Changed
+
+- `PropertyGrid`'s label column follows the grid's width: `labelFraction` (default 0.4) of a row, at most `labelWidth`, narrower while the editors would get under `minValueWidth` (default 120) and never under `minLabelWidth`; `labelColumnWidth(rowWidth:depth:)` gives it. At larger UI scales and in narrow panels the value fields keep room for their values and the labels ellipsize first (they kept `labelWidth` and squeezed the editors to "X…" before).
+
 ## [1.30.0] - 2026-12-19
 
 ### Added
