@@ -4,6 +4,8 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.32.0] - 2026-12-20
+
 ### Added
 
 - `GameModuleBundle`: a relocatable copy of the engine's compiled modules for installed editors (`EngineModules`: every Swift module `import Engine` loads, found with `swiftc -scan-dependencies`, and the C modules' maps rewritten to relative paths with the headers they read, plus `modules.json`). `GameModuleBundle.write(from:to:)` makes it from a build; `GameModuleHost.current` finds it (`EngineModules` beside the executable, or in the app's `Contents/Resources`) before the executable's own folder, and `GameModuleHost.at` / `bundled(at:)` read one. An installed editor compiles game code against it without an engine checkout.
