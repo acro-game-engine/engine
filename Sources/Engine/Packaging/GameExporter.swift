@@ -43,8 +43,11 @@ import EngineGameUI
 // target of its own, and has one executable whose `main.swift` calls the module's entry
 // point directly (GamePlayer.swift). `swift build -c release` there links Engine, the game
 // and the C libraries into one executable; nothing is loaded at run time, the linker can
-// dead-strip, and there is no Engine/module mismatch to check. The package's `.build` stays,
-// so the next export only recompiles what changed (the first one builds Engine in release).
+// dead-strip, and there is no Engine/module mismatch to check. The build's scratch folder is
+// shared by every project (EngineBuildCache.swift: one per engine, toolchain, platform,
+// architecture and configuration, in the user's cache folder), so the engine is compiled once
+// and every later export, of any project, compiles only the game module and main.swift.
+// (`ACRO_ENGINE_CACHE=off` or `engineCache: false`: the package's own `.build`, as before.)
 // Limits: the game target may depend only on Engine (and must live in `Sources/<Target>`);
 // it can't have resources of its own yet.
 
@@ -143,6 +146,10 @@ public struct GameExportOptions: Equatable, Sendable, Codable {
     public var ios: IOSExportOptions?
     /// Android: APK or AAB, SDK levels, signing (`build.android`; GameExporterAndroid.swift).
     public var android: AndroidExportOptions?
+    /// Build in the shared engine build cache (EngineBuildCache.swift). nil or true: yes, unless
+    /// `ACRO_ENGINE_CACHE=off`; false: in the generated package's own `.build` (the engine is
+    /// compiled for this project). Docker builds never use it.
+    public var engineCache: Bool?
 
     /// The cook target's platform: what the export builds.
     public var platform: CookPlatform { cook.target.platform }
@@ -184,6 +191,12 @@ public struct GameExportReport: Codable, Equatable, Sendable {
     public var totalBytes: Int
     /// How the game code is linked ("static": one executable).
     public var linking: String
+    /// The shared engine build cache: "cached" (only the game was compiled), "building" (the
+    /// engine's first build for this target), "updating" (the engine changed: what changed was
+    /// rebuilt), "off" (built in the player package's `.build`); nil for Docker builds.
+    public var engineCache: String?
+    /// The modules the build compiled (the engine's are missing when they were cached).
+    public var compiledModules: [String]?
     /// Web: the `.wasm` compressed with gzip -9 and brotli (what a server sends with compression on), when those tools exist.
     public var wasmGzipBytes: Int?
     public var wasmBrotliBytes: Int?
@@ -279,6 +292,8 @@ public struct GameExporter: Sendable {
     /// Web with more than one texture family: a plan per family (`options.textureFamilies`, in
     /// that order; `cookPlan` is the first's). Empty: `cookPlan` alone.
     var familyCookPlans: [CookPlan] = []
+    /// The engine build cache's entry this export builds in, while `run` holds it (EngineBuildCache).
+    var engineLease: EngineBuildCache.Lease?
 
     /// Prepares an export from a scanned database (the cook plan is taken now).
     @MainActor
@@ -832,10 +847,14 @@ public struct GameExporter: Sendable {
 
     /// The flags that pick the build's products folder (shared by `buildCommand` and `--show-bin-path`).
     var buildFlags: [String] {
-        if options.platform == .web { return ["--swift-sdk", WebToolchain.find().sdk] }
-        var flags = ["-c", options.configuration.rawValue]
         // `ACRO_BUILD_JOBS=4`: fewer parallel compile jobs (machines with little memory).
-        if let jobs = ProcessInfo.processInfo.environment["ACRO_BUILD_JOBS"].flatMap(Int.init), jobs > 0 { flags += ["-j", String(jobs)] }
+        let jobs = ProcessInfo.processInfo.environment["ACRO_BUILD_JOBS"].flatMap(Int.init).flatMap { $0 > 0 ? ["-j", String($0)] : nil } ?? []
+        if options.platform == .web {
+            // `swift package <flags> js`: the configuration goes after `js` (buildCommand).
+            let flags = ["--swift-sdk", WebToolchain.find().sdk] + jobs
+            return flags + (engineLease.map { ["--scratch-path", $0.scratch.path] + Self.cacheBuildSystemFlags(adding: flags) } ?? [])
+        }
+        var flags = ["-c", options.configuration.rawValue] + jobs
         switch options.cook.target.platform {
         case .macos:
             // Always explicit, so an x86_64 export doesn't reuse (or overwrite) the native products.
@@ -855,15 +874,130 @@ public struct GameExporter: Sendable {
         case .windows, .web:
             break
         }
+        if let lease = engineLease { flags += ["--scratch-path", lease.scratch.path] + Self.cacheBuildSystemFlags(adding: flags) }
         return flags
     }
 
-    /// Cooks, builds and lays out the game. Blocks for seconds (minutes the first time, when
-    /// Engine is built in release); run it off the main thread.
+    /// The build system for builds in the shared engine cache: SwiftPM's native one. The default one
+    /// (swift-build, Swift 6.4) recompiles every Swift module of the engine when the scratch folder's
+    /// root package changes (another project's player), so the cache would save nothing; the native
+    /// one keeps them (measured: 8 s for the second project, 2 s switching back). Nothing when `flags`
+    /// already pick one (Windows on a Mac).
+    static func cacheBuildSystemFlags(adding flags: [String]) -> [String] {
+        flags.contains("--build-system") ? [] : ["--build-system", "native"]
+    }
+
+    /// SwiftPM's scratch folder for the build: the engine cache entry's, else the player package's `.build`.
+    var scratchFolder: URL { engineLease?.scratch ?? playerPackage.appendingPathComponent(".build", isDirectory: true) }
+
+    /// Whether this export builds in the shared engine build cache: macOS, Linux, Windows (also
+    /// cross-compiled on a Mac) and the web; not iOS and Android (their builds keep the default build
+    /// system, which can't share a scratch folder between projects: see `cacheBuildSystemFlags`), not
+    /// in Docker, not with `options.engineCache == false` or `ACRO_ENGINE_CACHE=off`.
+    var usesEngineCache: Bool {
+        options.engineCache != false && !options.useDocker && !options.platform.isMobile && EngineBuildCache.root() != nil
+    }
+
+    /// The engine build cache's key for this export (runs `swift --version`; EngineBuildCache.Key).
+    func engineCacheKey(environment: [String: String] = ProcessInfo.processInfo.environment) -> EngineBuildCache.Key {
+        var exporter = self
+        exporter.engineLease = nil
+        var flags: [String] = []
+        var rest = exporter.buildFlags[...]
+        while let flag = rest.popFirst() {
+            if flag == "-j" || flag == "--scratch-path" { _ = rest.popFirst(); continue }
+            flags.append(flag)
+        }
+        flags += Self.cacheBuildSystemFlags(adding: flags)
+        // What the manifests see: the build's settings over the inherited ones.
+        var layout: [String: String] = [:]
+        for name in EngineBuildCache.layoutVariables { if let value = environment[name] { layout[name] = value } }
+        for setting in buildEnvironment {
+            guard let equals = setting.firstIndex(of: "=") else { continue }
+            layout[String(setting[..<equals])] = String(setting[setting.index(after: equals)...])
+        }
+        let swift = buildCommand[0]
+        let version = GameModuleBuilder.run(buildEnvironment + [swift, "--version"], in: options.enginePackage)
+        let toolchain = version.output.split(whereSeparator: \.isNewline)
+            .filter { !$0.hasPrefix("Target:") && !$0.contains("warning") }.joined(separator: "\n")
+        var sdk = ""
+        switch options.platform {
+        case .macos where CookPlatform.current == .macos:
+            sdk = "macosx " + GameModuleBuilder.run(["xcrun", "--sdk", "macosx", "--show-sdk-version"], in: options.enginePackage).output
+        case .ios:
+            let name = (options.ios?.target ?? .simulator) == .simulator ? "iphonesimulator" : "iphoneos"
+            sdk = name + " " + GameModuleBuilder.run(["xcrun", "--sdk", name, "--show-sdk-version"], in: options.enginePackage).output
+        case .windows where crossCompilesWindows:
+            let root = WindowsCrossToolchain.find().root
+            sdk = "windows " + ((try? String(contentsOf: root.appendingPathComponent("swift-version"), encoding: .utf8)) ?? "") + " " + root.path
+        default:
+            break
+        }
+        let variant = [options.server ? "server" : nil, options.platform == .ios ? (options.ios?.target ?? .simulator).rawValue : nil]
+            .compactMap { $0 }.joined(separator: "-")
+        let engine = options.enginePackage.standardizedFileURL
+        return EngineBuildCache.Key(platform: options.platform.rawValue,
+                                    architecture: options.platform == .web ? "wasm32" : options.architecture.rawValue,
+                                    configuration: options.configuration.rawValue, variant: variant, enginePath: engine.path,
+                                    engineVersion: EngineBuildCache.engineVersion(of: engine),
+                                    engineSources: EngineBuildCache.sourceHash(of: engine),
+                                    toolchain: toolchain.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    sdk: sdk.trimmingCharacters(in: .whitespacesAndNewlines), flags: flags,
+                                    layout: layout.map { "\($0.key)=\($0.value)" }.sorted())
+    }
+
+    /// Takes this export's engine cache entry (nil: the cache isn't used) and says what the build will do.
+    func acquireEngineCache(progress: (@Sendable (String) -> Void)?) throws -> EngineBuildCache.Lease? {
+        guard !options.useDocker else { return nil }
+        guard usesEngineCache, let root = EngineBuildCache.root() else {
+            let why = options.platform.isMobile ? "for \(options.platform.title) (not cached yet)"
+                : options.engineCache == false ? "for this export" : "(\(EngineBuildCache.environmentKey)=off)"
+            progress?("Engine cache off \(why): the engine builds in \(playerPackage.path)/.build")
+            return nil
+        }
+        let key = engineCacheKey()
+        let lease = try EngineBuildCache.acquire(key: key, root: root, progress: progress.map { report in { report($0) } })
+        lease.preparePackage(playerPackage, engine: options.enginePackage)
+        switch lease.state {
+        case .cached:
+            progress?("Engine: cached (\(key.title), Acro \(key.engineVersion)): compiling only \(options.gameTarget) and the player "
+                      + "(\(lease.entry.path))")
+        case .building:
+            progress?("Building engine (first time for \(key.title), Acro \(key.engineVersion): minutes; later exports of any "
+                      + "project reuse it from \(lease.entry.path))")
+        case .updating:
+            progress?("Engine: its sources changed since the cached build for \(key.title): rebuilding what changed (\(lease.entry.path))")
+        }
+        return lease
+    }
+
+    /// After a successful build: marks the cache entry built, and says which modules were compiled.
+    func finishEngineBuild(since start: Date, progress: (@Sendable (String) -> Void)?) -> [String] {
+        engineLease?.markBuilt(package: playerPackage)
+        let modules = EngineBuildCache.compiledModules(in: scratchFolder, since: start.addingTimeInterval(-1))
+        let own: Set<String> = [options.gameTarget, playerTarget]
+        let others = modules.filter { !own.contains($0) }
+        if modules.isEmpty {
+            progress?("Compiled nothing (up to date)")
+        } else if others.isEmpty {
+            progress?("Compiled \(modules.joined(separator: ", ")) (the engine was up to date)")
+        } else {
+            let names = others.prefix(12).joined(separator: ", ") + (others.count > 12 ? ", …" : "")
+            progress?("Compiled \(modules.count) modules (\(names)\(own.intersection(modules).isEmpty ? "" : " and the game's"))")
+        }
+        return modules
+    }
+
+    /// `engineLease`'s state for the report ("off" without the cache, nil in Docker).
+    var engineCacheState: String? {
+        options.useDocker ? nil : engineLease?.state.rawValue ?? "off"
+    }
+
+    /// Cooks, builds and lays out the game. Blocks for seconds (minutes the first time the engine
+    /// is built for the target, on this machine: EngineBuildCache); run it off the main thread.
     public func run(progress: (@Sendable (String) -> Void)? = nil) throws -> GameExportReport {
         let start = Date()
         let fm = FileManager.default
-        let app = outputURL
         let staging = options.output.appendingPathComponent(".\(options.name)-export", isDirectory: true)
         try? fm.removeItem(at: staging)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -882,10 +1016,21 @@ public struct GameExporter: Sendable {
             if cooks.isEmpty { for warning in cook.warnings { progress?("Warning: \(warning)") } }
             cooks.append(cook)
         }
-        let cook = cooks[0]
 
-        // 2. Build the player.
+        // 2. Build the player, in the shared engine build cache's entry (EngineBuildCache.swift): held
+        // until the products are copied out.
         try writePlayerPackage()
+        var exporter = self
+        exporter.engineLease = try acquireEngineCache(progress: progress)
+        defer { exporter.engineLease?.release() }
+        return try exporter.buildAndLayOut(cooks: cooks, staging: staging, start: start, progress: progress)
+    }
+
+    /// `run` from the build on, with `engineLease` taken.
+    func buildAndLayOut(cooks: [CookReport], staging: URL, start: Date, progress: (@Sendable (String) -> Void)?) throws -> GameExportReport {
+        let fm = FileManager.default
+        let app = outputURL
+        let cook = cooks[0]
         if options.platform == .web {
             let sources = options.gamePackage.appendingPathComponent("Sources/\(options.gameTarget)", isDirectory: true)
             if !options.sceneOnly, Self.importsFullFoundation(sourcesIn: sources) {
@@ -977,6 +1122,8 @@ public struct GameExporter: Sendable {
         var report = GameExportReport(outputPath: app.path, executablePath: executableURL.path, packPath: pack.path, cook: cook,
                                       buildSeconds: built.seconds, totalSeconds: 0, executableBytes: Self.size(of: executableURL),
                                       totalBytes: Self.size(of: app), linking: "static")
+        report.engineCache = engineCacheState
+        report.compiledModules = built.compiledModules
         report.cook.packPath = pack.path
         report.totalSeconds = Date().timeIntervalSince(start)
         progress?(report.summary)
@@ -990,6 +1137,8 @@ public struct GameExporter: Sendable {
         /// A folder with the shared libraries for `lib/`, already collected (nil: collect them with `ldd`).
         var libraries: URL?
         var seconds: Double
+        /// The modules the build compiled (nil: not known, Docker).
+        var compiledModules: [String]? = nil
     }
 
     /// The executable file extension for the export's platform (".exe" on Windows).
@@ -1009,19 +1158,21 @@ public struct GameExporter: Sendable {
     func buildNatively(progress: (@Sendable (String) -> Void)?) throws -> BuiltPlayer {
         progress?("Building \(options.gameTarget) with Engine (\(options.configuration.rawValue), \(options.architecture.rawValue)) "
                   + "(in \(playerPackage.path): \(buildCommand.joined(separator: " ")))")
+        let started = Date()
         let build = GameModuleBuilder.run(buildEnvironment + buildCommand, in: playerPackage)
         guard build.succeeded else { throw GameExportError.buildFailed(build.output) }
         progress?(String(format: "Built in %.1f s", build.seconds))
         let binPath = GameModuleBuilder.run(buildEnvironment + [buildCommand[0], "build"] + buildFlags + ["--show-bin-path"], in: playerPackage)
         let shown = Self.lastAbsolutePath(in: binPath.output)
         let shownBin = binPath.succeeded ? shown.map { URL(fileURLWithPath: $0, isDirectory: true) } : nil
-        let bin = (shownBin ?? playerPackage.appendingPathComponent(".build/\(options.configuration.rawValue)", isDirectory: true))
+        let bin = (shownBin ?? scratchFolder.appendingPathComponent(options.configuration.rawValue, isDirectory: true))
             .resolvingSymlinksInPath()
         let executable = bin.appendingPathComponent(playerTarget + executableSuffix)
         guard FileManager.default.fileExists(atPath: executable.path) else { throw GameExportError.missingProduct(executable.path) }
+        let modules = finishEngineBuild(since: started, progress: progress)
         let bundles = ((try? FileManager.default.contentsOfDirectory(atPath: bin.path)) ?? [])
             .filter { $0.hasSuffix(".bundle") || $0.hasSuffix(".resources") }.sorted().map { bin.appendingPathComponent($0) }
-        return BuiltPlayer(executable: executable, bundles: bundles, libraries: nil, seconds: build.seconds)
+        return BuiltPlayer(executable: executable, bundles: bundles, libraries: nil, seconds: build.seconds, compiledModules: modules)
     }
 
     /// The DLLs a Windows export carries next to its .exe, as `Scripts/package-release.ps1` does

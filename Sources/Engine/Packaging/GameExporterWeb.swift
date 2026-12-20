@@ -338,14 +338,16 @@ extension GameExporter {
 
         progress?("Building \(options.gameTarget) with Engine for WebAssembly (\(options.configuration.rawValue)) "
                   + "(in \(playerPackage.path): \((buildEnvironment + buildCommand).joined(separator: " ")))")
+        let started = Date()
         let build = GameModuleBuilder.run(buildEnvironment + buildCommand, in: playerPackage)
         guard build.succeeded else { throw GameExportError.buildFailed(build.output) }
         progress?(String(format: "Built and packaged in %.1f s", build.seconds))
-        let packaged = playerPackage.appendingPathComponent(".build/plugins/PackageToJS/outputs/Package", isDirectory: true)
+        let packaged = scratchFolder.appendingPathComponent("plugins/PackageToJS/outputs/Package", isDirectory: true)
         let wasmName = "\(playerTarget).wasm"
         guard fm.fileExists(atPath: packaged.appendingPathComponent(wasmName).path) else {
             throw GameExportError.missingProduct(packaged.appendingPathComponent(wasmName).path)
         }
+        let modules = finishEngineBuild(since: started, progress: progress)
 
         let shim = try webWASIShim(packaged: packaged, toolchain: toolchain, progress: progress)
         let inputs = WebSiteInputs(page: options.enginePackage.appendingPathComponent("Web", isDirectory: true), packaged: packaged,
@@ -358,6 +360,8 @@ extension GameExporter {
         let engineFiles = try Self.assembleWebSite(at: site, inputs: inputs, wasmName: wasmName, packName: "\(options.name).pack",
                                                    gameName: options.name, renderer: renderer, orientation: options.webOrientation)
         progress?("Engine resources: \(engineFiles.count) files (WGSL and GLSL ES shaders, fonts); renderer \(renderer.rawValue)")
+        // Copied out of the shared engine cache entry: other exports may build in it now.
+        engineLease?.release()
 
         let wasm = site.appendingPathComponent("app/\(wasmName)")
         var optimizeSeconds = 0.0
@@ -389,6 +393,8 @@ extension GameExporter {
                                       packPath: site.appendingPathComponent(packFiles[0]).path, cook: cook,
                                       buildSeconds: build.seconds + optimizeSeconds, totalSeconds: 0, executableBytes: Self.size(of: wasm),
                                       totalBytes: Self.size(of: site), linking: "static")
+        report.engineCache = engineCacheState
+        report.compiledModules = modules
         if options.configuration == .release {
             // What a host serves with compression on (brotli at its best quality, as for precompressed files: 2-3 min).
             if toolchain.brotli != nil { progress?("Measuring the compressed sizes (gzip -9, brotli -q 11)") }
@@ -443,7 +449,7 @@ extension GameExporter {
             throw GameExportError.missingProduct(packaged.appendingPathComponent("package.json").path + " (with @bjorn3/browser_wasi_shim)")
         }
         let module = "node_modules/@bjorn3/browser_wasi_shim"
-        let cache = playerPackage.appendingPathComponent(".build/web-deps/browser_wasi_shim-\(version)", isDirectory: true)
+        let cache = scratchFolder.appendingPathComponent("web-deps/browser_wasi_shim-\(version)", isDirectory: true)
         let candidates = [cache, options.enginePackage.appendingPathComponent(".build-wasm/web-deps/browser_wasi_shim-\(version)"),
                           URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".acro-webtools")]
             .map { $0.appendingPathComponent(module, isDirectory: true) }

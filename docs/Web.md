@@ -76,7 +76,8 @@ The same export without the dialog:
   ```
 
 The first export of each configuration compiles the engine for WebAssembly, which takes many
-minutes (more than ten for Debug on a laptop). Later exports rebuild only what changed.
+minutes (more than ten for Debug on a laptop). It's cached for every project (see
+[EngineCache.md](EngineCache.md)): later exports, of this project or any other, compile only the game.
 
 ## Running from the editor
 
