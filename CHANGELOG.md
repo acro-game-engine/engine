@@ -4,6 +4,8 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.33.0] - 2026-12-20
+
 ### Added
 
 - World mirroring after replaced component types (a game code reload while playing out of process): `WorldMirrorSource.invalidate()` makes the next frame full and re-encoded (edits stay acknowledged) and `WorldMirrorTarget.rememberWorld()` is public (the replaced values count as written, not as edits). docs/Scripting.md: crash isolation now exists (the editor's out-of-process play).
