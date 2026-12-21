@@ -29,7 +29,10 @@ reflections; Tools.md lists what's left), 8C (facial blend shapes, expressions a
 and platformer project templates; Roadmap 9B lists what's left), 9C (the project style; Tools.md
 "Project style" lists what's left), 10C (rollback netcode;
 Tools.md "Rollback netcode" lists what's left) and 14C (touch and gyro input; Tools.md "Touch and
-gyro input" lists what's left).
+gyro input" lists what's left). Outside the waves, 1.32 and 1.33 shipped prebuilt engine modules for
+installed editors and a shared engine build cache for exports (docs/EngineCache.md), and play
+mode in a separate process, so a crash in game code no longer takes the editor down
+(editor docs/PlayHost.md).
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -425,3 +428,9 @@ Lane: editor. Touches `EditorGameModule.swift` and a new debugger panel.
 
 - Set breakpoints in game Swift code from the editor and inspect variables and entity state while
   paused, using LLDB with the hot-reloaded module. Pairs with the Visual Script debugger.
+- Builds on out-of-process play (1.33, editor docs/PlayHost.md): game code runs in the play-host
+  process, so LLDB attaches to that process and a stopped game doesn't freeze the editor. Debug Play
+  already starts the process waiting for a debugger (`play.start {debug: true}`, the watchdog off
+  while it's attached); what's left is driving LLDB from the editor (breakpoints in the Script
+  Editor's gutter, the paused stack and variables in a panel, continue and step), including
+  breakpoints that survive a game-code reload.
