@@ -28,6 +28,7 @@ Both depend on this package, by path (`../engine`, in a checkout beside them) or
 - [Building](#building)
 - [Project layout](#project-layout)
 - [Documentation](#documentation)
+- [AI usage](#ai-usage)
 - [License](#license)
 
 ## Features
@@ -230,6 +231,10 @@ swift run GameRunner --help
 swift test
 Scripts/linux-docker-ci.sh
 ```
+
+## AI usage
+
+AI tools were used to help with parts of Acro's development: see [ai-usage.md](ai-usage.md).
 
 ## License
 
