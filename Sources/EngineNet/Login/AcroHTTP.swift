@@ -17,6 +17,8 @@ import JavaScriptKit
 // - Browsers (WebAssembly): `fetch`, through JavaScriptKit. No cryptography runs in wasm: the
 //   browser does TLS.
 // Every transport calls its completion once, on any thread (fetch: the browser's event loop).
+// URLSession and the socket transport also download large bodies with progress
+// (`AcroHTTPDownloadTransport`: the editor's self-update fetches release archives with it).
 
 public struct AcroHTTPRequest: Sendable, Equatable {
     public var method: String
@@ -51,6 +53,24 @@ public struct AcroHTTPResponse: Sendable, Equatable {
 /// Something that sends HTTP requests (see the notes at the top of AcroHTTP.swift).
 public protocol AcroHTTPTransport: Sendable {
     func send(_ request: AcroHTTPRequest, completion: @escaping @Sendable (Result<AcroHTTPResponse, AcroLoginError>) -> Void)
+}
+
+/// How far a download is: the body's bytes received so far, and its size when the server said
+/// (Content-Length). Called from any thread, several times a second while bytes arrive.
+public typealias AcroHTTPProgress = @Sendable (_ received: Int, _ expected: Int?) -> Void
+
+/// A transport that can fetch large bodies (a release archive, hundreds of MB) and report how
+/// far along it is. `send` keeps its small limit for API answers.
+public protocol AcroHTTPDownloadTransport: AcroHTTPTransport {
+    /// Like `send`, with a body of up to `maxBytes`, calling `progress` as the body arrives (and
+    /// once more with the whole size when it is complete).
+    func download(_ request: AcroHTTPRequest, maxBytes: Int, progress: @escaping AcroHTTPProgress,
+                  completion: @escaping @Sendable (Result<AcroHTTPResponse, AcroLoginError>) -> Void)
+}
+
+extension AcroHTTP {
+    /// The largest body `AcroHTTPDownloadTransport.download` takes unless told otherwise (4 GB).
+    public static let maxDownloadBytes = 4 << 30
 }
 
 public enum AcroHTTP {
@@ -130,7 +150,7 @@ struct AcroHTTPURL: Equatable {
 // MARK: Apple: URLSession
 
 #if canImport(Darwin)
-public final class URLSessionHTTPTransport: NSObject, AcroHTTPTransport, URLSessionDelegate, @unchecked Sendable {
+public final class URLSessionHTTPTransport: NSObject, AcroHTTPDownloadTransport, URLSessionDelegate, @unchecked Sendable {
     public let verifyCertificate: Bool
     private var session: URLSession!
 
@@ -144,29 +164,58 @@ public final class URLSessionHTTPTransport: NSObject, AcroHTTPTransport, URLSess
     }
 
     public func send(_ request: AcroHTTPRequest, completion: @escaping @Sendable (Result<AcroHTTPResponse, AcroLoginError>) -> Void) {
-        guard let url = URL(string: request.url), url.scheme == "http" || url.scheme == "https" else {
+        guard let urlRequest = Self.urlRequest(request) else {
             completion(.failure(.badURL(request.url)))
             return
         }
+        session.dataTask(with: urlRequest) { data, response, error in
+            completion(Self.response(data, response, error, maxBytes: nil))
+        }.resume()
+    }
+
+    public func download(_ request: AcroHTTPRequest, maxBytes: Int = AcroHTTP.maxDownloadBytes, progress: @escaping AcroHTTPProgress,
+                         completion: @escaping @Sendable (Result<AcroHTTPResponse, AcroLoginError>) -> Void) {
+        guard let urlRequest = Self.urlRequest(request) else {
+            completion(.failure(.badURL(request.url)))
+            return
+        }
+        // The task's byte counts, read ten times a second while it runs.
+        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+        let task = session.dataTask(with: urlRequest) { data, response, error in
+            timer.cancel()
+            let result = Self.response(data, response, error, maxBytes: maxBytes)
+            if case .success(let answer) = result { progress(answer.body.count, answer.body.count) }
+            completion(result)
+        }
+        timer.schedule(deadline: .now() + 0.1, repeating: 0.1)
+        timer.setEventHandler { [weak task] in
+            guard let task, task.state == .running else { return }
+            let expected = task.countOfBytesExpectedToReceive
+            progress(Int(task.countOfBytesReceived), expected > 0 ? Int(expected) : nil)
+        }
+        timer.resume()
+        task.resume()
+    }
+
+    private static func urlRequest(_ request: AcroHTTPRequest) -> URLRequest? {
+        guard let url = URL(string: request.url), url.scheme == "http" || url.scheme == "https" else { return nil }
         var urlRequest = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: request.timeout)
         urlRequest.httpMethod = request.method
         for (name, value) in request.headers { urlRequest.setValue(value, forHTTPHeaderField: name) }
         if !request.body.isEmpty { urlRequest.httpBody = Data(request.body) }
-        session.dataTask(with: urlRequest) { data, response, error in
-            if let error {
-                completion(.failure(.network(error.localizedDescription)))
-                return
-            }
-            guard let http = response as? HTTPURLResponse else {
-                completion(.failure(.network("no HTTP response")))
-                return
-            }
-            var headers: [String: String] = [:]
-            for (name, value) in http.allHeaderFields {
-                if let name = name as? String, let value = value as? String { headers[name.lowercased()] = value }
-            }
-            completion(.success(AcroHTTPResponse(status: http.statusCode, headers: headers, body: data.map { [UInt8]($0) } ?? [])))
-        }.resume()
+        return urlRequest
+    }
+
+    private static func response(_ data: Data?, _ response: URLResponse?, _ error: (any Error)?,
+                                 maxBytes: Int?) -> Result<AcroHTTPResponse, AcroLoginError> {
+        if let error { return .failure(.network(error.localizedDescription)) }
+        guard let http = response as? HTTPURLResponse else { return .failure(.network("no HTTP response")) }
+        if let maxBytes, let data, data.count > maxBytes { return .failure(.network("answer over \(maxBytes) bytes")) }
+        var headers: [String: String] = [:]
+        for (name, value) in http.allHeaderFields {
+            if let name = name as? String, let value = value as? String { headers[name.lowercased()] = value }
+        }
+        return .success(AcroHTTPResponse(status: http.statusCode, headers: headers, body: data.map { [UInt8]($0) } ?? []))
     }
 
     public func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
@@ -185,8 +234,8 @@ public final class URLSessionHTTPTransport: NSObject, AcroHTTPTransport, URLSess
 
 #if canImport(Darwin) || canImport(Glibc) || canImport(Musl) || canImport(Android) || os(Windows)
 /// HTTP/1.1 over NetSocket (and NetTLS for https://), one connection per request, run on a
-/// background thread. Bodies up to 4 MB.
-public struct SocketHTTPTransport: AcroHTTPTransport {
+/// background thread. Bodies up to 4 MB (`download`: up to its `maxBytes`).
+public struct SocketHTTPTransport: AcroHTTPDownloadTransport {
     public let verifyCertificate: Bool
     public static let maxResponseBytes = 4 << 20
 
@@ -199,8 +248,20 @@ public struct SocketHTTPTransport: AcroHTTPTransport {
         }
     }
 
-    /// Sends `request` and waits for the whole answer (blocks the calling thread).
-    static func perform(_ request: AcroHTTPRequest, verifyCertificate: Bool) throws -> AcroHTTPResponse {
+    public func download(_ request: AcroHTTPRequest, maxBytes: Int = AcroHTTP.maxDownloadBytes, progress: @escaping AcroHTTPProgress,
+                         completion: @escaping @Sendable (Result<AcroHTTPResponse, AcroLoginError>) -> Void) {
+        let verify = verifyCertificate
+        DispatchQueue.global(qos: .utility).async {
+            completion(Result {
+                try Self.perform(request, verifyCertificate: verify, maxBytes: maxBytes, progress: progress)
+            }.mapError { $0 as? AcroLoginError ?? .network("\($0)") })
+        }
+    }
+
+    /// Sends `request` and waits for the whole answer (blocks the calling thread): a body of up to
+    /// `maxBytes`, reporting its progress to `progress`.
+    static func perform(_ request: AcroHTTPRequest, verifyCertificate: Bool, maxBytes: Int = maxResponseBytes,
+                        progress: AcroHTTPProgress? = nil) throws -> AcroHTTPResponse {
         guard let url = AcroHTTPURL(request.url) else { throw AcroLoginError.badURL(request.url) }
         let deadline = Date().addingTimeInterval(request.timeout)
         func checkTime() throws { if Date() > deadline { throw AcroLoginError.network("\(url.host): timed out") } }
@@ -273,17 +334,36 @@ public struct SocketHTTPTransport: AcroHTTPTransport {
             }
         }
         outgoing = []
-        // The answer: read until the body is complete or the server closes.
+        // The answer: read until the body is complete or the server closes. The head is read
+        // once; after it only the byte count is checked, so a large body stays linear.
         var incoming: [UInt8] = []
-        var buffer = [UInt8](repeating: 0, count: 16384)
+        var buffer = [UInt8](repeating: 0, count: 65536)
+        var answerHead: (end: Int, status: Int, headers: [String: String])?
         var parsed: AcroHTTPResponse?
+        let limit = maxBytes + Self.maxHeadBytes
         reading: while true {
             let result = buffer.withUnsafeMutableBytes { bytes in tls?.read(into: bytes) ?? socket.receive(into: bytes) }
             switch result {
             case .bytes(let count):
+                let searchFrom = max(incoming.count - 3, 0)
                 incoming += buffer[0..<count]
-                guard incoming.count <= Self.maxResponseBytes else { throw AcroLoginError.network("answer over \(Self.maxResponseBytes) bytes") }
-                if let complete = try Self.parse(incoming, final: false) {
+                guard incoming.count <= limit else { throw AcroLoginError.network("answer over \(maxBytes) bytes") }
+                if answerHead == nil, let end = Self.headEnd(incoming, from: searchFrom) {
+                    answerHead = try Self.parseHead(incoming[0..<end])
+                    answerHead!.end = end + 4
+                }
+                guard let head = answerHead else {
+                    if incoming.count > Self.maxHeadBytes { throw AcroLoginError.network("HTTP head over \(Self.maxHeadBytes) bytes") }
+                    continue
+                }
+                let received = incoming.count - head.end
+                let length = head.headers["content-length"].flatMap { Int($0) }
+                progress?(received, length)
+                let chunked = head.headers["transfer-encoding"]?.lowercased().contains("chunked") == true
+                // Parse once the body can be complete: its length reached, the last chunk seen, or no body.
+                let mayBeComplete = chunked ? incoming.suffix(5).elementsEqual([48, 13, 10, 13, 10])
+                    : length.map { received >= $0 } ?? (head.status == 204 || head.status == 304)
+                if mayBeComplete, let complete = try Self.parse(incoming, final: false) {
                     parsed = complete
                     break reading
                 }
@@ -296,18 +376,27 @@ public struct SocketHTTPTransport: AcroHTTPTransport {
             }
         }
         guard let parsed else { throw AcroLoginError.network("\(url.host) closed the connection before answering") }
+        if progress != nil { progress?(parsed.body.count, parsed.body.count) }
         return parsed
     }
 
-    /// The response in `bytes` once it is complete (nil: wait for more). `final`: the connection
-    /// closed, so a body without a length ends here.
-    static func parse(_ bytes: [UInt8], final: Bool) throws -> AcroHTTPResponse? {
-        let separator: [UInt8] = [13, 10, 13, 10]
-        guard bytes.count >= 4, let end = (0...(bytes.count - 4)).first(where: { bytes[$0..<$0 + 4].elementsEqual(separator) }) else {
-            if final { throw AcroLoginError.network("malformed HTTP answer") }
-            return nil
+    /// The longest status line and headers taken.
+    static let maxHeadBytes = 64 * 1024
+
+    /// Where the blank line after the headers starts, looking from `from`.
+    static func headEnd(_ bytes: [UInt8], from: Int) -> Int? {
+        guard bytes.count >= 4 else { return nil }
+        var i = from
+        while i <= bytes.count - 4 {
+            if bytes[i] == 13, bytes[i + 1] == 10, bytes[i + 2] == 13, bytes[i + 3] == 10 { return i }
+            i += 1
         }
-        let lines = String(decoding: bytes[0..<end], as: UTF8.self).components(separatedBy: "\r\n")
+        return nil
+    }
+
+    /// The status and headers (names lowercased) of a response head (without the blank line).
+    static func parseHead(_ bytes: ArraySlice<UInt8>) throws -> (end: Int, status: Int, headers: [String: String]) {
+        let lines = String(decoding: bytes, as: UTF8.self).components(separatedBy: "\r\n")
         let statusParts = lines.first?.split(separator: " ", maxSplits: 2) ?? []
         guard statusParts.count >= 2, statusParts[0].hasPrefix("HTTP/1."), let status = Int(statusParts[1]) else {
             throw AcroLoginError.network("malformed HTTP status line")
@@ -317,6 +406,17 @@ public struct SocketHTTPTransport: AcroHTTPTransport {
             guard let colon = line.firstIndex(of: ":") else { continue }
             headers[line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
+        return (bytes.count, status, headers)
+    }
+
+    /// The response in `bytes` once it is complete (nil: wait for more). `final`: the connection
+    /// closed, so a body without a length ends here.
+    static func parse(_ bytes: [UInt8], final: Bool) throws -> AcroHTTPResponse? {
+        guard let end = headEnd(bytes, from: 0) else {
+            if final { throw AcroLoginError.network("malformed HTTP answer") }
+            return nil
+        }
+        let (_, status, headers) = try parseHead(bytes[0..<end])
         let body = Array(bytes[(end + 4)...])
         if headers["transfer-encoding"]?.lowercased().contains("chunked") == true {
             var decoded: [UInt8] = []

@@ -7,16 +7,20 @@ and `Sources/EditorCore/EditorUpdater.swift` (commands, the session's job and `E
 ## Using it
 
 - **Automatically:** once a day at startup, the editor checks for a newer release. If it finds one, it
-  offers it: **Install**, **Skip This Version** (that version isn't offered again, but later ones are),
-  or **Not Now**. You can turn this off in Settings ▸ Startup ▸ *Check for engine updates* (the editor
-  setting `checkForUpdates`). `ACRO_UPDATE_CHECK=0` turns it off for one run.
-- **By hand:** in Settings ▸ Startup, **Check Now** checks right away. It works with the daily check
-  off and in editors built from source, which can check but not install. When it finds a release this
-  editor can install, **Install** appears next to it. Once that update has downloaded, **Restart Now**
-  appears instead. The line under the buttons shows the updater's status.
+  offers it: **Install**, **What's New…** (opens Settings ▸ Updates with the release notes), **Skip This
+  Version** (that version isn't offered again, but later ones are), or **Not Now**. You can turn this off
+  in Settings ▸ Updates ▸ *Check for updates automatically* (the editor setting `checkForUpdates`).
+  `ACRO_UPDATE_CHECK=0` turns it off for one run.
+- **By hand:** Settings ▸ Updates shows this version and what the last check found. **Check Now** checks
+  right away. It works with the daily check off and in editors built from source, which can check but
+  not install. When it finds a release this editor can install, **Install Acro X** appears, and the
+  release's notes show under it. Once that update has downloaded, **Restart Now** appears instead.
 - **Install** downloads this platform's archive, checks it against the release's `SHA256SUMS.txt` and
-  unpacks it next to the install. Then **Restart Now** restarts into the new version, or **Later**
-  installs it when you next quit. Projects aren't touched. As with any quit, unsaved scene changes are
+  unpacks it next to the install. The Updates page draws it as it goes: the steps (Download, Verify,
+  Unpack, Ready), the bytes received, the speed and the time left (`update.check`'s `progress` has the
+  same numbers). Then **Restart Now** restarts into the new version, or **Later** installs it when you
+  next quit. The download streams through `AcroHTTPDownloadTransport` (URLSession on Apple platforms,
+  the engine's sockets on Linux and Windows), so archives of any size come down with progress. Projects aren't touched. As with any quit, unsaved scene changes are
   kept for recovery.
 - **Commands** (the editor UI, MCP clients and tests run the same ones):
   - `update.check`: reports the latest release and whether this editor can install it. Read-only.
