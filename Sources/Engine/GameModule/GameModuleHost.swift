@@ -11,7 +11,7 @@ import EngineCore
 //
 // An installed editor has no build folder and no engine checkout, so the release archives carry
 // a copy (`GameModuleBundle`, made by `Editor --export-engine-modules <folder>` from the build
-// being packaged): an `EngineModules` folder, `Editor.app/Contents/Resources/EngineModules` on
+// being packaged): an `EngineModules` folder, `Acro Editor.app/Contents/Resources/EngineModules` on
 // macOS and `EngineModules` beside the executable on Linux and Windows:
 //
 //   EngineModules/

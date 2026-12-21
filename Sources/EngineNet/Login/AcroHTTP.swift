@@ -251,7 +251,8 @@ public struct SocketHTTPTransport: AcroHTTPDownloadTransport {
     public func download(_ request: AcroHTTPRequest, maxBytes: Int = AcroHTTP.maxDownloadBytes, progress: @escaping AcroHTTPProgress,
                          completion: @escaping @Sendable (Result<AcroHTTPResponse, AcroLoginError>) -> Void) {
         let verify = verifyCertificate
-        DispatchQueue.global(qos: .utility).async {
+        // userInitiated, as send: someone is watching its progress (at utility a busy machine starved it).
+        DispatchQueue.global(qos: .userInitiated).async {
             completion(Result {
                 try Self.perform(request, verifyCertificate: verify, maxBytes: maxBytes, progress: progress)
             }.mapError { $0 as? AcroLoginError ?? .network("\($0)") })

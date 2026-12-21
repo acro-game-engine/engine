@@ -4,6 +4,8 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.34.0] - 2026-12-21
+
 ### Added
 
 - **Downloads with progress** (`AcroHTTPDownloadTransport`, `AcroHTTPProgress`, `AcroHTTP.maxDownloadBytes`):

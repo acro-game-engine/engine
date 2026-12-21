@@ -37,6 +37,14 @@ import Testing
             Thread.detachNewThread {
                 let connection = accept(listener, nil, nil)
                 guard connection >= 0 else { return }
+                // The client may hang up mid-body (a refused download): no SIGPIPE for the test process.
+                #if canImport(Darwin)
+                var on: Int32 = 1
+                setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+                let flags: Int32 = 0
+                #else
+                let flags = Int32(MSG_NOSIGNAL)
+                #endif
                 // Read the request head before answering.
                 var request: [UInt8] = []
                 var buffer = [UInt8](repeating: 0, count: 4096)
@@ -48,7 +56,7 @@ import Testing
                 var sent = 0
                 while sent < response.count {
                     let end = min(sent + 65536, response.count)
-                    let n = response[sent..<end].withUnsafeBytes { send(connection, $0.baseAddress, $0.count, 0) }
+                    let n = response[sent..<end].withUnsafeBytes { send(connection, $0.baseAddress, $0.count, flags) }
                     if n <= 0 { break }
                     sent += n
                 }
@@ -77,7 +85,7 @@ import Testing
             outcome = result
             done.signal()
         }
-        _ = done.wait(timeout: .now() + 30)
+        _ = done.wait(timeout: .now() + 90)  // generous: the whole suite runs in parallel
         return try #require(outcome).get()
     }
 

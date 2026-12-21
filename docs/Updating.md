@@ -39,7 +39,7 @@ and `.ps1`) write `acro-install.json` into it, naming the archive it came from:
 
 | Install | Marker | Update |
 |---|---|---|
-| macOS `Editor.app` (from the zip) | `Editor.app/Contents/Resources/acro-install.json` | Replaces `Editor.app` |
+| macOS `Acro Editor.app` (from the zip) | `Acro Editor.app/Contents/Resources/acro-install.json` | Replaces the app (an `Editor.app` from before 1.34 becomes `Acro Editor.app`) |
 | Linux folder (from the tar.gz) | Next to `Editor` | Replaces the folder |
 | Windows folder (from the zip) | Next to `Editor.exe` | Replaces the folder |
 | Windows MSI (Program Files) | Next to `Editor.exe`, `"format": "msi"` | Runs the new MSI (asks for administrator rights) |
