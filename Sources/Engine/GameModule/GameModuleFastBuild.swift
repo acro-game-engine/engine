@@ -655,6 +655,7 @@ extension GameModuleBuilder {
     /// Plans against `host`'s modules (see the notes at the top of the file), or why not.
     private func directPlan(host: GameModuleHost?) -> Result<DirectPlans, GameModuleError> {
         guard let host else {
+            if let problem = GameModuleHost.problem { return .failure(.buildFailed(problem)) }
             return .failure(.buildFailed("the editor's compiled engine modules weren't found (an installed editor has them in its \(GameModuleBundle.folderName) folder; a development build beside its executable; ACRO_HOST_MODULES names another folder)"))
         }
         let targets: GamePackageTargets

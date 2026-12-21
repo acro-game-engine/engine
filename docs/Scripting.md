@@ -46,6 +46,12 @@ library target recompiles it directly. Installed editors ship those modules (`En
 `GameModuleHost.swift`), so a new project's game code builds in about a second there too, without
 an engine checkout.
 
+**Update (1.33.2):** binary modules only load with the compiler *and SDK* that built them, so the
+release archives also carry the engine's source (`EngineSource`) and `modules.json` records the
+SDK and each module's exact compile settings. An editor whose Xcode SDK (or compiler) differs from
+the release machine's rebuilds the modules once, in the background at launch, into
+`~/Library/Caches/Acro/engine-modules/<key>` (`GameModuleRebuild.swift`); game builds wait for it.
+
 ## Comparison
 
 Swift figures are measured above; Lua and Wasm figures are typical published ones, not measured in this engine.
