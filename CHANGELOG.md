@@ -4,6 +4,8 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.33.3] - 2026-12-21
+
 ### Fixed
 
 - **The editor trapped when it outlined a selected mesh after another mesh had been unregistered** (bug report 2026-12-20): `SelectionOutlineRenderer.prepare` looked meshes up by position in `prep.meshes.keys`, which lists live keys only, while batches carry mesh ids, and ids stay allocated when a key is removed (a re-imported model's mesh, a line or runtime mesh going away, fur and hair). After a removal the newest meshes were out of range (the trap; a just re-imported or placed model, selected) and the rest outlined with another mesh's buffers. It now looks meshes and materials up by id: new `SceneRenderer.mesh(id:)` and `material(id:)`. `AssetRegistry.keys` documents that its positions aren't ids. Test: `selectionOutlineFindsMeshesByIDAfterAKeyIsRemoved` (traps without the fix).
