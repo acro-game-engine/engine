@@ -135,7 +135,8 @@ private typealias Texel = SelectionOutline.MaskTexel
         debug.cone(base: .zero, tip: Vec3(0, 0, 3), radius: 1, color: Vec4(0, 1, 0, 1), segments: 8, depth: .onTop)
         debug.solidBox(.identity, color: Vec4(0, 0, 1, 1), depth: .onTop)
         #expect(debug.triangles[.tested]?.count == 1)
-        #expect(debug.triangles[.onTop]?.count == 2 + 12 + 16 + 12)
+        let onTop: Int = 2 + 12 + 16 + 12  // quad, disc, cone, box (a literal sum in #expect is too slow to type-check on Linux)
+        #expect(debug.triangles[.onTop]?.count == onTop)
         // Disc corners lie on the circle; cone side triangles meet at the tip.
         let disc = debug.triangles[.onTop]![2..<14]
         #expect(disc.allSatisfy { abs(length(Vec3($0.b.x, $0.b.y, $0.b.z)) - 2) < 1e-5 })

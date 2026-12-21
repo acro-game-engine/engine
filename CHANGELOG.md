@@ -4,6 +4,21 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- **Downloads with progress** (`AcroHTTPDownloadTransport`, `AcroHTTPProgress`, `AcroHTTP.maxDownloadBytes`):
+  `URLSessionHTTPTransport` and `SocketHTTPTransport` can fetch a large body (up to `maxBytes`, 4 GB by
+  default) while reporting the bytes received and the expected size. The editor's self-update downloads
+  release archives with it and draws the progress on its new Updates page.
+
+### Fixed
+
+- **Self-updates on Linux and Windows failed downloading the release archive**: the socket transport
+  refused any answer over 4 MB (its limit for API answers) and copied the whole body on every read, so a
+  large answer was quadratic. It now reads the head once and then only counts bytes; `send` keeps the
+  4 MB limit, `download` takes its own. Tests: `HTTPDownloadTests` (a 10 MB body, chunked bodies, the
+  limit, URLSession's progress), against a local one-shot server.
+
 ## [1.33.3] - 2026-12-21
 
 ### Fixed
