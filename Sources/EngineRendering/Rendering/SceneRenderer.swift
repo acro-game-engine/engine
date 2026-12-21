@@ -701,6 +701,12 @@ public final class SceneRenderer {
         resolveAsset(handle.key, kind: .material, ignoringBudget: true)
         return prep.materials.contains(handle.key) ? materials[prep.materials.id(of: handle.key)!].material : nil
     }
+    /// The GPU mesh with registry id `id` (a `RenderItem.mesh`), or nil past the last id. Ids stay
+    /// allocated when a key is removed (its slot holds an empty mesh), so index by id, never by
+    /// position in `prep.meshes.keys`, which lists live keys only.
+    public func mesh(id: Int) -> GPUMesh? { meshes.indices.contains(id) ? meshes[id] : nil }
+    /// The material with registry id `id` (a `RenderItem.material`), or nil past the last id.
+    public func material(id: Int) -> Material? { materials.indices.contains(id) ? materials[id].material : nil }
 
     /// Binds the environment's textures and sampler (slots 6-7) again, after a graph decal used slot 7.
     func rebindEnvironmentLighting(in pass: RenderPass) { environmentLighting.bindLighting(in: pass) }

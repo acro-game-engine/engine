@@ -349,7 +349,8 @@ public struct MaterialTraits: Equatable, Sendable {
 /// Assets by key, with dense integer ids for fast per-frame lookups. Keys are registered
 /// once; registering a key again replaces its value and keeps its id.
 public struct AssetRegistry<Value> {
-    /// The registered keys, in id order.
+    /// The registered keys, in id order. Live keys only: after a `remove`, a key's position here is
+    /// not its id (ids stay allocated), so don't index id-addressed arrays with it; use `id(of:)`.
     public var keys: [String] { ids.sorted { $0.value < $1.value }.map(\.key) }
     public private(set) var values: [Value] = []
     private var ids: [String: Int] = [:]

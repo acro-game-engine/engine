@@ -310,10 +310,12 @@ public final class SelectionOutlineRenderer {
         }
         let prep = sceneRenderer.prep
         let occlusion = style.hiddenOpacity < 1
-        let doubleSided = prep.materials.keys.map { sceneRenderer.material(MaterialHandle($0))?.doubleSided ?? false }
+        // Indexed by id (`RenderItem.material`): `prep.materials.keys` lists live keys only, so its
+        // positions drift from the ids once a key is removed.
+        let doubleSided = (0..<prep.materials.count).map { sceneRenderer.material(id: $0)?.doubleSided ?? false }
         let draws = SelectionOutline.draws(
             items: prep.items, outlined: outlined, frustum: Frustum(viewProjection: view.viewProjection), occlusion: occlusion,
-            doubleSided: { doubleSided[$0] })
+            doubleSided: { doubleSided.indices.contains($0) ? doubleSided[$0] : false })
         lastDraws = draws
         let (width, radius) = style.pixels(scale: pixelScale)
         guard !draws.selected.isEmpty,
@@ -326,11 +328,12 @@ public final class SelectionOutlineRenderer {
             return
         }
 
-        let meshes = prep.meshes.keys.map { sceneRenderer.mesh(MeshHandle($0)) }
         let instances = frame.upload(draws.instances)
         let viewProj = view.viewProjection
         frame.renderPass(into: mask, clearColor: .zero, clearDepth: view.reversedZ ? 0 : 1) { pass in
-            let mesh = { (batch: SelectionOutline.Batch) in meshes[batch.mesh] }
+            // By id (`RenderItem.mesh`), not by position in `prep.meshes.keys`: after a mesh is
+            // unregistered (a re-import, a line or runtime mesh going away) the positions drift.
+            let mesh = { (batch: SelectionOutline.Batch) in sceneRenderer.mesh(id: batch.mesh) }
             for batch in draws.occluders {
                 drawMask(pass, batch, mesh: mesh(batch), instances: instances, viewProj: viewProj,
                          key: .occluder(doubleSided: batch.doubleSided, reversedZ: view.reversedZ, skinned: batch.skin >= 0),

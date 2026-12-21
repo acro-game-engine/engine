@@ -153,3 +153,37 @@ private typealias Texel = SelectionOutline.MaskTexel
         #expect(debug.triangleCount == 0)
     }
 }
+
+// Bug report 2026-12-20: outlining a mesh registered after another mesh key was removed trapped
+// (the outline indexed meshes by position in the registry's live keys, not by id).
+@MainActor @Test func selectionOutlineFindsMeshesByIDAfterAKeyIsRemoved() throws {
+    try TestDevices.forEachBackend { device, frames in
+        let renderer = try SceneRenderer(device: device, quality: .low)
+        let small = MeshGeometry.cube(size: 0.5), big = MeshGeometry.cube(size: 2)
+        _ = try renderer.registerMesh(small, key: "outline.first")
+        _ = try renderer.registerMesh(small, key: "outline.second")
+        _ = try renderer.registerMesh(big, key: "outline.third")
+        renderer.unregisterMesh(key: "outline.first")
+        var registry = renderer.prep.meshes  // id(of:) updates a lookup cache
+        let thirdID = registry.id(of: "outline.third")
+        let third = try #require(thirdID)
+        // The live keys are one fewer than the ids: the old indexing was out of range here.
+        #expect(renderer.prep.meshes.keys.count == renderer.prep.meshes.count - 1)
+        #expect(renderer.mesh(id: third)?.indexCount == renderer.mesh(MeshHandle("outline.third"))?.indexCount)
+        #expect(renderer.mesh(id: renderer.prep.meshes.count) == nil)
+
+        let world = World()
+        let entity = world.spawn(Transform(position: Vec3(0, 0, -5)), MeshRenderer(mesh: MeshHandle("outline.third")))
+        world.propagateTransforms()
+        let view = SceneView(view: Mat4.lookAt(eye: .zero, target: Vec3(0, 0, -1)),
+                             projection: Mat4.perspective(fovY: 0.8, aspect: 1, near: 0.1, far: 50))
+        let outline = try SelectionOutlineRenderer(device: device)
+        let target = try RenderTarget(device: device, width: 64, height: 64, multisampled: false)
+        try frames.run { frame in
+            renderer.beginViews(world: world, frame: frame)
+            outline.prepare(selection: [entity], primary: entity, world: world, sceneRenderer: renderer, view: view,
+                            target: target, pixelScale: 1, frame: frame)
+        }
+        #expect(outline.lastDraws.selected.map(\.mesh) == [third], "\(device.backend)")
+    }
+}

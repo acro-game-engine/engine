@@ -4,6 +4,11 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Fixed
+
+- **The editor trapped when it outlined a selected mesh after another mesh had been unregistered** (bug report 2026-12-20): `SelectionOutlineRenderer.prepare` looked meshes up by position in `prep.meshes.keys`, which lists live keys only, while batches carry mesh ids, and ids stay allocated when a key is removed (a re-imported model's mesh, a line or runtime mesh going away, fur and hair). After a removal the newest meshes were out of range (the trap; a just re-imported or placed model, selected) and the rest outlined with another mesh's buffers. It now looks meshes and materials up by id: new `SceneRenderer.mesh(id:)` and `material(id:)`. `AssetRegistry.keys` documents that its positions aren't ids. Test: `selectionOutlineFindsMeshesByIDAfterAKeyIsRemoved` (traps without the fix).
+- **An MCP client relayed to an editor that restarted wasn't told** (same report): `MCPStdioRelay`, given the `mcp.json` it attached through (`run(config:configURL:)`), now follows a host that stops answering or no longer knows the session to the live host `mcp.json` names, initializes a session there with the client's own `initialize`, and fails the next request once with an error that says the editor restarted and unsaved changes are gone. A relay started after its last host exited (the client reconnected after a crash) adds the same notice to the `initialize` result's instructions, from the pid it records in `mcp-relay.json` beside `mcp.json`.
+
 ## [1.33.2] - 2026-12-21
 
 ### Fixed
