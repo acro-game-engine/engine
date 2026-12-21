@@ -15,11 +15,16 @@ import EngineCore
 // macOS and `EngineModules` beside the executable on Linux and Windows:
 //
 //   EngineModules/
-//     modules.json                    GameModuleBundle: what is here, and the compiler that made it
+//     modules.json                    GameModuleBundle: what is here, the compiler and SDK that made
+//                                     it, and how each Swift module was compiled (`recipes`)
 //     Engine.swiftmodule/ ...         every Swift module `import Engine` loads (as built: binary
-//                                     modules, no .swiftinterface; the same compiler must read them)
+//                                     modules, no .swiftinterface; the same compiler and SDK must
+//                                     read them)
 //     C/<Module>/module.modulemap     every C module they import, its paths made relative
 //     C/<Module>/include/ ...         and the headers those paths name (the folders' headers)
+//   EngineSource/                     the Swift sources of those modules (engine/, packages/<name>/,
+//                                     derived/<Module>/), to rebuild them for another compiler or SDK
+//                                     (GameModuleRebuild.swift; `resolve()` picks the copy to use)
 //
 // What goes in is what the compiler itself loads for `import Engine` (`swiftc -scan-dependencies`
 // against the build's modules), so modules the engine stops or starts importing need no list
@@ -48,19 +53,133 @@ public struct GameModuleHost: Codable, Sendable, Equatable {
     }
 
     /// The host this process is: `ACRO_HOST_MODULES` (a build products folder or a bundled
-    /// copy), else the copy an installed editor ships (`bundleCandidates`), else the folder of
-    /// the running executable when it has the engine's modules (an editor or GameRunner run from
-    /// a `.build`). Nil without any of those.
+    /// copy), else the copy an installed editor ships (`bundleCandidates`) or its rebuild for
+    /// this machine's toolchain, else the folder of the running executable when it has the
+    /// engine's modules (an editor or GameRunner run from a `.build`). Nil without any of those.
+    /// A copy the local toolchain can't read counts only once rebuilt for it (`resolve()`,
+    /// `GameModuleRebuild`): nil until then.
     public static var current: GameModuleHost? {
-        if let path = ProcessInfo.processInfo.environment["ACRO_HOST_MODULES"], !path.isEmpty {
-            return at(URL(fileURLWithPath: path, isDirectory: true))
+        resolve().host
+    }
+
+    /// Where the modules this process compiles game code against come from (see `resolve`).
+    public enum Resolution: Sendable, Equatable {
+        /// Usable modules: where they are and why these.
+        case ready(GameModuleHost, Source)
+        /// The shipped modules were built with another compiler or SDK and the cache has no
+        /// copy for this one yet: `GameModuleRebuild.build` with these makes it.
+        case needsRebuild(RebuildPlan)
+        /// The shipped modules can't be used here and can't be rebuilt (why, what to do).
+        case unusable(String)
+        /// No modules at all (an editor built without them).
+        case none
+
+        public var host: GameModuleHost? {
+            if case .ready(let host, _) = self { return host }
+            return nil
         }
-        guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
-        let folder = executable.deletingLastPathComponent()
+    }
+
+    public enum Source: String, Codable, Sendable {
+        /// `ACRO_HOST_MODULES`.
+        case environment
+        /// The modules the installed editor ships, built with this toolchain.
+        case bundle
+        /// The shipped modules rebuilt for this toolchain (`GameModuleRebuild`).
+        case cache
+        /// A development build's own products.
+        case buildProducts
+    }
+
+    /// What a rebuild needs (see `GameModuleRebuild.build`).
+    public struct RebuildPlan: Sendable, Equatable {
+        public var bundle: GameModuleBundle
+        public var bundleFolder: URL
+        public var sourceFolder: URL
+        public var toolchain: GameModuleToolchain
+        public var key: String
+        public var cacheFolder: URL
+        /// Why the shipped modules can't be used ("built with SDK macosx27.0, this Mac has macosx27.3").
+        public var reason: String
+    }
+
+    /// Where this process's engine modules come from: `ACRO_HOST_MODULES`; else the copy an
+    /// installed editor ships when the local toolchain (`toolchain`, detected once per process)
+    /// can read it, else its rebuilt copy in the cache (`GameModuleRebuild`), else what a
+    /// rebuild needs (or why there can't be one); else the executable's folder (a development
+    /// build). Reads a few small files; the toolchain is detected (processes) only for a bundle.
+    public static func resolve(executableFolder: URL? = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent(),
+                               environment: [String: String] = ProcessInfo.processInfo.environment,
+                               toolchain: () -> GameModuleToolchain? = { GameModuleToolchain.local },
+                               cacheRoot: URL = GameModuleRebuild.cacheRoot) -> Resolution {
+        if let path = environment["ACRO_HOST_MODULES"], !path.isEmpty {
+            guard let host = at(URL(fileURLWithPath: path, isDirectory: true)) else {
+                return .unusable("ACRO_HOST_MODULES (\(path)) has no engine modules")
+            }
+            return .ready(host, .environment)
+        }
+        guard let folder = executableFolder else { return .none }
         for candidate in bundleCandidates(executableFolder: folder) {
-            if let host = bundled(at: candidate) { return host }
+            guard let host = bundled(at: candidate), let bundle = GameModuleBundle.read(at: candidate) else { continue }
+            return resolve(bundle: bundle, host: host, folder: candidate, toolchain: toolchain(), cacheRoot: cacheRoot)
         }
-        return at(folder)
+        if let host = at(folder) { return .ready(host, .buildProducts) }
+        return .none
+    }
+
+    /// The resolution for the shipped `bundle` (in `folder`, `host` made from it) with `toolchain`.
+    public static func resolve(bundle: GameModuleBundle, host: GameModuleHost, folder: URL, toolchain: GameModuleToolchain?,
+                               cacheRoot: URL = GameModuleRebuild.cacheRoot) -> Resolution {
+        guard let toolchain else {
+            return .unusable("no Swift toolchain found (swiftc isn't on PATH): game code is compiled with it. "
+                + Self.installHint(bundle: bundle))
+        }
+        if bundle.isReadable(by: toolchain) { return .ready(host, .bundle) }
+        let key = GameModuleRebuild.key(bundle: bundle, toolchain: toolchain, fingerprint: GameModuleBundle.fingerprint(at: folder))
+        if let ready = GameModuleRebuild.ready(forKey: key, root: cacheRoot), let cached = bundled(at: ready) {
+            return .ready(cached, .cache)
+        }
+        let reason = bundle.mismatch(with: toolchain)
+        guard GameModuleRebuild.isSupported else { return .unusable("the editor's engine modules were \(reason)") }
+        guard bundle.recipes?.isEmpty == false else {
+            return .unusable("the editor's engine modules were \(reason), and this release can't rebuild them (no recipe in modules.json). "
+                + Self.installHint(bundle: bundle))
+        }
+        let source = bundle.sourceURL(bundleFolder: folder)
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            return .unusable("the editor's engine modules were \(reason), and the engine's source to rebuild them (\(source.path)) is missing. "
+                + Self.installHint(bundle: bundle))
+        }
+        return .needsRebuild(RebuildPlan(bundle: bundle, bundleFolder: folder, sourceFolder: source, toolchain: toolchain, key: key,
+                                         cacheFolder: GameModuleRebuild.folder(forKey: key, root: cacheRoot), reason: reason))
+    }
+
+    /// `current`, else the copy an installed editor ships even when the local toolchain can't
+    /// read it: for what only needs the modules' names (a new project's target name).
+    public static var currentIgnoringToolchain: GameModuleHost? {
+        if let host = current { return host }
+        guard let folder = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent() else { return nil }
+        return bundleCandidates(executableFolder: folder).lazy.compactMap(bundled(at:)).first
+    }
+
+    /// Why there are no usable modules now, for messages; nil when there are (or none at all).
+    public static var problem: String? {
+        switch resolve() {
+        case .ready, .none: return nil
+        case .unusable(let reason): return reason
+        case .needsRebuild(let plan):
+            return "the editor's engine modules were \(plan.reason); they are rebuilt for this toolchain when the editor starts (the status bar says when), or run `Editor --prepare-engine-modules`"
+        }
+    }
+
+    /// What to do when the modules can't be used.
+    static func installHint(bundle: GameModuleBundle) -> String {
+        #if os(macOS)
+        let toolchain = "Install Xcode (or the Command Line Tools: xcode-select --install)"
+        #else
+        let toolchain = "Install the Swift toolchain (swift.org)"
+        #endif
+        return "\(toolchain), or set ACRO_ENGINE to a checkout of the engine \(bundle.engineVersion) so game code is built with SwiftPM."
     }
 
     /// Where an installed editor's copy of the modules is, for an executable in
@@ -167,6 +286,10 @@ public struct GameModuleBundle: Codable, Sendable, Equatable {
     /// The first line of `swiftc --version` for the compiler that built them: binary modules can
     /// only be read by that compiler.
     public var compiler: String
+    /// The SDK they were built against: its canonical name ("macosx27.0"), which the compiler
+    /// checks, and version. Empty off Apple platforms; nil in bundles from before 1.33.2.
+    public var sdk: String?
+    public var sdkVersion: String?
     /// "debug" or "release".
     public var configuration: String
     /// The Swift modules (names; `<name>.swiftmodule` in the folder).
@@ -175,16 +298,77 @@ public struct GameModuleBundle: Codable, Sendable, Equatable {
     public var moduleMaps: [String]
     /// Header folders to search, relative to the folder.
     public var includes: [String]
+    /// How each Swift module was compiled, dependencies first (GameModuleRebuild.swift): what
+    /// rebuilds them for another compiler or SDK. Nil when it couldn't be recorded.
+    public var recipes: [GameModuleRecipe]?
+    /// The engine's source the recipes compile, relative to the folder (`../EngineSource`).
+    public var sourceFolder: String?
 
-    public init(format: Int = 1, engineVersion: String, compiler: String, configuration: String, swiftModules: [String],
-                moduleMaps: [String], includes: [String]) {
+    public init(format: Int = 2, engineVersion: String, compiler: String, sdk: String? = nil, sdkVersion: String? = nil,
+                configuration: String, swiftModules: [String], moduleMaps: [String], includes: [String],
+                recipes: [GameModuleRecipe]? = nil, sourceFolder: String? = nil) {
         self.format = format
         self.engineVersion = engineVersion
         self.compiler = compiler
+        self.sdk = sdk
+        self.sdkVersion = sdkVersion
         self.configuration = configuration
         self.swiftModules = swiftModules
         self.moduleMaps = moduleMaps
         self.includes = includes
+        self.recipes = recipes
+        self.sourceFolder = sourceFolder
+    }
+
+    /// The folder name of the engine's source in the release archives, beside `folderName`.
+    public static let sourceFolderName = "EngineSource"
+
+    /// The manifest in `folder`, or nil.
+    public static func read(at folder: URL) -> GameModuleBundle? {
+        guard let data = try? Data(contentsOf: folder.resolvingSymlinksInPath().appendingPathComponent(manifestName)) else { return nil }
+        return try? JSONDecoder().decode(GameModuleBundle.self, from: data)
+    }
+
+    /// What tells two builds of the shipped modules apart: a hash of the manifest (flags, file
+    /// lists) and of the Swift modules' sizes (their contents change with the source).
+    public static func fingerprint(at folder: URL) -> String {
+        let fm = FileManager.default
+        let root = folder.resolvingSymlinksInPath()
+        var bytes = [UInt8]((try? Data(contentsOf: root.appendingPathComponent(manifestName))) ?? Data())
+        for name in ((try? fm.contentsOfDirectory(atPath: root.path)) ?? []).sorted() where name.hasSuffix(".swiftmodule") {
+            let item = root.appendingPathComponent(name)
+            var isFolder: ObjCBool = false
+            fm.fileExists(atPath: item.path, isDirectory: &isFolder)
+            let files = isFolder.boolValue ? ((try? fm.contentsOfDirectory(atPath: item.path)) ?? []).sorted().map { item.appendingPathComponent($0) } : [item]
+            for file in files {
+                let size = (try? fm.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0
+                bytes += Array("\(file.lastPathComponent)=\(size);".utf8)
+            }
+        }
+        return GameModuleRebuild.hash(bytes)
+    }
+
+    /// Whether `toolchain` can read these modules: the same compiler, and the same SDK (a
+    /// bundle that didn't record its SDK is assumed to match).
+    public func isReadable(by toolchain: GameModuleToolchain) -> Bool {
+        compiler == toolchain.compiler && (sdk == nil || sdk == toolchain.sdk)
+    }
+
+    /// Why `toolchain` can't read them, for messages: "built with SDK macosx27.0; this machine has
+    /// macosx27.3".
+    public func mismatch(with toolchain: GameModuleToolchain) -> String {
+        var parts: [String] = []
+        if compiler != toolchain.compiler { parts.append("built with \(compiler); this machine's swiftc is \(toolchain.compiler)") }
+        if let sdk, sdk != toolchain.sdk {
+            parts.append("built with SDK \(sdk); this machine's is \(toolchain.sdk.isEmpty ? "unknown" : toolchain.sdk)")
+        }
+        return parts.isEmpty ? "built with the same toolchain" : parts.joined(separator: "; ")
+    }
+
+    /// The engine's source for this bundle in `bundleFolder`.
+    public func sourceURL(bundleFolder: URL) -> URL {
+        let relative = sourceFolder ?? "../\(Self.sourceFolderName)"
+        return bundleFolder.resolvingSymlinksInPath().appendingPathComponent(relative, isDirectory: true).standardizedFileURL
     }
 
     /// The compiler arguments for the copy in `root`.
@@ -307,12 +491,131 @@ public struct GameModuleBundle: Codable, Sendable, Equatable {
         return found.sorted()
     }
 
+    /// The Swift modules' dependencies among themselves (`swiftc -scan-dependencies` JSON):
+    /// module -> the prebuilt Swift modules it imports.
+    static func scannedSwiftDependencies(json: Data) -> [String: [String]] {
+        guard let root = try? JSONSerialization.jsonObject(with: json) as? [String: Any], let modules = root["modules"] as? [Any] else {
+            return [:]
+        }
+        var result: [String: [String]] = [:]
+        var index = 0
+        while index + 1 < modules.count {
+            defer { index += 2 }
+            guard let id = modules[index] as? [String: String], id.keys.first == "swiftPrebuiltExternal", let name = id.values.first,
+                  let info = modules[index + 1] as? [String: Any] else { continue }
+            let dependencies = (info["directDependencies"] as? [[String: String]]) ?? []
+            result[name] = dependencies.compactMap { $0["swiftPrebuiltExternal"] }
+        }
+        return result
+    }
+
+    /// `modules` ordered dependencies first (`dependencies`: module -> what it imports), ties
+    /// by name. Modules in a cycle (none in practice) keep their order at the end.
+    static func dependencyOrder(_ modules: [String], dependencies: [String: [String]]) -> [String] {
+        let wanted = Set(modules)
+        var ordered: [String] = []
+        var placed = Set<String>()
+        var visiting = Set<String>()
+        func visit(_ name: String) {
+            guard !placed.contains(name), !visiting.contains(name) else { return }
+            visiting.insert(name)
+            for dependency in (dependencies[name] ?? []).sorted() where wanted.contains(dependency) { visit(dependency) }
+            visiting.remove(name)
+            placed.insert(name)
+            ordered.append(name)
+        }
+        for name in modules.sorted() { visit(name) }
+        return ordered
+    }
+
+    /// The `.build` folder `products` (a configuration's build products) is in.
+    static func buildRoot(ofProducts products: URL) -> URL {
+        var folder = products.standardizedFileURL.resolvingSymlinksInPath()
+        while folder.pathComponents.count > 1 {
+            if folder.lastPathComponent == ".build"
+                || FileManager.default.fileExists(atPath: folder.appendingPathComponent("workspace-state.json").path) { return folder }
+            folder.deleteLastPathComponent()
+        }
+        return products.deletingLastPathComponent().deletingLastPathComponent()
+    }
+
+    /// Records how `swiftModules` were compiled (`GameModuleRecipe`, from swift-build's build
+    /// description for `products`), dependencies first, and copies their sources into
+    /// `sourceDestination` (replaced). Nil, with the reason in `warning`, when the command lines
+    /// can't be found (another build system) or made portable.
+    static func captureRecipes(swiftModules: [String], dependencies: [String: [String]], products: URL, enginePackage: String?,
+                               sourceDestination: URL, warning: inout String?, sdk: inout String?) -> [GameModuleRecipe]? {
+        let commandLines = GameModuleRecipe.swiftBuildCommandLines(products: products, modules: Set(swiftModules))
+        // The SDK the build really used (swift-build picks it itself; SDKROOT doesn't change it).
+        if let words = commandLines["Engine"] ?? commandLines.values.first, let index = words.firstIndex(of: "-sdk"), index + 1 < words.count {
+            sdk = words[index + 1]
+        }
+        let missing = swiftModules.filter { commandLines[$0] == nil }
+        guard missing.isEmpty else {
+            warning = "no swift-build command lines for \(missing.joined(separator: ", ")) in \(products.path) (the engine modules can't be rebuilt for another SDK)"
+            return nil
+        }
+        let buildRoot = buildRoot(ofProducts: products)
+        let roots = enginePackage.map { [GameModuleRecipe.Root(path: $0, label: "engine")] } ?? []
+        var recipes: [GameModuleRecipe] = []
+        var files: [String: String] = [:]
+        do {
+            for module in dependencyOrder(swiftModules, dependencies: dependencies) {
+                var captured = try GameModuleRecipe.capture(words: commandLines[module]!, module: module, products: products.path,
+                                                            buildRoot: buildRoot.path, roots: roots)
+                captured.recipe.dependencies = (dependencies[module] ?? []).filter { swiftModules.contains($0) }.sorted()
+                recipes.append(captured.recipe)
+                files.merge(captured.files) { old, _ in old }
+            }
+            let fm = FileManager.default
+            if fm.fileExists(atPath: sourceDestination.path) { try fm.removeItem(at: sourceDestination) }
+            try fm.createDirectory(at: sourceDestination, withIntermediateDirectories: true)
+            for (source, relative) in files.sorted(by: { $0.value < $1.value }) {
+                let target = sourceDestination.appendingPathComponent(relative)
+                try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.copyItem(at: URL(fileURLWithPath: source), to: target)
+            }
+            // The licenses of the packages the files come from.
+            let packages = Set(files.values.compactMap { relative -> String? in
+                let parts = relative.split(separator: "/")
+                guard let first = parts.first else { return nil }
+                return first == "packages" && parts.count > 1 ? "packages/\(parts[1])" : first == "engine" ? "engine" : nil
+            })
+            for package in packages {
+                guard let absolute = files.first(where: { $0.value.hasPrefix(package + "/") }).map({ $0.key.dropLast($0.value.count - package.count) })
+                else { continue }
+                for name in ["LICENSE", "LICENSE.txt", "LICENSE.md", "NOTICE.txt", "Package.swift"] {
+                    let file = URL(fileURLWithPath: String(absolute)).appendingPathComponent(name)
+                    let target = sourceDestination.appendingPathComponent(package).appendingPathComponent(name)
+                    if fm.fileExists(atPath: file.path), !fm.fileExists(atPath: target.path) { try? fm.copyItem(at: file, to: target) }
+                }
+            }
+        } catch {
+            warning = "the engine modules' compile settings couldn't be recorded: \(error)"
+            try? FileManager.default.removeItem(at: sourceDestination)
+            return nil
+        }
+        return recipes
+    }
+
     /// Copies what `import Engine` needs from `host` (build products) into `destination`
-    /// (replaced) and writes the manifest (see the notes at the top of the file). Blocks for a
-    /// few seconds (a dependency scan).
+    /// (replaced) and writes the manifest (see the notes at the top of the file), with the SDK
+    /// and, from swift-build's build description, how each Swift module was compiled
+    /// (`recipes`); their sources go to `sourceDestination` (default `EngineSource` beside
+    /// `destination`; replaced). `warning` says why recipes are missing. Blocks for a few
+    /// seconds (a dependency scan).
     @discardableResult
     public static func write(from host: GameModuleHost, to destination: URL,
-                             configuration: String = GameModuleBuilder.currentConfiguration) throws -> GameModuleBundle {
+                             configuration: String = GameModuleBuilder.currentConfiguration,
+                             sourceDestination: URL? = nil, products: URL? = nil) throws -> GameModuleBundle {
+        var warning: String?
+        return try write(from: host, to: destination, configuration: configuration, sourceDestination: sourceDestination,
+                         products: products, warning: &warning)
+    }
+
+    @discardableResult
+    public static func write(from host: GameModuleHost, to destination: URL, configuration: String = GameModuleBuilder.currentConfiguration,
+                             sourceDestination: URL? = nil, products: URL? = nil, warning: inout String?) throws -> GameModuleBundle {
         let fm = FileManager.default
         let scratch = fm.temporaryDirectory.appendingPathComponent("acro-module-scan-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
@@ -393,13 +696,37 @@ public struct GameModuleBundle: Codable, Sendable, Equatable {
             try relocation.text.write(to: folder.appendingPathComponent("module.modulemap"), atomically: true, encoding: .utf8)
             maps.append("C/\(module.name)/module.modulemap")
         }
-        let version = GameModuleBuilder.run(["swiftc", "--version"], in: scratch)
-        let compiler = version.output.split(separator: "\n").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
-        let bundle = GameModuleBundle(engineVersion: EngineVersion.current, compiler: compiler, configuration: configuration,
-                                      swiftModules: swiftModules.sorted(), moduleMaps: maps.sorted(), includes: includes.sorted())
+        var toolchain = GameModuleToolchain.detect(in: scratch)
+        var builtSDK: String?
+        let sourceDestination = sourceDestination
+            ?? destination.deletingLastPathComponent().appendingPathComponent(sourceFolderName, isDirectory: true)
+        let recipes = captureRecipes(swiftModules: swiftModules, dependencies: scannedSwiftDependencies(json: json),
+                                     products: products ?? URL(fileURLWithPath: host.modules, isDirectory: true),
+                                     enginePackage: host.enginePackage, sourceDestination: sourceDestination, warning: &warning,
+                                     sdk: &builtSDK)
+        if let builtSDK, let info = GameModuleToolchain.sdkInfo(at: URL(fileURLWithPath: builtSDK, isDirectory: true)) {
+            toolchain?.sdk = info.name
+            toolchain?.sdkVersion = info.version
+            toolchain?.sdkPath = builtSDK
+        }
+        let relativeSource = recipes == nil ? nil
+            : relativePath(from: destination.standardizedFileURL, to: sourceDestination.standardizedFileURL)
+        let bundle = GameModuleBundle(engineVersion: EngineVersion.current, compiler: toolchain?.compiler ?? "",
+                                      sdk: toolchain?.sdk ?? "", sdkVersion: toolchain?.sdkVersion ?? "", configuration: configuration,
+                                      swiftModules: swiftModules.sorted(), moduleMaps: maps.sorted(), includes: includes.sorted(),
+                                      recipes: recipes, sourceFolder: relativeSource)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(bundle).write(to: destination.appendingPathComponent(manifestName))
         return bundle
+    }
+
+    /// `target` relative to the folder `base` ("../EngineSource").
+    static func relativePath(from base: URL, to target: URL) -> String {
+        let from = base.pathComponents, to = target.pathComponents
+        var common = 0
+        while common < min(from.count, to.count), from[common] == to[common] { common += 1 }
+        let parts = Array(repeating: "..", count: from.count - common) + to[common...]
+        return parts.isEmpty ? "." : parts.joined(separator: "/")
     }
 }
