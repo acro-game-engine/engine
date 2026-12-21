@@ -17,22 +17,8 @@ and lists the modules it touches. The rendering lane gets at most one task per w
 rendering feature edits `EngineRendering` and the shaders.
 
 Waves are ordered by importance and by what they need: a wave only builds on earlier waves. The
-first wave left is the most important, and later waves are progressively less. Waves 1 to 3 have
-shipped (editor camera, IK and ragdolls, agent playtesting; fur and hair, physics v2, navigation
-mesh and crowds; lighting probes, interaction and damage, camera rigs), and so have 5A (water),
-5B (items, inventory and crafting), 5C (game UI and accessibility kit; what it left is in Tools.md),
-6A (cloth), 6B (weapons and projectiles, abilities, stats), 7A (the job system, parallel physics and
-replication, and the staged scheduler; what it left is in Tools.md), 7B (NPC perception and utility AI),
-7C (Steam and achievements; Tools.md lists what's left), 8A (screen-space GI, AO and
-reflections; Tools.md lists what's left), 8C (facial blend shapes, expressions and lip sync; Tools.md
-"Faces" lists what's left), 9A (weather; Tools.md "Weather" lists what's left), 9B (the action
-and platformer project templates; Roadmap 9B lists what's left), 9C (the project style; Tools.md
-"Project style" lists what's left), 10C (rollback netcode;
-Tools.md "Rollback netcode" lists what's left) and 14C (touch and gyro input; Tools.md "Touch and
-gyro input" lists what's left). Outside the waves, 1.32 and 1.33 shipped prebuilt engine modules for
-installed editors and a shared engine build cache for exports (docs/EngineCache.md), and play
-mode in a separate process, so a crash in game code no longer takes the editor down
-(editor docs/PlayHost.md).
+first wave left is the most important, and later waves are progressively less. Shipped tasks are
+removed from this file: their notes are in CHANGELOG.md, and what they left is in Tools.md.
 
 A few files are edited by almost every task: the Demo scene list, the `BuiltinCommands` list,
 the builder registry, `CHANGELOG.md`, `docs/MCPTools.md` and `Tools.md`. Merge the tasks of a
@@ -41,17 +27,12 @@ that test component names and demo scene names don't clash between tasks.
 
 | Wave | Task A | Task B | Task C |
 |---|---|---|---|
-| 4 | Sky and volumetric clouds | Replication and network debugger | Localization |
-| 5 | Water | Items, inventory and crafting | Game UI and accessibility kit |
-| 6 | Cloth | Weapons and abilities | GPU profiler and memory budgets |
-| 7 | Job system and multithreaded physics | NPC perception and utility AI | Steam and achievements |
-| 8 | Screen-space GI, AO and reflections | Dedicated server and lobbies | Facial blend shapes |
-| 9 | Weather | Templates: action and platformer | Asset style consistency |
-| 10 | GPU-driven culling | World streaming | Rollback netcode |
+| 8 | | Windows dedicated servers | |
+| 9 | | Templates: what's left | |
 | 11 | Biome painter | Snapping, align and undo history | In-editor AI chat panel |
 | 12 | Destruction | Squad tactics | Templates: survival and arena |
 | 13 | Subsurface scattering | Vehicles | Text-to-level and dungeons |
-| 14 | Motion matching | Telemetry and auto-balance | Touch and gyro input |
+| 14 | Motion matching | Telemetry and auto-balance | |
 | 15 | Interactive tutorials and video capture | AI agent cookbook | Sample game gallery |
 | 16 | GPU smoke and fire | Texture painter | Scene diff/merge and large files |
 | 17 | UV unwrapping and baking | Packages | Quests and encounters |
@@ -62,53 +43,11 @@ that test component names and demo scene names don't clash between tasks.
 
 ---
 
-## Wave 4: outdoor look, multiplayer base, other languages
-
-### 4A. Sky and volumetric clouds
-
-Lane: rendering. Touches `EngineRendering` (sky, fog, shadows) and a new `.sky` tab.
-
-Shipped (ACRO_NEEDS item 23): `SkyMode.atmosphere` (Hillaire 2020 LUTs, aerial perspective, sun,
-moon, stars), volumetric clouds with temporal reprojection and cloud shadows, `TimeOfDay` replicated from
-the server, `.sky` profiles with tints by hour and `SkyVolume` zone blending, `sky.*` tools and the Sky tab.
-Notes, measurements and gaps in Tools.md ("Sky Builder, time of day and volumetric clouds"); left to do:
-aerial perspective in editor views, clouds intersecting tall geometry, a better cloud upsample.
-
-### 4C. Localization
-
-Lane: text and UI. Touches `EngineText`, `EngineUI`, and the Dialogue, UI and Timeline builders.
-
-Shipped: `.strings` tables and the Strings tab, `Localization.current` (runtime switching, CLDR
-plural rules, fallback to the parent and base language, the system language by default), keys on
-Dialogue lines, UI text (`textKey`) and Timeline subtitle tracks with missing and untranslated
-warnings, a fallback font per language, and `strings.*` tools with CSV export and import. Notes in
-Tools.md ("Localization and the Strings Builder"); left to do: packing language fonts into cooked
-asset packs (cooked games skip them and use the bundled fallbacks), refreshing a dialogue line already on screen
-when the language changes, number and date formatting per language, and complex shaping and bidi
-(Arabic, Hebrew, Indic scripts draw unjoined, left to right).
-
-## Wave 5: water, items and a shippable game UI
-
-All of Wave 5 has shipped: what its tasks left is in Tools.md.
-
-## Wave 6: cloth, combat depth and performance tools
-
-All of Wave 6 has shipped: what its tasks left is in Tools.md.
-
-## Wave 7: scale, smarter NPCs, shipping on Steam
-
-All of Wave 7 has shipped: what its tasks left is in Tools.md.
-
 ## Wave 8: better lighting, online play, faces
 
-### 8B. Dedicated server and lobbies
+### 8B. Windows dedicated servers
 
 Lane: multiplayer. Touches `Engine/Server`, `EngineKit/Server`, `GameRunner`.
-
-The rest is done: the dedicated server for Linux and macOS (docs/Server.md), MMO instances and
-matchmaking (docs/Server.md "Instances"), and session-game lobbies with host migration, NAT
-punch-through with the relay fallback, the self-hostable rendezvous server and Steam lobbies
-(docs/Networking.md "Lobbies, NAT punch-through and relays"; Tools.md lists what they left).
 
 - **Windows dedicated servers:** the transports already run on Winsock (`UDPTransport`,
   WebSocket, `PunchTransport`, `RendezvousServer`), but `DedicatedServer`, `RendezvousHost`,
@@ -120,9 +59,7 @@ punch-through with the relay fallback, the self-hostable rendezvous server and S
 
 ### 9B. Templates: what's left
 
-The action and platformer templates shipped (the samples repository's `Projects/ActionTemplate`
-and `Projects/PlatformerTemplate`, the editor's New Project templates `action` and `platformer`,
-kept working by their playtests in the samples' `TemplateTests`). Left:
+What the action and platformer templates left:
 
 - **Menus in headless playtests:** `PlaytestHeadlessHost` has no UI tree, so a playtest can't
   press a menu button (the action template's title screen New Game is checked by a test instead).
@@ -428,9 +365,7 @@ Lane: editor. Touches `EditorGameModule.swift` and a new debugger panel.
 
 - Set breakpoints in game Swift code from the editor and inspect variables and entity state while
   paused, using LLDB with the hot-reloaded module. Pairs with the Visual Script debugger.
-- Builds on out-of-process play (1.33, editor docs/PlayHost.md): game code runs in the play-host
-  process, so LLDB attaches to that process and a stopped game doesn't freeze the editor. Debug Play
-  already starts the process waiting for a debugger (`play.start {debug: true}`, the watchdog off
-  while it's attached); what's left is driving LLDB from the editor (breakpoints in the Script
-  Editor's gutter, the paused stack and variables in a panel, continue and step), including
-  breakpoints that survive a game-code reload.
+- LLDB attaches to the play-host process (editor docs/PlayHost.md), so a stopped game doesn't freeze
+  the editor. Left: driving LLDB from the editor (breakpoints in the Script Editor's gutter, the
+  paused stack and variables in a panel, continue and step), and breakpoints that survive a
+  game-code reload.
