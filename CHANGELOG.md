@@ -4,6 +4,13 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.34.1] - 2026-12-21
+
+### Fixed
+
+- No engine changes: released with editor 1.34.1, whose macOS zip holds `Editor.app` again so that
+  updaters before 1.34 can install it (`docs/Updating.md`).
+
 ## [1.34.0] - 2026-12-21
 
 ### Added
