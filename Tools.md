@@ -1408,6 +1408,7 @@ doesn't check that the spot under the pelvis is free; ragdoll state isn't networ
 mid-fall (the component saves its mode, not the bodies); the Test Ragdoll push is fixed (backwards,
 0.6 m/s); quadruped, bird and blob ragdolls are rough (blob arms are spheres; bird wings have no
 lift); `character.ragdoll {test}` needs the editor window. Play mode starts physics for a ragdoll even in a scene with no `Collider` (`World.needsPhysics`).
+Removed 2026-12-21: the realistic humanoid below is gone (its three CharacterHuman*.swift files deleted); every humanoid is the generic body of shapes per bone, `style` decodes any value as `toy`, and the scalp is the top of the head sphere. The paragraph is kept as history.
 Realistic humanoid (2026-11-27): `style` realistic (default for humanoid) | toy (the old capsule
 body). The realistic body (EngineMeshBuild: CharacterHumanBody.swift builds the anatomy,
 CharacterHumanField.swift the field and mesher, CharacterHumanSimplify.swift the decimation) is one

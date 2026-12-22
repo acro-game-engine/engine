@@ -9,8 +9,8 @@ import EngineGameplay
 import EngineAssets
 
 // Builds a character from a race and a `CharacterAppearance` (ACRO_NEEDS 31) at run time, fast
-// enough to follow a slider: the template's body is made once (the realistic human's distance
-// field takes seconds; `CharacterBaseBody`, cached per style) and every appearance is a cheap
+// enough to follow a slider: the template's body is made once (`CharacterBaseBody`, the
+// generic body of shapes per bone, cached) and every appearance is a cheap
 // deformation of it:
 //
 // 1. Face shape: soft scaling fields in the head bone's space for eye size, ear size and pointed
@@ -84,7 +84,7 @@ final class CharacterBaseBody: @unchecked Sendable {
     }
     let rig: CharacterRig
     let parts: [Part]
-    /// The scalp (realistic style) in the head bone's space.
+    /// The scalp in the head bone's space (the top of the head sphere).
     let scalp: MeshGeometry?
     let seconds: Double
     /// Per skin part (by index): for each vertex, the garment part lying over it within 2 cm
@@ -166,14 +166,14 @@ public enum CharacterAssembler {
     /// Builds the base body of `style` now (a background thread can call it ahead of the first
     /// character). Returns the seconds it took (0 when it was built already).
     @discardableResult
-    public static func prepare(style: CharacterStyle = .realistic) -> Double {
+    public static func prepare(style: CharacterStyle = .toy) -> Double {
         if CharacterBaseBody.isBuilt(style) { return 0 }
         return CharacterBaseBody.shared(style).seconds
     }
 
-    public static func isPrepared(style: CharacterStyle = .realistic) -> Bool { CharacterBaseBody.isBuilt(style) }
+    public static func isPrepared(style: CharacterStyle = .toy) -> Bool { CharacterBaseBody.isBuilt(style) }
 
-    // Face feature centers in the template's head bone space (CharacterHumanBody.buildHead).
+    // Face feature centers in the template's head bone space.
     static let eyeCenter = Vec3(0.032, 0.124, 0.071)
     static let earCenter = Vec3(0.073, 0.106, -0.02)
     static let noseRoot = Vec3(0, 0.09, 0.086)
@@ -286,7 +286,7 @@ public enum CharacterAssembler {
     /// code or read from a project), others become prefab attachments.
     public static func assemble(race: RaceDefinition, raceID: String, appearance requested: CharacterAppearance,
                                 equipment: EquipmentVisuals? = nil, meshBuild: (String) -> MeshBuild? = { _ in nil }) -> CharacterAssembly {
-        let base = CharacterBaseBody.shared(race.style == .toy || race.template != .humanoid ? .toy : .realistic)
+        let base = CharacterBaseBody.shared(.toy)
         let start = Date()
         let (appearance, problems) = race.validated(requested, id: raceID)
         let proportions = race.proportions(for: appearance)
@@ -296,7 +296,8 @@ public enum CharacterAssembler {
         let map = boneMap(base: base.rig, target: rig)
         let headIndex = base.rig.index(of: "head") ?? 0
         let headBase = map.base[headIndex]
-        let shapesFace = base.rig.isRealisticHuman
+        // Face sliders reshape a sculpted head; the generic body's head is a sphere, so they don't apply.
+        let shapesFace = false
 
         // Equipment: hidden regions, shells by region, hair.
         let items = (equipment?.items ?? []).sorted { $0.slot < $1.slot }

@@ -15,14 +15,13 @@ import EngineAssets
 // eyeball (about its center; the lower lid rises a little to meet it), the jaw turns about a hinge
 // below the ears with everything under the mouth line, the corners of the mouth move for smiles,
 // frowns and stretches, the lips gather for pucker and funnel, the brows lift and drop. The
-// realistic human uses the landmarks its head was built from (CharacterHumanBody.swift); the
-// shape templates (toy humanoid, quadruped, bird, blob) estimate them from their head shapes and
+// shape templates (humanoid, quadruped, bird, blob) estimate them from their head shapes and
 // close their eyes by squashing the eye shapes. Offsets are in the meshes' bind pose, so the
 // shapes apply before skinning.
 
 /// Where a head's features are, in the body meshes' space (bind pose).
 struct FaceLandmarks {
-    /// Size of the head relative to the realistic human's at proportion 1 (distances and radii scale with it).
+    /// Size of the head relative to the humanoid's at proportion 1 (distances and radii scale with it).
     var s: Float
     var eyes: [Vec3]
     /// The eyes have lids that close over them (else blinks squash the eye shapes).
@@ -41,18 +40,6 @@ struct FaceLandmarks {
     /// The head bone: only vertices that mostly follow it are part of the face (not a collar or a
     /// shoulder that happens to be near).
     var headBone: Int? = nil
-
-    /// The realistic human's landmarks (its head prims' positions, CharacterHumanBody.swift).
-    static func human(_ rig: CharacterRig) -> FaceLandmarks? {
-        guard let head = rig.index(of: "head") else { return nil }
-        let base = rig.bones[head].position
-        let s = rig.proportions.head * rig.proportions.height
-        func p(_ x: Float, _ y: Float, _ z: Float) -> Vec3 { base + Vec3(x, y, z) * s }
-        return FaceLandmarks(s: s, eyes: [p(0.032, 0.124, 0.071), p(-0.032, 0.124, 0.071)], hasLids: true,
-                             mouth: p(0, 0.0487, 0.0995), mouthHalfWidth: 0.0222 * s, upperLip: p(0, 0.0552, 0.0935),
-                             lowerLip: p(0, 0.0425, 0.0925), jawPivot: p(0, 0.088, -0.008), chin: p(0, 0.016, 0.085),
-                             browInner: 0.016 * s, browHeight: p(0, 0.143, 0).y, center: p(0, 0.1, 0.03), reach: 0.16 * s, headBone: head)
-    }
 
     /// Landmarks estimated from a shape template's head (the shapes on its head bone, facing +Z).
     static func estimated(_ rig: CharacterRig) -> FaceLandmarks? {
@@ -102,7 +89,7 @@ enum CharacterFaceRig {
             var part = part
             let isEye = part.region == .eyes
             guard !isEye || !landmarks.hasLids else { return part }
-            // The realistic head: its skin and lips only (not the shirt's collar).
+            // A head with lids: its skin and lips only.
             guard !landmarks.hasLids || part.name == "skin" || part.name == "lips" else { return part }
             let targets = morphTargets(part.geometry, landmarks: landmarks, eyes: isEye)
             if !targets.isEmpty { part.geometry.morphTargets = targets }
@@ -273,6 +260,6 @@ enum CharacterFaceRig {
 }
 
 extension CharacterRig {
-    /// The face rig's landmarks: the realistic human's own, else estimated from the head shapes.
-    var faceLandmarks: FaceLandmarks? { isRealisticHuman ? FaceLandmarks.human(self) : FaceLandmarks.estimated(self) }
+    /// The face rig's landmarks, estimated from the head shapes.
+    var faceLandmarks: FaceLandmarks? { FaceLandmarks.estimated(self) }
 }

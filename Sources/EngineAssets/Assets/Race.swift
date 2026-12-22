@@ -320,7 +320,7 @@ public struct RaceDefinition: Codable, Equatable, Sendable {
     /// jump, attack, die with a locomotion blend on `speed`).
     public var animationGraph: String
 
-    public init(name: String, description: String = "", template: CharacterTemplate = .humanoid, style: CharacterStyle = .realistic,
+    public init(name: String, description: String = "", template: CharacterTemplate = .humanoid, style: CharacterStyle = .toy,
                 bodyTypes: [RaceBodyType] = [RaceBodyType(name: "Broad"), RaceBodyType(name: "Slender")], sliders: [String: RaceRange] = [:],
                 skinTones: [Vec3] = [], hairColors: [Vec3] = [], eyeColors: [Vec3] = [], outfit: CharacterColors = CharacterColors(),
                 parts: [RacePart] = [], markings: [RaceMarking] = [], presets: [RacePreset] = [], animationGraph: String = "") {
@@ -348,7 +348,7 @@ public struct RaceDefinition: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         func get<T: Decodable>(_ key: CodingKeys, _ fallback: T) throws -> T { try c.decodeIfPresent(T.self, forKey: key) ?? fallback }
         self.init(name: try get(.name, "Race"), description: try get(.description, ""), template: try get(.template, .humanoid),
-                  style: try get(.style, .realistic), bodyTypes: try get(.bodyTypes, [RaceBodyType(name: "Body")]), sliders: try get(.sliders, [:]),
+                  style: try get(.style, .toy), bodyTypes: try get(.bodyTypes, [RaceBodyType(name: "Body")]), sliders: try get(.sliders, [:]),
                   skinTones: try get(.skinTones, []), hairColors: try get(.hairColors, []), eyeColors: try get(.eyeColors, []),
                   outfit: try get(.outfit, CharacterColors()), parts: try get(.parts, []), markings: try get(.markings, []),
                   presets: try get(.presets, []), animationGraph: try get(.animationGraph, ""))
@@ -525,7 +525,6 @@ public struct RaceDefinition: Codable, Equatable, Sendable {
             if !part.asset.isEmpty, !part.asset.hasPrefix(AssetReference.scheme), !part.asset.lowercased().hasSuffix(".meshbuild") {
                 result.append("part '\(part.id)': '\(part.asset)' isn't a .meshbuild")
             }
-            if part.scalp > 0, style != .realistic { result.append("part '\(part.id)': a scalp cap needs the realistic style") }
             for shell in part.shells where !bones.contains(shell.bone) { result.append("part '\(part.id)': shell bone '\(shell.bone)' doesn't exist") }
             for b in part.bodies where b < 0 || b >= bodyTypes.count { result.append("part '\(part.id)': no body type \(b)") }
         }

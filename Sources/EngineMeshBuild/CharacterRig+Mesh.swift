@@ -17,32 +17,20 @@ extension CharacterRig {
         return points.isEmpty ? Bounds(center: Vec3(0, 0.5, 0), halfExtent: Vec3(0.5, 0.5, 0.5)) : Bounds(enclosing: points)
     }
 
-    /// The skinned body's meshes (joints index `bones`), each with its region and look. The realistic
-    /// human (`isRealisticHuman`) has the parts named in `CharacterBodyPart` (skin, lips, nails, body,
-    /// legs, accent, shoe.sole, eye.sclera, eye.iris, eye.pupil, eye.cornea; built once per
-    /// proportions and cached, `segments` unused); other rigs one part per color region named after
-    /// it. `smooth` blends weights at joints (off: each vertex follows its heaviest bone). The meshes
-    /// of the face carry the face rig's morph targets (`FaceShape.all`, CharacterFaceRig.swift).
+    /// The skinned body's meshes (joints index `bones`), each with its region and look: one part per
+    /// color region named after it, from the shapes per bone (`segments`). `smooth` blends weights
+    /// at joints (off: each vertex follows its heaviest bone). The meshes of the face carry the face
+    /// rig's morph targets (`FaceShape.all`, CharacterFaceRig.swift).
     public func bodyParts(segments slices: Int = 12, smooth: Bool = true) -> [CharacterBodyPart] {
-        guard isRealisticHuman else {
-            let parts = shapeMeshes(segments: slices, smooth: smooth).map { region, geometry in
-                CharacterBodyPart(name: region.rawValue, region: region, geometry: geometry,
-                                  look: CharacterPartLook(roughness: region == .eyes ? 0.2 : 0.75))
-            }
-            // A basic face rig (CharacterFaceRig.swift) on the head's shapes.
-            return faceLandmarks.map { CharacterFaceRig.rigged(parts, landmarks: $0) } ?? parts
+        let parts = shapeMeshes(segments: slices, smooth: smooth).map { region, geometry in
+            CharacterBodyPart(name: region.rawValue, region: region, geometry: geometry,
+                              look: CharacterPartLook(roughness: region == .eyes ? 0.2 : 0.75))
         }
-        let parts = HumanBodyCache.shared.meshes(for: self).parts
-        guard !smooth else { return parts }
-        return parts.map { part in
-            var part = part
-            part.geometry.skin = part.geometry.skin?.map { SkinInfluence(joint: $0.joints[0]) }
-            return part
-        }
+        // A basic face rig (CharacterFaceRig.swift) on the head's shapes.
+        return faceLandmarks.map { CharacterFaceRig.rigged(parts, landmarks: $0) } ?? parts
     }
 
-    /// The skinned body as (region, mesh) pairs: `bodyParts`' meshes (a region can have several:
-    /// the realistic human's eye parts are all `.eyes`).
+    /// The skinned body as (region, mesh) pairs: `bodyParts`' meshes.
     public func bodyMeshes(segments slices: Int = 12, smooth: Bool = true) -> [(region: CharacterRegion, geometry: MeshGeometry)] {
         bodyParts(segments: slices, smooth: smooth).map { ($0.region, $0.geometry) }
     }
