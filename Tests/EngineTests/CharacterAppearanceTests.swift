@@ -86,7 +86,7 @@ import Testing
                 let a = race.defaultAppearance(id: id, body: body)
                 let built = CharacterAssembler.assemble(race: race, raceID: id, appearance: a)
                 #expect(built.problems.isEmpty, "\(id): \(built.problems)")
-                #expect(built.triangleCount > 50_000)
+                #expect(built.triangleCount > 1_000)
                 let ys = built.meshes.flatMap { $0.geometry.vertices.map(\.position.y) }
                 heights["\(id)/\(body)"] = ys.max() ?? 0
                 for mesh in built.meshes { #expect(mesh.geometry.skin?.count == mesh.geometry.vertices.count) }

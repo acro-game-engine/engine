@@ -863,8 +863,6 @@ hair), a sword, a greatsword, a shield and a staff as item definitions and the m
 replicated `CharacterAppearance` and `EquipmentVisuals`; `CharacterAppearanceTests` runs a server and
 two clients in process and checks that each sees the other's helmet, cuirass and height change.
 
-![Bare, plate, leather and mage sets: helmets hide the hair](images/characters-armor.png)
-![Weapons sheathed (hip, back) and drawn](images/characters-weapons.png)
 
 ### Persistence
 

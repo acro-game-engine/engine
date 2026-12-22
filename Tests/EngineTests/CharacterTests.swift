@@ -401,14 +401,11 @@ private func makeProject() throws -> Project {
         #expect(world.children(of: rootBone).contains { world.get(Name.self, for: $0)?.value == "Hat" })
     }
 
-    @Test func realisticHumanoidIsOneSkinnedBodyWithFaceEyesAndClothes() throws {
+    @Test func humanoidIsTheGenericBodyOfShapesPerBone() throws {
         let rig = CharacterRig(template: .humanoid)
-        #expect(rig.isRealisticHuman)
+        #expect(rig.style == .toy)
         let parts = rig.bodyParts()
-        let names = Set(parts.map(\.name))
-        for name in ["skin", "lips", "body", "legs", "accent", "shoe.sole", "eyes"] { #expect(names.contains(name), "\(name)") }
-        let triangles = parts.reduce(0) { $0 + $1.geometry.indices.count / 3 }
-        #expect(triangles > 50_000 && triangles < 300_000, "\(triangles) triangles")
+        #expect(parts.map(\.name) == ["skin", "body", "legs", "accent", "eyes"])
         for part in parts {
             let skin = try #require(part.geometry.skin)
             #expect(skin.count == part.geometry.vertices.count)
@@ -417,33 +414,15 @@ private func makeProject() throws -> Project {
                 for k in 0..<4 where influence.weights[k] > 0 { #expect(Int(influence.joints[k]) < rig.bones.count) }
             }
         }
-        // Skin shows at the head and the hands; the hands follow their bones, the face the head.
-        let skin = try #require(parts.first { $0.name == "skin" })
-        let ys = skin.geometry.vertices.map(\.position.y)
-        #expect((ys.min() ?? 1) < 0.75 && (ys.max() ?? 0) > 1.72)
-        let head = UInt16(rig.index(of: "head")!), handL = UInt16(rig.index(of: "hand.L")!)
-        for (v, influence) in zip(skin.geometry.vertices, skin.geometry.skin!) {
-            if v.position.y > 1.62 { #expect(influence.joints[0] == head) }
-            if v.position.y < 0.78 && v.position.x > 0.1 { #expect(influence.joints[0] == handL) }
-        }
-        // Elbows blend two bones.
-        let lower = UInt16(rig.index(of: "lowerArm.L")!), upper = UInt16(rig.index(of: "upperArm.L")!)
-        #expect(skin.geometry.skin!.contains { i in
-            (0..<4).contains { i.joints[$0] == lower && i.weights[$0] > 0.2 } && (0..<4).contains { i.joints[$0] == upper && i.weights[$0] > 0.2 }
-        })
-        // Hair has a scalp above the eyes; skin and eyes get the shading presets.
+        // Hair grows on the top of the head sphere, above the head bone.
         let scalp = try #require(rig.humanScalp)
         #expect(scalp.indices.count > 3000 && scalp.vertices.allSatisfy { $0.position.y > 0.02 })
-        #expect(skin.look.material(region: Vec3(0.8, 0.6, 0.5)).subsurface != nil)
-        #expect(parts.first { $0.name == "eyes" }?.look.material(region: Vec3(0.3, 0.2, 0.1)).eye != nil)
-        // The toy style keeps a shape per bone; the file key round-trips.
-        let toy = CharacterRig(template: .humanoid, style: .toy)
-        #expect(toy.bodyParts().map(\.name) == ["skin", "body", "legs", "accent", "eyes"])
-        var build = CharacterBuild()
-        build.style = .toy
-        let decoded = try AssetJSON.decoder().decode(CharacterBuild.self, from: build.fileData())
-        #expect(decoded.style == .toy && decoded.rig == toy)
-        #expect(try AssetJSON.decoder().decode(CharacterBuild.self, from: Data("{}".utf8)).style == .realistic)
+        #expect(CharacterRig(template: .quadruped).humanScalp == nil)
+        // Files that ask for the old realistic body still load, as the generic one; the key isn't written.
+        let old = try AssetJSON.decoder().decode(CharacterBuild.self, from: Data(#"{"template":"humanoid","style":"realistic"}"#.utf8))
+        #expect(old.style == .toy && old.rig == rig)
+        #expect(try AssetJSON.decoder().decode(CharacterBuild.self, from: Data("{}".utf8)).style == .toy)
+        #expect(!(String(data: try CharacterBuild().fileData(), encoding: .utf8) ?? "").contains("style"))
     }
 
     @Test func prefabTemplatesKeepStableIDs() throws {
@@ -467,30 +446,6 @@ private func makeProject() throws -> Project {
 
 extension CharacterTests {
     @Test func face8CProceduralCharactersHaveAFaceRig() throws {
-        // The realistic human: lids, jaw, mouth and brows on the skin and the lips.
-        let rig = CharacterRig(template: .humanoid)
-        let parts = rig.bodyParts()
-        let skin = try #require(parts.first { $0.name == "skin" }?.geometry)
-        let lips = try #require(parts.first { $0.name == "lips" }?.geometry)
-        let names = Set(skin.morphTargetNames)
-        for name in FaceShape.all { #expect(names.contains(name), "skin has \(name)") }
-        #expect(lips.morphTargetNames.contains(FaceShape.jawOpen) && lips.morphTargetNames.contains(FaceShape.mouthSmileLeft))
-        #expect(parts.first { $0.name == "body" }?.geometry.morphTargets == nil, "the shirt has no face")
-        let landmarks = try #require(FaceLandmarks.human(rig))
-        for target in skin.morphTargets! {
-            #expect(target.isValid(vertexCount: skin.vertices.count), "\(target.name)")
-            // Every shape stays on the head.
-            for index in target.indices { #expect(length(skin.vertices[Int(index)].position - landmarks.center) < landmarks.reach) }
-        }
-        // A blink lowers the left upper lid only; the jaw drops the lower lip.
-        let blink = try #require(skin.morphTargets!.first { $0.name == FaceShape.eyeBlinkLeft })
-        #expect(blink.indices.allSatisfy { skin.vertices[Int($0)].position.x > 0 })
-        #expect(blink.positions.contains { $0.y < -0.004 })
-        let jaw = try #require(lips.morphTargets!.first { $0.name == FaceShape.jawOpen })
-        let lower = zip(jaw.indices, jaw.positions).filter { lips.vertices[Int($0.0)].position.y < landmarks.mouth.y - 0.004 }
-        #expect(!lower.isEmpty && lower.allSatisfy { $0.1.y < 0 })
-        #expect(jaw.indices.allSatisfy { lips.vertices[Int($0)].position.y < landmarks.mouth.y + 0.006 }, "the upper lip stays")
-
         // Shape templates get blinks (squashed eyes), a jaw and smiles too.
         for (template, style) in [(CharacterTemplate.humanoid, CharacterStyle.toy), (.quadruped, .toy), (.bird, .toy), (.blob, .toy)] {
             let parts = CharacterRig(template: template, style: style).bodyParts()

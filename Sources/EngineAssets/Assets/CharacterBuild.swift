@@ -42,15 +42,16 @@ public enum CharacterTemplate: String, Codable, CaseIterable, Sendable {
     case blob
 }
 
-/// How a humanoid's body is built (other templates have one look and ignore it).
+/// How a humanoid's body is built. There is one look, the generic body: a capsule or sphere per
+/// bone, sphere eyes, mitten hands, block shoes, arms resting straight down. Older files may say
+/// `"realistic"` (a generated anatomical body the engine no longer has); it decodes as `toy`.
 public enum CharacterStyle: String, Codable, CaseIterable, Sendable {
-    /// One continuous skinned body from an anatomical distance field (CharacterHumanBody.swift in
-    /// EngineMeshBuild): a face, eyes, hands with fingers, clothing shells and shoes; arms rest
-    /// slightly out from the body (an A-pose).
-    case realistic
-    /// The old look: a capsule or sphere per bone, sphere eyes, mitten hands, block shoes; arms
-    /// rest straight down.
     case toy
+
+    public init(from decoder: any Decoder) throws {
+        _ = try? decoder.singleValueContainer().decode(String.self)
+        self = .toy
+    }
 }
 
 /// Multipliers on the template's measurements (1 is the template as designed; each is clamped to
@@ -398,9 +399,8 @@ public struct CharacterBuild: Codable, Equatable, Sendable {
     public var ragdoll: CharacterRagdoll?
     /// IK nodes on the `Animator` (foot placement, look at, hand reach); nil: none.
     public var ik: CharacterIK?
-    /// The humanoid's look (`realistic` by default; `toy` is the old capsule body). Not in `init`'s
-    /// parameters: set it after.
-    public var style: CharacterStyle = .realistic
+    /// The humanoid's look: always the generic body (`toy`). Kept so older files still decode.
+    public var style: CharacterStyle = .toy
     /// Fur or hair on body regions: region name ("skin", "body", "legs", "accent", "eyes") → a
     /// `.groom` file (path under `Assets/` or "asset:<id>"). Skinned with the body, so it follows
     /// the animation. Not in `init`'s parameters: set it after.
@@ -465,14 +465,13 @@ public struct CharacterBuild: Codable, Equatable, Sendable {
         grooms = try c.decodeIfPresent([String: String].self, forKey: .grooms) ?? [:]
         cloth = try c.decodeIfPresent([String: String].self, forKey: .cloth) ?? [:]
         combat = try c.decodeIfPresent(CharacterCombat.self, forKey: .combat)
-        style = try c.decodeIfPresent(CharacterStyle.self, forKey: .style) ?? .realistic
+        style = try c.decodeIfPresent(CharacterStyle.self, forKey: .style) ?? .toy
     }
 
     /// `clips` holds the stock names, then the external clips' objects.
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(template, forKey: .template)
-        if style != .realistic { try c.encode(style, forKey: .style) }
         try c.encode(proportions, forKey: .proportions)
         try c.encode(colors, forKey: .colors)
         try c.encode(attachments, forKey: .attachments)
@@ -629,15 +628,12 @@ public struct CharacterRig: Equatable, Sendable {
     /// How the body mesh is built (humanoid only; other templates are always `toy`-like shapes).
     public private(set) var style: CharacterStyle
 
-    public init(template: CharacterTemplate, proportions: CharacterProportions = CharacterProportions(), style: CharacterStyle = .realistic) {
+    public init(template: CharacterTemplate, proportions: CharacterProportions = CharacterProportions(), style: CharacterStyle = .toy) {
         self.template = template
         self.proportions = proportions.clamped
-        self.style = template == .humanoid ? style : .toy
+        self.style = style
         build()
     }
-
-    /// Whether the body is the realistic human (`CharacterHumanBody`), not shapes per bone.
-    public var isRealisticHuman: Bool { template == .humanoid && style == .realistic }
 
     public func index(of bone: String) -> Int? { bones.firstIndex { $0.name == bone } }
 
@@ -706,9 +702,8 @@ public struct CharacterRig: Equatable, Sendable {
         for eye: Float in [1, -1] {
             blobShape(head, .sphere, headCenter + Vec3(eye * 0.045, 0.01, 0.105) * H, Vec3(repeating: 0.022 * H), .eyes)
         }
-        // Realistic arms rest about 7 degrees out from the body (an A-pose), so the sleeves and
-        // hands clear the torso and thighs.
-        let out: Float = style == .realistic ? 0.122 : 0
+        // Arms rest straight down.
+        let out: Float = 0
         for (side, s) in [("L", Float(1)), ("R", Float(-1))] {
             let upperArm = bone("upperArm.\(side)", chest, Vec3(s * (0.17 * W + 0.04), 0.16 * T, 0))
             let lowerArm = bone("lowerArm.\(side)", upperArm, Vec3(s * out * 0.28 * A, -0.28 * A, 0))

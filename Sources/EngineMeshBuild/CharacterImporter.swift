@@ -82,9 +82,7 @@ public struct CharacterImporter: AssetImporter {
             "joints": .array(boneIDs.map { CharacterScene.entity($0) }),
             "inverseBindMatrices": try AssetJSON.value(rig.inverseBindMatrices),
         ])
-        // One mesh and material per body part: "body <part>" (the realistic human's skin, lips,
-        // nails, body, legs, accent, shoe.sole, eye.sclera, eye.iris, eye.pupil, eye.cornea; other
-        // rigs' parts are their regions).
+        // One mesh and material per body part: "body <region>" (skin, body, legs, accent, eyes).
         let bodyParts = rig.bodyParts(segments: build.segments, smooth: build.smooth)
         var hasFace = false
         for region in build.grooms.keys.sorted() where CharacterRegion(rawValue: region).map({ r in !bodyParts.contains { $0.region == r } }) ?? false {
