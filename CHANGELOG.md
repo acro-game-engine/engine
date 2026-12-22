@@ -4,6 +4,8 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.35.0] - 2026-12-21
+
 ### Removed
 
 - **The realistic humanoid body.** Every humanoid character is now the generic body: a capsule or
@@ -13,6 +15,10 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
   generic body, and `CharacterStyle` has the single case `toy`. Hair caps and grooms grow on the top of
   the head sphere (`CharacterRig.humanScalp`). Face sliders no longer change the body, and the face
   rig's blinks squash the eyes. The character images in `docs/images` showed the old body and were removed.
+
+### Added
+
+- `ai-usage.md`, linked from the README: says that AI tools were used to help with parts of Acro's development.
 
 ## [1.34.1] - 2026-12-21
 
