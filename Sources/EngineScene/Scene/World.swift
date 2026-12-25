@@ -97,6 +97,9 @@ public final class World {
     // Persistent ids, indexed by slot, and the reverse map (see EntityID.swift).
     var entityIDs: [EntityID?] = []
     var idLookup: [EntityID: Entity] = [:]
+    /// Whether this is a 2D or a 3D scene (see `SceneMode`): saved with the whole world
+    /// (`save()`), not set by `load`. Edit it with `SetSceneModeCommand` to make it undoable.
+    public var sceneMode: SceneMode = .threeD
     /// Whether `spawn` gives every new entity an `EntityID`. Off by default (games don't
     /// need ids); editor worlds turn it on. Turning it on gives ids to the live entities
     /// that have none. Entities loaded from a file keep the ids in it either way.

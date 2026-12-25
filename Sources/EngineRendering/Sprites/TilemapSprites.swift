@@ -52,7 +52,7 @@ public final class TilemapSpriteDrawer {
     /// The map (set it again after a hot reload; chunks are rebuilt).
     public var tilemap: Tilemap { didSet { rebuild() } }
     public let atlas: SpriteAtlas
-    /// Where the map's bottom-left corner is in the world.
+    /// Where the map's origin is in the world: its bottom-left corner, or the center of an isometric map's cell (0, 0).
     public var origin: Vec2 = .zero
     /// Added to every layer's draw order (`Tilemap.order(ofLayer:)`), so sprites can go between layers.
     public var baseOrder: Float = 0
@@ -117,54 +117,76 @@ public final class TilemapSpriteDrawer {
     @discardableResult
     public func draw(into batch: SpriteBatch, camera: SpriteCamera? = nil, time: Float = 0) -> Int {
         let map = tilemap
-        let cell = map.cellSize
-        let counts = map.chunkCounts
-        let chunkWorld = cell * Float(map.chunk)
-        let rows = map.rowCount
+        let view = camera.map(Self.visibleRect)
         var tiles = 0, drawnChunks = 0
-        for (li, layer) in map.layers.enumerated() where layer.visible && layer.opacity > 0 && li < chunks.count {
+        for (li, layer) in map.layers.enumerated() {
             var offset = origin
             if let camera { offset = offset + camera.position * (Vec2(1, 1) - layer.parallax) }
-            // Chunk columns and rows (rows from the top) the view overlaps.
-            var cx0 = 0, cx1 = counts.x - 1, cy0 = 0, cy1 = counts.y - 1
-            if let camera {
-                let view = Self.visibleRect(camera)
-                let lo = view.min - offset, hi = view.max - offset
-                cx0 = max(Int((lo.x / chunkWorld.x).rounded(.down)), 0)
-                cx1 = min(Int((hi.x / chunkWorld.x).rounded(.down)), counts.x - 1)
-                // y up in the world; chunk row 0 holds the top cells.
-                let top = Float(rows) * cell.y
-                cy0 = max(Int(((top - hi.y) / chunkWorld.y).rounded(.down)), 0)
-                cy1 = min(Int(((top - lo.y) / chunkWorld.y).rounded(.down)), counts.y - 1)
+            let drawn = draw(layer: li, into: batch, transform: Mat4(translation: Vec3(offset.x, offset.y, 0), rotation: .identity, scale: .one),
+                             order: baseOrder + map.order(ofLayer: li), time: time) { lo, hi in
+                guard let view else { return true }
+                return lo.x + offset.x <= view.max.x && hi.x + offset.x > view.min.x && lo.y + offset.y < view.max.y && hi.y + offset.y >= view.min.y
             }
-            guard cx0 <= cx1, cy0 <= cy1 else { continue }
-            let order = baseOrder + map.order(ofLayer: li)
-            let tint = Vec4(1, 1, 1, min(max(layer.opacity, 0), 1))
-            for cy in cy0...cy1 {
-                for cx in cx0...cx1 {
-                    let list = chunks[li][cy * counts.x + cx]
-                    guard !list.isEmpty else { continue }
-                    drawnChunks += 1
-                    for index in list {
-                        let i = Int(index)
-                        let c = TileCell(encoded: layer.data[i])
-                        let frame = clips[c.tile]?.frame(at: time) ?? c.tile
-                        let x = i % map.cols, y = i / map.cols
-                        let center = offset + Vec2((Float(x) + 0.5) * cell.x, (Float(rows - 1 - y) + 0.5) * cell.y)
-                        var flip: SpriteFlip = []
-                        if c.flipX { flip.insert(.horizontal) }
-                        if c.flipY { flip.insert(.vertical) }
-                        let transform = Mat4(translation: Vec3(center.x, center.y, 0),
-                                             rotation: Quat(angle: -Float(c.rotation) * .pi / 2, axis: Vec3(0, 0, 1)), scale: .one)
-                        batch.draw(atlas, frame: frame, transform: transform, size: cell, pivot: Vec2(0.5, 0.5), tint: tint,
-                                   flip: flip, order: order)
-                        tiles += 1
-                    }
-                }
-            }
+            tiles += drawn.tiles
+            drawnChunks += drawn.chunks
         }
         lastTileCount = tiles
         lastChunkCount = drawnChunks
         return tiles
+    }
+
+    /// Queues one layer with the map's origin at `transform`, all at `order`; `isVisible` says
+    /// whether a rectangle of the map (its min and max corners) can be seen. Isometric and `ySort`
+    /// layers are sorted by the tiles' height in the world, lower ones in front.
+    @discardableResult
+    public func draw(layer li: Int, into batch: SpriteBatch, transform world: Mat4, order: Float, time: Float = 0,
+                     isVisible: (Vec2, Vec2) -> Bool = { _, _ in true }) -> (tiles: Int, chunks: Int) {
+        let map = tilemap
+        guard map.layers.indices.contains(li), li < chunks.count, map.layers[li].visible, map.layers[li].opacity > 0 else { return (0, 0) }
+        let layer = map.layers[li]
+        let counts = map.chunkCounts, size = map.chunk
+        let picture = map.pictureRect(x: 0, y: 0).size
+        let skirt = map.pictureSkirt * map.unitsPerPixel, skirtUV = map.pictureSkirt / Float(max(atlas.texture.height, 1))
+        let sorts = map.isIsometric || layer.ySort
+        let tint = Vec4(1, 1, 1, min(max(layer.opacity, 0), 1))
+        var tiles = 0, drawnChunks = 0
+        for cy in 0..<counts.y {
+            for cx in 0..<counts.x {
+                let list = chunks[li][cy * counts.x + cx]
+                guard !list.isEmpty else { continue }
+                let corners = map.outline(cx * size, cy * size, min((cx + 1) * size, map.cols) - 1, min((cy + 1) * size, map.rowCount) - 1)
+                let xs = corners.map(\.x), ys = corners.map(\.y)
+                // Isometric pictures can stand taller than their cells.
+                let extra = max(picture.y - map.cellSize.y, 0)
+                guard isVisible(Vec2(xs.min()!, ys.min()!), Vec2(xs.max()!, ys.max()! + extra)) else { continue }
+                drawnChunks += 1
+                for index in list {
+                    let i = Int(index)
+                    let c = map.drawn(TileCell(encoded: layer.data[i]))
+                    let frame = clips[c.tile]?.frame(at: time) ?? c.tile
+                    let x = i % map.cols, y = i / map.cols
+                    let center = map.pictureRect(x: x, y: y).min + picture / 2
+                    var flip: SpriteFlip = []
+                    if c.flipX { flip.insert(.horizontal) }
+                    if c.flipY { flip.insert(.vertical) }
+                    let local = Mat4(translation: Vec3(center.x, center.y, 0),
+                                     rotation: Quat(angle: -Float(c.rotation) * .pi / 2, axis: Vec3(0, 0, 1)), scale: .one)
+                    let depth = sorts ? -(world * Vec4(center.x, map.sortHeight(x: x, y: y), 0, 1)).y : 0
+                    tiles += 1
+                    guard skirt > 0, atlas.frames.indices.contains(frame) else {
+                        batch.draw(atlas, frame: frame, transform: world * local, size: picture, pivot: Vec2(0.5, 0.5), tint: tint,
+                                   flip: flip, order: order, depth: depth)
+                        continue
+                    }
+                    var (uvMin, uvMax) = (atlas.frames[frame].uvMin, atlas.frames[frame].uvMax)
+                    if c.flipY { uvMin.y -= skirtUV } else { uvMax.y += skirtUV }
+                    let height = picture.y + skirt
+                    batch.draw(texture: atlas.texture, sampler: atlas.sampler, uvMin: uvMin, uvMax: uvMax, size: Vec2(picture.x, height),
+                               pivot: Vec2(0.5, (picture.y / 2 + skirt) / height), transform: world * local, tint: tint, flip: flip,
+                               order: order, depth: depth)
+                }
+            }
+        }
+        return (tiles, drawnChunks)
     }
 }

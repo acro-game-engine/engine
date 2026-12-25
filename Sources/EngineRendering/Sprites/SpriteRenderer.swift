@@ -106,12 +106,13 @@ public final class SpriteRenderer {
 
     /// Queues every `Sprite` entity: sized from its atlas frame (or `Sprite.size`) and placed
     /// by the entity's `GlobalTransform` (so call `world.propagateTransforms()` first; the
-    /// world's update does). Sprites whose atlas isn't registered are skipped.
-    public func draw(world: World) {
+    /// world's update does). Sprites whose atlas isn't registered are skipped. With `sortsByY`,
+    /// sprites of equal order whose pivot is lower are in front.
+    public func draw(world: World, sortsByY: Bool = false) {
         world.query(Sprite.self, GlobalTransform.self) { _, sprite, global in
             guard sprite.visible, let atlas = atlases[sprite.atlas.key] else { return }
             batch.draw(atlas, frame: sprite.frame, transform: global.matrix, size: sprite.size, pivot: sprite.pivot,
-                       tint: sprite.tint, flip: sprite.flip, order: sprite.order, blend: sprite.blend)
+                       tint: sprite.tint, flip: sprite.flip, order: sprite.order, blend: sprite.blend, depth: sortsByY ? -global.matrix.c3.y : 0)
         }
     }
 

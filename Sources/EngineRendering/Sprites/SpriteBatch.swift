@@ -84,8 +84,9 @@ public struct SpriteBatchData {
 /// Collects sprites (textured quads) during a frame and orders them into as few draws as
 /// possible. CPU only; `SpriteRenderer` draws the result.
 ///
-/// Sprites are drawn in ascending `order` (a larger value is in front). Among sprites with the
-/// same `order`, those sharing a texture, sampler and blend mode are grouped so they batch,
+/// Sprites are drawn in ascending `order` (a larger value is in front), then ascending `depth`
+/// (0 unless given: minus the world y puts sprites lower down in front). Among sprites with the
+/// same of both, those sharing a texture, sampler and blend mode are grouped so they batch,
 /// which changes their relative drawing order: give overlapping sprites different `order`
 /// values, or set `sortsByTexture` to false to keep submission order within an `order` (more
 /// draws when textures alternate). Sorting is stable and deterministic.
@@ -112,6 +113,7 @@ public final class SpriteBatch {
     private struct Entry {
         var group: Int
         var order: Float
+        var depth: Float
         var corners: (SpriteVertex, SpriteVertex, SpriteVertex, SpriteVertex)
     }
     private var groups: [Group] = []
@@ -133,7 +135,7 @@ public final class SpriteBatch {
     /// `transform` places the pivot, `tint` is linear RGBA multiplied with the texture.
     public func draw(texture: GPUTexture, sampler: GPUSampler? = nil, uvMin: Vec2 = .zero, uvMax: Vec2 = Vec2(1, 1),
                      size: Vec2, pivot: Vec2 = Vec2(0.5, 0.5), transform: Mat4 = .identity,
-                     tint: Vec4 = Vec4(1, 1, 1, 1), flip: SpriteFlip = [], order: Float = 0, blend: SpriteBlend = .alpha) {
+                     tint: Vec4 = Vec4(1, 1, 1, 1), flip: SpriteFlip = [], order: Float = 0, blend: SpriteBlend = .alpha, depth: Float = 0) {
         let key = Key(texture: ObjectIdentifier(texture), sampler: sampler.map(ObjectIdentifier.init), blend: blend)
         let group: Int
         if let existing = groupIndex[key] {
@@ -153,7 +155,7 @@ public final class SpriteBatch {
             return SpriteVertex(position: Vec2(p.x, p.y), z: p.z, uv: Vec2(u, v), color: tint)
         }
         // Counter-clockwise from the bottom-left (v grows downward, so the bottom has v1).
-        entries.append(Entry(group: group, order: order, corners: (
+        entries.append(Entry(group: group, order: order, depth: depth, corners: (
             corner(x0, y0, u0, v1), corner(x1, y0, u1, v1), corner(x1, y1, u1, v0), corner(x0, y1, u0, v0))))
     }
 
@@ -161,20 +163,20 @@ public final class SpriteBatch {
     /// radians counter-clockwise and scaled by `scale`. `pivot` overrides the frame's.
     public func draw(_ atlas: SpriteAtlas, frame: Int, position: Vec2, z: Float = 0, rotation: Float = 0,
                      scale: Vec2 = Vec2(1, 1), pivot: Vec2? = nil, tint: Vec4 = Vec4(1, 1, 1, 1),
-                     flip: SpriteFlip = [], order: Float = 0, blend: SpriteBlend = .alpha) {
+                     flip: SpriteFlip = [], order: Float = 0, blend: SpriteBlend = .alpha, depth: Float = 0) {
         let transform = Mat4(translation: Vec3(position.x, position.y, z), rotation: Quat(angle: rotation, axis: Vec3(0, 0, 1)),
                              scale: Vec3(scale.x, scale.y, 1))
-        draw(atlas, frame: frame, transform: transform, pivot: pivot, tint: tint, flip: flip, order: order, blend: blend)
+        draw(atlas, frame: frame, transform: transform, pivot: pivot, tint: tint, flip: flip, order: order, blend: blend, depth: depth)
     }
 
     /// Queues frame `frame` of `atlas` under `transform` (its pivot at the origin).
     public func draw(_ atlas: SpriteAtlas, frame: Int, transform: Mat4, size: Vec2? = nil, pivot: Vec2? = nil,
-                     tint: Vec4 = Vec4(1, 1, 1, 1), flip: SpriteFlip = [], order: Float = 0, blend: SpriteBlend = .alpha) {
+                     tint: Vec4 = Vec4(1, 1, 1, 1), flip: SpriteFlip = [], order: Float = 0, blend: SpriteBlend = .alpha, depth: Float = 0) {
         guard atlas.frames.indices.contains(frame) else { return }
         let f = atlas.frames[frame]
         draw(texture: atlas.texture, sampler: atlas.sampler, uvMin: f.uvMin, uvMax: f.uvMax,
              size: size ?? f.size / atlas.pixelsPerUnit, pivot: pivot ?? f.pivot, transform: transform,
-             tint: tint, flip: flip, order: order, blend: blend)
+             tint: tint, flip: flip, order: order, blend: blend, depth: depth)
     }
 
     /// Sorts the queued sprites and builds their vertices, indices and draws (consecutive
@@ -188,6 +190,7 @@ public final class SpriteBatch {
         let sorted = entries.indices.sorted { a, b in
             let ea = entries[a], eb = entries[b]
             if ea.order != eb.order { return ea.order < eb.order }
+            if ea.depth != eb.depth { return ea.depth < eb.depth }
             if byTexture && ea.group != eb.group { return ea.group < eb.group }
             return a < b
         }

@@ -75,15 +75,27 @@ public struct TextureHandle: Hashable, Codable, Sendable, CustomStringConvertibl
     public var description: String { "texture '\(key)'" }
 }
 
-/// A perspective camera. It views from its entity's `GlobalTransform`, looking down the
-/// entity's local -Z axis with +Y up (scale is ignored).
+/// A camera: perspective, or orthographic for 2D games (`isOrthographic`). It views from its
+/// entity's `GlobalTransform`, looking down the entity's local -Z axis with +Y up (scale is ignored).
 ///
 /// `SceneRenderer` renders from the active camera (`isActive`) with the lowest entity index,
 /// unless `SceneRenderer.camera` names one explicitly.
 public struct Camera: Component, Codable, Equatable, Sendable {
     public static let componentName = "Camera"
-    /// Vertical field of view in radians.
+    public static var fieldHints: [String: FieldHints] {
+        ["isOrthographic": FieldHints(tooltip: "No perspective: things keep their size at any depth (2D games)"),
+         "orthographicHeight": FieldHints(range: 0.01...10000, step: 0.1, tooltip: "World units from the bottom to the top of an orthographic view"),
+         "sortsSpritesByY": FieldHints(tooltip: "Sprites lower down are drawn in front (of equal Order), by where their pivot is: put pivots at the feet. For isometric and top-down games")]
+    }
+    /// Vertical field of view in radians (perspective cameras).
     public var fovY: Float
+    /// No perspective: the view is a box `orthographicHeight` tall, and depth doesn't change sizes.
+    public var isOrthographic: Bool
+    /// World units an orthographic view shows from bottom to top (its width follows the aspect ratio).
+    public var orthographicHeight: Float
+    /// Among sprites of the same `order`, one whose pivot is lower (world y) is drawn in front:
+    /// isometric and top-down games, where lower on screen is nearer.
+    public var sortsSpritesByY: Bool
     public var near: Float
     public var far: Float
     /// Maps near → 1 and far → 0, for much better depth precision. The renderer switches
@@ -97,8 +109,12 @@ public struct Camera: Component, Codable, Equatable, Sendable {
     public var postFX: String
 
     public init(fovY: Float = .pi / 3, near: Float = 0.1, far: Float = 500, reversedZ: Bool = false,
-                clearColor: Vec4 = Vec4(0, 0, 0, 1), isActive: Bool = true, postFX: String = "") {
+                clearColor: Vec4 = Vec4(0, 0, 0, 1), isActive: Bool = true, postFX: String = "",
+                isOrthographic: Bool = false, orthographicHeight: Float = 10, sortsSpritesByY: Bool = false) {
         self.postFX = postFX
+        self.isOrthographic = isOrthographic
+        self.orthographicHeight = orthographicHeight
+        self.sortsSpritesByY = sortsSpritesByY
         self.fovY = fovY
         self.near = near
         self.far = far
@@ -107,9 +123,9 @@ public struct Camera: Component, Codable, Equatable, Sendable {
         self.isActive = isActive
     }
 
-    private enum CodingKeys: String, CodingKey { case fovY, near, far, reversedZ, clearColor, isActive, postFX }
+    private enum CodingKeys: String, CodingKey { case fovY, near, far, reversedZ, clearColor, isActive, postFX, isOrthographic, orthographicHeight, sortsSpritesByY }
 
-    /// Missing `postFX` (older scene files) means none.
+    /// Missing `postFX` (older scene files) means none, missing `isOrthographic` a perspective camera.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         fovY = try c.decode(Float.self, forKey: .fovY)
@@ -119,11 +135,19 @@ public struct Camera: Component, Codable, Equatable, Sendable {
         clearColor = try c.decode(Vec4.self, forKey: .clearColor)
         isActive = try c.decode(Bool.self, forKey: .isActive)
         postFX = try c.decodeIfPresent(String.self, forKey: .postFX) ?? ""
+        isOrthographic = try c.decodeIfPresent(Bool.self, forKey: .isOrthographic) ?? false
+        orthographicHeight = try c.decodeIfPresent(Float.self, forKey: .orthographicHeight) ?? 10
+        sortsSpritesByY = try c.decodeIfPresent(Bool.self, forKey: .sortsSpritesByY) ?? false
     }
 
     /// The projection matrix (unjittered) for a viewport of `aspect` = width / height.
     public func projection(aspect: Float) -> Mat4 {
-        reversedZ
+        if isOrthographic {
+            let halfHeight = max(orthographicHeight, 1e-3) / 2, halfWidth = halfHeight * aspect
+            return Mat4.orthographic(left: -halfWidth, right: halfWidth, bottom: -halfHeight, top: halfHeight,
+                                     near: reversedZ ? far : near, far: reversedZ ? near : far)
+        }
+        return reversedZ
             ? Mat4.perspective(fovY: fovY, aspect: aspect, near: far, far: near)
             : Mat4.perspective(fovY: fovY, aspect: aspect, near: near, far: far)
     }

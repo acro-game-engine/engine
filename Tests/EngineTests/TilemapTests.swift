@@ -505,4 +505,125 @@ private func blank(_ columns: Int = 8, _ rows: Int = 6, layers: [String] = ["Gro
         #expect(world.get(MeshRenderer.self, for: waterEntity)?.mesh == water.meshes[0])
         #expect(try JSONDecoder().decode(TilemapMotion.self, from: JSONEncoder().encode(water)) == water)
     }
+
+    // MARK: Isometric
+
+    private func diamonds(_ columns: Int = 6, _ rows: Int = 4) -> Tilemap {
+        var map = Tilemap(tileWidth: 32, tileHeight: 32, columns: columns, rows: rows,
+                          tileset: TilemapStarterIsometric.tileset(imagePath: "Tiles/iso.png"),
+                          layers: [TilemapLayer(name: "Ground"), TilemapLayer(name: "Objects", ySort: true), TilemapLayer(name: "Over", collision: false)],
+                          layout: .isometric)
+        map.normalize()
+        return map
+    }
+
+    @Test func isometricCellsAreDiamonds() throws {
+        let map = diamonds()
+        #expect(map.cellH == 16 && map.cellSize == Vec2(1, 0.5) && map.worldSize == Vec2(5, 2.5) && map.worldMin == Vec2(-2, -2.25))
+        #expect(map.cellCenter(x: 0, y: 0) == .zero, "the top cell is at the origin")
+        #expect(map.cellCenter(x: 1, y: 0) == Vec2(0.5, -0.25) && map.cellCenter(x: 0, y: 1) == Vec2(-0.5, -0.25))
+        for y in 0..<4 {
+            for x in 0..<6 {
+                let c = map.cellCenter(x: x, y: y)
+                for d in [Vec2(0, 0), Vec2(0.45, 0), Vec2(-0.45, 0), Vec2(0, 0.22), Vec2(0, -0.22), Vec2(0.24, 0.12)] {
+                    #expect(map.cell(atWorld: c + d)! == (x, y))
+                }
+                #expect(SceneMode.isometricCellCenter(at: c + Vec2(0.2, -0.1)) == c, "cells are the scene grid's")
+                #expect(map.pictureRect(x: x, y: y).min == c - Vec2(0.5, 0.25) && map.pictureRect(x: x, y: y).size == Vec2(1, 1))
+            }
+        }
+        #expect(map.cell(atWorld: Vec2(0, 0.3)) == nil && map.cell(atWorld: Vec2(0.4, 0.2)) == nil)
+        let data = try map.fileData()
+        #expect(try AssetJSON.decoder().decode(Tilemap.self, from: data) == map)
+        #expect(!String(decoding: try blank().fileData(), as: UTF8.self).contains("layout"), "square files stay as they were")
+    }
+
+    @Test func isometricCollisionMergesDiamonds() throws {
+        var map = diamonds()
+        map.paint(layer: 1, cells: map.rectCells(1, 1, 3, 2), TileCell(tile: 13))
+        let shapes = map.collisionShapes()
+        try #require(shapes.count == 1 && shapes[0].cellCount == 6)
+        guard case .polygon(let points) = shapes[0].shape else { Issue.record("not a polygon"); return }
+        let world = points.map { $0 + shapes[0].position }
+        // Top, right, bottom and left corners of the block.
+        for corner in [Vec2(0, -0.25), Vec2(1.5, -1), Vec2(0.5, -1.5), Vec2(-1, -0.75)] {
+            #expect(world.contains { abs($0.x - corner.x) < 1e-5 && abs($0.y - corner.y) < 1e-5 }, "\(corner) in \(world)")
+        }
+        let area = points.indices.reduce(Float(0)) { sum, i in
+            let a = points[i], b = points[(i + 1) % points.count]
+            return sum + (a.x * b.y - a.y * b.x) / 2
+        }
+        #expect(abs(area - 6 * 0.25) < 1e-4, "counterclockwise, six diamonds")
+    }
+
+    @Test func isometricStarterTilesFitTogether() {
+        let image = TilemapStarterIsometric.image()
+        #expect(image.width == 256 && image.height == 96)
+        func opaque(_ x: Int, _ y: Int) -> Bool { x >= 0 && x < 32 && y >= 16 && y < 32 && image.pixels[(y * 256 + x) * 4 + 3] == 255 }
+        // Every pixel of a floor of grass is covered exactly once.
+        for y in 0..<8 {
+            for x in 0..<32 {
+                var covered = 0
+                for (dx, dy) in [(0, 0), (16, 8), (-16, 8), (16, -8), (-16, -8), (0, 16), (0, -16), (32, 0), (-32, 0)] where opaque(x - dx, 16 + y - dy) { covered += 1 }
+                #expect(covered == 1, "\(x), \(y): \(covered)")
+            }
+        }
+    }
+
+    @MainActor @Test func isometricMapsAreSortedWithSprites() throws {
+        let project = try makeProject()
+        defer { try? FileManager.default.removeItem(at: project.root) }
+        let url = project.url(forAssetPath: "Tiles/iso.png")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try TilemapStarterIsometric.image().pngData().write(to: url)
+        let database = AssetDatabase(project: project)
+        database.refresh()
+        var map = diamonds()
+        map.paint(layer: 0, cells: map.rectCells(0, 0, 5, 3), TileCell(tile: 0, rotation: 1))
+        map.paint(layer: 1, cells: [(3, 1), (1, 1)], TileCell(tile: 13))
+        map.paint(layer: 2, cells: [(0, 0)], TileCell(tile: 1))
+        let id = try database.createTilemap(map, at: "Levels/iso.tilemap")
+        let layers = try #require(database.prefab(AssetReference(id))?.roots.first?.children)
+        #expect(layers[1].tilemapSprites == TilemapLayerSprites(tilemap: AssetReference(id), layer: 1) && layers[1].children.isEmpty)
+        #expect(layers[0].transform.position.z < 0 && layers[1].transform.position.z == 0 && layers[2].transform.position.z > 0)
+        let mesh = try #require(layers[0].children.first?.mesh.flatMap { database.mesh($0) })
+        let front = try #require(mesh.vertices.map(\.position.z).max())
+        #expect(front > 0 && layers[0].transform.position.z + front < 0, "the ground stays under the sprites")
+        #expect(mesh.vertices[0].position.y == -0.25 - 0.5 / 32 && mesh.vertices[2].position.y == 0.75, "tiles stand on their diamond, unturned")
+
+        // The tiles are repacked with a pixel around each, repeating their edges.
+        let tiles = try #require(database.tileset(of: id)), sheet = TilemapStarterIsometric.image()
+        #expect(tiles.layout.count == 24 && tiles.image.width == 8 * 34 && tiles.image.height == 3 * 34)
+        func pixel(_ image: Image, _ x: Int, _ y: Int) -> [UInt8] { Array(image.pixels[((y * image.width + x) * 4)..<((y * image.width + x) * 4 + 4)]) }
+        for tile in [0, 9, 23] {
+            let r = tiles.layout.rect(tile), x = tile % 8 * 32, y = tile / 8 * 32
+            for (dx, dy) in [(0, 0), (15, 31), (16, 20), (31, 23)] { #expect(pixel(tiles.image, r.x + dx, r.y + dy) == pixel(sheet, x + dx, y + dy)) }
+            #expect(pixel(tiles.image, r.x + 15, r.y + 32) == pixel(sheet, x + 15, y + 31))
+        }
+
+        // A packaged game can draw it too.
+        let scene = project.url(forAssetPath: "Scenes/Main.scene")
+        try FileManager.default.createDirectory(at: scene.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try World().save().write(to: scene)
+        database.scan()
+        let report = try AssetCooker.plan(database: database, options: CookOptions(scenes: ["Scenes/Main.scene"], include: ["Levels/iso.tilemap"]))
+            .run(to: project.root.appendingPathComponent("out"))
+        let cooked = AssetDatabase(mounting: try AssetPack(url: URL(fileURLWithPath: report.packPath)))
+        #expect(cooked.tilemap(id)?.isIsometric == true && cooked.tileset(of: id)?.layout.count == 24)
+        #expect(cooked.prefab(AssetReference(id))?.roots.first?.children[1].tilemapSprites?.layer == 1)
+
+        // Lower tiles and sprites come later, whatever was queued first.
+        let atlas = SpriteAtlas(texture: TilemapTestsTexture(), frames: SpriteAtlas.frames(for: map.tilesetLayout(imageWidth: 272, imageHeight: 102)),
+                                sampler: nil, pixelsPerUnit: 32)
+        let batch = SpriteBatch()
+        let drawer = TilemapSpriteDrawer(tilemap: map, atlas: atlas)
+        let shift = Mat4(translation: Vec3(10, 5, 0), rotation: .identity, scale: .one)
+        #expect(drawer.draw(layer: 1, into: batch, transform: shift, order: 0) == (2, 1))
+        let middle: Float = 4.25
+        batch.draw(atlas, frame: 0, position: Vec2(10, middle), depth: -middle)
+        let quads = batch.prepare().vertices.enumerated().filter { $0.offset % 4 == 0 }.map(\.element.position)
+        let skirt: Float = 0.5 / 32
+        #expect(quads == [Vec2(9.5, 4.25 - skirt), Vec2(9.5, 3.75), Vec2(10.5, 3.75 - skirt)], "wall, sprite between, wall: \(quads)")
+        #expect(drawer.draw(layer: 1, into: batch, transform: shift, order: 0) { _, _ in false } == (0, 0))
+    }
 }
