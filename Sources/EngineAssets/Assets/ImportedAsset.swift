@@ -598,6 +598,8 @@ public struct PrefabNode: Equatable, Sendable, Codable {
     public var collider2D: Collider2D?
     /// Layer parallax and tile animation (instantiating adds the `TilemapMotion`); tilemaps use it.
     public var tilemapMotion: TilemapMotion?
+    /// A tilemap layer drawn among the sprites (instantiating adds the `TilemapLayerSprites`).
+    public var tilemapSprites: TilemapLayerSprites?
     /// Coarser meshes by camera distance (instantiating adds the `MeshLOD`); terrains use it for their chunks.
     public var lod: MeshLOD?
     /// Fur grown on the node's mesh (instantiating adds the `GroomRenderer`); mesh builds, terrain scatter and grooms use it.
@@ -678,6 +680,7 @@ extension World {
             if let shape = node.collider { add(Collider(shape), to: entity) }
             if let collider2D = node.collider2D { add(collider2D, to: entity) }
             if let motion = node.tilemapMotion { add(motion, to: entity) }
+            if let layer = node.tilemapSprites { add(layer, to: entity) }
             if let lod = node.lod { add(lod, to: entity) }
             if let groom = node.groom { add(groom, to: entity) }
             if let cloth = node.cloth { add(cloth, to: entity) }

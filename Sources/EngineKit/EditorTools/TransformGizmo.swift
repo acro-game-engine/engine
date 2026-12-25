@@ -63,6 +63,9 @@ public struct GizmoSnapping: Sendable, Equatable {
     public var rotateDegrees: Float
     /// Step of the scale factor (0.1: 1.0, 1.1, 1.2 …).
     public var scaleStep: Float
+    /// The size of a diamond cell (2D isometric scenes): moves in the XY plane then snap to the
+    /// centers of the cells, and along x and y by a whole cell, instead of by `translateStep`.
+    public var diamondCell: Vec2?
 
     public init(isEnabled: Bool = false, modifier: KeyModifiers = .shortcut, translateStep: Float = 0.5,
                 rotateDegrees: Float = 15, scaleStep: Float = 0.1) {
@@ -198,6 +201,9 @@ public final class TransformGizmo {
     public var pivot: GizmoPivot = .center
     public var snapping = GizmoSnapping()
     public var style = GizmoStyle()
+    /// For 2D scenes, seen straight on: rotating offers only the ring around z, so nothing can be
+    /// tilted out of the XY plane. (Moving and scaling along z hide themselves, seen end-on.)
+    public var is2D = false
     /// Write the transforms into the world while dragging (and restore them on cancel).
     public var appliesToWorld = true
     /// The handle under the pointer (nil while dragging another or over nothing).
@@ -295,7 +301,7 @@ public final class TransformGizmo {
             return (0..<3).filter { facing[$0] > style.planeHideCosine }.map { .plane($0) }
                 + (0..<3).filter { facing[$0] < style.axisHideCosine }.map { .axis($0) } + [.screen]
         case .rotate:
-            return [.viewRing] + (0..<3).map { .ring($0) }
+            return is2D ? [.ring(2)] : [.viewRing] + (0..<3).map { .ring($0) }
         case .scale:
             return (0..<3).filter { facing[$0] < style.axisHideCosine }.map { .axis($0) } + [.uniform]
         }
@@ -528,12 +534,17 @@ public final class TransformGizmo {
                 drag.scale[i] = factor
             } else {
                 var offset = s - start
-                if snap { offset = GizmoSnapping.snap(offset, step: snapping.translateStep) }
+                if snap { offset = GizmoSnapping.snap(offset, step: snapping.diamondCell.flatMap { i < 2 ? $0[i] : nil } ?? snapping.translateStep) }
                 drag.translation = frame.axes[i] * offset
             }
         case .plane(let normal, let start, let axes):
             guard let t = ray.intersectPlane(point: start, normal: normal) else { break }
             let delta = ray.point(at: t) - start
+            if snap, let cell = snapping.diamondCell, abs(normal.z) > 0.999 {
+                let center = SceneMode.isometricCellCenter(at: Vec2(frame.origin.x + delta.x, frame.origin.y + delta.y), cell: cell)
+                drag.translation = Vec3(center.x - frame.origin.x, center.y - frame.origin.y, 0)
+                break
+            }
             drag.translation = axes.reduce(Vec3.zero) { sum, axis in
                 var component = dot(delta, axis)
                 if snap { component = GizmoSnapping.snap(component, step: snapping.translateStep) }

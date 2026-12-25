@@ -60,6 +60,7 @@ extension Tilemap {
         var info: [Int: TilemapTile] = [:]
         for tile in tileset.tiles where tile.collision != .none { info[tile.index] = tile }
         guard !info.isEmpty else { return [] }
+        if isIsometric { return map.isometricShapes(info) }
 
         for (li, layer) in map.layers.enumerated() where layer.collision {
             var rects = [QuarterRect?](repeating: nil, count: w * h)
@@ -144,6 +145,50 @@ extension Tilemap {
                 shapes.append(TilemapColliderShape(name: "\(layer.name) shape \(p.x)_\(p.y)", position: center,
                                                    shape: .polygon(points: points), isOneWay: oneWay, layer: layer.name, cellCount: 1,
                                                    angle: angle))
+            }
+        }
+        return shapes
+    }
+
+    /// Collision of an isometric map: each shape is laid out in the cell seen from above, so `full`
+    /// is the whole diamond. Blocks of full tiles merge; `oneWay` means nothing without an up.
+    private func isometricShapes(_ info: [Int: TilemapTile]) -> [TilemapColliderShape] {
+        var shapes: [TilemapColliderShape] = []
+        let w = cols, h = rowCount
+        func add(_ points: [Vec2], center: Vec2, layer: String, cells: Int, name: String) {
+            shapes.append(TilemapColliderShape(name: name, position: center, shape: .polygon(points: points.map { $0 - center }), isOneWay: false,
+                                               layer: layer, cellCount: cells))
+        }
+        for (li, layer) in layers.enumerated() where layer.collision {
+            var used = [Bool](repeating: false, count: w * h)
+            func solid(_ x: Int, _ y: Int) -> Bool {
+                let cell = self.cell(layer: li, x: x, y: y)
+                return !used[y * w + x] && !cell.isEmpty && info[cell.tile]?.collision == .full
+            }
+            for y in 0..<h {
+                for x in 0..<w {
+                    if solid(x, y) {
+                        var x1 = x, y1 = y
+                        while x1 + 1 < w && solid(x1 + 1, y) { x1 += 1 }
+                        while y1 + 1 < h && (x...x1).allSatisfy({ solid($0, y1 + 1) }) { y1 += 1 }
+                        for yy in y...y1 { for xx in x...x1 { used[yy * w + xx] = true } }
+                        let corners = outline(x, y, x1, y1)
+                        add(corners.reversed(), center: (corners[0] + corners[2]) / 2, layer: layer.name, cells: (x1 - x + 1) * (y1 - y + 1),
+                            name: "\(layer.name) solid \(x)_\(y)")
+                    } else if !used[y * w + x] {
+                        let cell = self.cell(layer: li, x: x, y: y)
+                        guard !cell.isEmpty, let tile = info[cell.tile] else { continue }
+                        let outline = tile.collision.outline(points: tile.points)
+                        guard outline.count >= 3 else { continue }
+                        let center = cellCenter(x: x, y: y)
+                        let points = outline.map { p -> Vec2 in
+                            // Flips mirror the picture on screen, so its shape too.
+                            let d = gridPoint(Float(x) + p.x, Float(y) + 1 - p.y) - center
+                            return center + Vec2(cell.flipX ? -d.x : d.x, cell.flipY ? -d.y : d.y)
+                        }
+                        add(points, center: center, layer: layer.name, cells: 1, name: "\(layer.name) shape \(x)_\(y)")
+                    }
+                }
             }
         }
         return shapes

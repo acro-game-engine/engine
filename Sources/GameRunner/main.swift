@@ -440,7 +440,7 @@ MainActor.assumeIsolated {
         if loaded == nil { module.name = "none" }
         // Scenes name components by their registered names.
         for component in module.components { ComponentRegistry.register(component.type) }
-        ComponentRegistry.register(Spin.self, FieldAnimator.self, LightFlicker.self, CameraPath.self, TimelinePlayer.self, TilemapMotion.self, PathFollower.self, UILayoutPlayer.self,
+        ComponentRegistry.register(Spin.self, FieldAnimator.self, LightFlicker.self, CameraPath.self, TimelinePlayer.self, TilemapMotion.self, TilemapLayerSprites.self, PathFollower.self, UILayoutPlayer.self,
                                    VisualScript.self)
         SkeletalAnimation.registerComponents()  // MeshRenderer, Skin, Animator: placed models and characters
         PhysicsWorld.registerComponents()  // Collider, RigidBody, CharacterController (a dedicated server's avatars)

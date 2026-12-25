@@ -60,6 +60,23 @@ public struct TilemapMotion: Component, Codable, Equatable, Sendable {
     }
 }
 
+/// Draws a `ySort` layer of the tilemap asset `tilemap` tile by tile among the world's `Sprite`s,
+/// those lower down in front (the `.tilemap` importer puts it on such a layer's node). The map's
+/// origin is at the entity.
+public struct TilemapLayerSprites: Component, Codable, Equatable, Sendable {
+    public static let componentName = "TilemapLayerSprites"
+    public static var fieldHints: [String: FieldHints] {
+        ["layer": FieldHints(range: 0...1000, step: 1, tooltip: "The layer's place in the map's list, from 0")]
+    }
+    public var tilemap: AssetReference
+    public var layer: Int
+
+    public init(tilemap: AssetReference, layer: Int) {
+        self.tilemap = tilemap
+        self.layer = layer
+    }
+}
+
 extension World {
     /// Applies every `TilemapMotion`: parallax against the active `Camera` (the lowest-index
     /// active one; none: no parallax), and animated tiles at `time.elapsed`. Cheap when no entity

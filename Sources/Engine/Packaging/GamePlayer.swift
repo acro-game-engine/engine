@@ -176,7 +176,7 @@ public enum GamePlayer {
         ComponentRegistry.register(Transform.self, Name.self, Camera.self, DirectionalLight.self, PointLight.self, SpotLight.self,
                                    SceneEnvironment.self, PostProcessSettings.self, PlanarReflection.self, ReflectionProbe.self, IrradianceVolume.self, MeshRenderer.self, LineRenderer.self, MeshArray.self, MeshLOD.self, HLODCluster.self, DrawDistance.self, DrawDistanceSettings.self, Decal.self, Saveable.self,
                                    Sprite.self, SpriteAnimator.self, PrefabInstance.self, Spin.self, FieldAnimator.self, LightFlicker.self,
-                                   CameraPath.self, TimelinePlayer.self, PathFollower.self, Animator.self, TilemapMotion.self, UILayoutPlayer.self, GroomRenderer.self,
+                                   CameraPath.self, TimelinePlayer.self, PathFollower.self, Animator.self, TilemapMotion.self, TilemapLayerSprites.self, UILayoutPlayer.self, GroomRenderer.self,
                                    VisualScript.self, SkyVolume.self, PostFXVolume.self, WeatherVolume.self, WaterBody.self, Cloth.self, WorldStreaming.self,
                                    WorldStreamingSource.self, StreamedCell.self)
         PhysicsWorld.registerComponents()

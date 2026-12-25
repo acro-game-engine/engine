@@ -155,6 +155,7 @@ public enum FieldLanes {
         register(MeshRenderer.self, field: "tint", \MeshRenderer.tint)
         register(MeshRenderer.self, field: "opacity", \MeshRenderer.opacity)
         register(Camera.self, field: "fovY", \Camera.fovY)
+        register(Camera.self, field: "orthographicHeight", \Camera.orthographicHeight)
         register(SceneEnvironment.self, field: "ambientIntensity", \SceneEnvironment.ambientIntensity)
         register(SceneEnvironment.self, field: "fogDensity", \SceneEnvironment.fogDensity)
         register(SceneEnvironment.self, field: "skyColor", \SceneEnvironment.skyColor)

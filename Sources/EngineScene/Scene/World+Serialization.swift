@@ -60,6 +60,9 @@ import EngineCore
 //   contains `"$ref"` is read twice (once for the uids only).
 // - Unknown component names don't fail the load: see `UnresolvedComponents`.
 // - Systems are code and aren't saved; only data is. Neither are world timing and settings.
+// - `mode` is "2d", "isometric2d" or "isometric" for such a scene (`World.sceneMode`), and absent for a 3D one. Only a save of
+//   the whole world writes it, and `load` ignores it (a file can be one of several in a world);
+//   `SceneMode(sceneFile:)` reads it.
 // - `version` is bumped on incompatible format changes. Older versions are migrated in
 //   `SceneFile.init(from:)`; newer ones are rejected. Version 2 added `uid`; version 1
 //   files have none (ids are assigned on load if the world wants them) and otherwise
@@ -142,7 +145,7 @@ extension World {
         let encoder = SceneCoder.encoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.userInfo[.sceneEncoding] = SceneEncodingContext(ids: ids)
-        let json = try encoder.encode(SceneFile(entities: records))
+        let json = try encoder.encode(SceneFile(entities: records, mode: roots == nil ? sceneMode : .threeD))
         return Data(SceneCoder.collapsingNumericArrays(json))
     }
 
@@ -280,6 +283,7 @@ package struct SceneFile: Codable {
     package static let currentVersion = 2
 
     var entities: [EntityRecord]
+    var mode: SceneMode
 
     struct EntityRecord: Codable {
         var id: Int
@@ -363,10 +367,11 @@ package struct SceneFile: Codable {
         case raw(JSONValue)
     }
 
-    private enum CodingKeys: String, CodingKey { case format, version, entities }
+    private enum CodingKeys: String, CodingKey { case format, version, mode, entities }
 
-    init(entities: [EntityRecord]) {
+    init(entities: [EntityRecord], mode: SceneMode = .threeD) {
         self.entities = entities
+        self.mode = mode
     }
 
     package init(from decoder: any Decoder) throws {
@@ -374,6 +379,8 @@ package struct SceneFile: Codable {
         guard FileFormat.matches(try? container.decode(String.self, forKey: .format), Self.format) else { throw SceneError.notASceneFile }
         let version = try container.decode(Int.self, forKey: .version)
         guard version <= Self.currentVersion else { throw SceneError.unsupportedVersion(version) }
+        // Absent (3D), or a mode this engine doesn't know: 3D.
+        mode = (try? container.decodeIfPresent(SceneMode.self, forKey: .mode)) ?? .threeD
         // Version 1 has no `uid`s; they decode as nil. Nothing else changed.
         entities = try container.decode([EntityRecord].self, forKey: .entities)
         for (index, record) in entities.enumerated() {
@@ -389,6 +396,7 @@ package struct SceneFile: Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(Self.format, forKey: .format)
         try container.encode(Self.currentVersion, forKey: .version)
+        if mode != .threeD { try container.encode(mode, forKey: .mode) }
         try container.encode(entities, forKey: .entities)
     }
 }

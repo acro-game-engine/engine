@@ -4,6 +4,23 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.36.0] - 2026-12-25
+
+### Added
+
+- **Orthographic cameras**: `Camera.isOrthographic` and `orthographicHeight` (world units from the
+  bottom to the top of the view), for 2D games. Older scenes load as perspective.
+- **2D, isometric and 3D scenes**: `World.sceneMode` (`SceneMode`), saved as `"mode": "2d"`, `"isometric2d"` or `"isometric"` in the scene file (3D
+  scenes are written as before), read with `SceneMode(sceneFile:)` and changed undoably with
+  `SetSceneModeCommand`. `TransformGizmo.is2D` limits rotation to the z ring, and
+  `GizmoSnapping.diamondCell` snaps moves to the cells of a 2D isometric scene.
+- **Isometric tilemaps**: `Tilemap.layout` (`.isometric`) lays cells out as diamonds `cellHeight` pixels
+  tall, with tiles that can stand taller than their cell; drawing, collision (whole diamonds, merged),
+  `cell(atWorld:)` and the placed prefab follow. `TilemapStarterIsometric` is a starter tile set.
+- **Drawing by height**: `Camera.sortsSpritesByY` draws sprites lower down in front, and a tilemap
+  layer with `ySort` is drawn tile by tile among them (`TilemapLayerSprites`), so characters walk behind
+  and in front of walls and trees. `SpriteBatch.draw` takes a `depth` to sort by within an `order`.
+
 ## [1.35.0] - 2026-12-21
 
 ### Removed

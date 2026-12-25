@@ -16,13 +16,14 @@ import EngineScene
 /// 0.01 units apart in z by draw order), a `Collision` node with one static `Collider2D` per
 /// merged shape, and an `Objects` node with a named node per object point (areas with `trigger`
 /// get a trigger box). A `.sprite` tile set lays out its frames as tiles and its tags become tile
-/// animations. Animated tiles show the painted frame in the prefab; `TilemapSpriteDrawer` plays them.
+/// animations. A `ySort` layer has no meshes: its node's `TilemapLayerSprites` draws it among the
+/// sprites. Animated tiles show the painted frame in the prefab; `TilemapSpriteDrawer` plays them.
 public struct TilemapImporter: AssetImporter {
     public init() {}
 
     public var name: String { "tilemap" }
     public var fileExtensions: [String] { ["tilemap"] }
-    public var version: Int { 2 }  // 2: the project style (Roadmap 9C)
+    public var version: Int { 3 }  // 2: the project style (Roadmap 9C); 3: isometric maps, y-sorted layers
 
     public func importAsset(_ context: inout ImportContext, settings: NoImportSettings) throws -> ImportedAsset {
         var map: Tilemap
@@ -50,6 +51,14 @@ public struct TilemapImporter: AssetImporter {
         var children: [PrefabNode] = []
         var meshIndex = 0
         for (li, layer) in map.layers.enumerated() where layer.visible {
+            let position = Vec3(0, 0, map.depth(ofLayer: li))
+            let motion = layer.parallax == Vec2(1, 1) ? nil : TilemapMotion(parallax: layer.parallax, origin: position)
+            if layer.ySort {
+                var node = PrefabNode(name: layer.name, transform: Transform(position: position), tilemapMotion: motion)
+                node.tilemapSprites = TilemapLayerSprites(tilemap: AssetReference(texture.asset), layer: li)
+                children.append(node)
+                continue
+            }
             let opacity = min(max(layer.opacity, 0), 1)
             let materialID = namer.id(kind: "material", name: layer.name, index: li)
             asset.add(materialID, name: layer.name, .material(MaterialAsset(
@@ -92,9 +101,8 @@ public struct TilemapImporter: AssetImporter {
                 chunks.append(PrefabNode(name: "tile \(tile)", mesh: painted, material: material,
                                          tilemapMotion: TilemapMotion(animation: animation, meshes: steps)))
             }
-            let position = Vec3(0, 0, map.order(ofLayer: li) * 0.01)
             children.append(PrefabNode(name: layer.name, transform: Transform(position: position), children: chunks,
-                                       tilemapMotion: layer.parallax == Vec2(1, 1) ? nil : TilemapMotion(parallax: layer.parallax, origin: position)))
+                                       tilemapMotion: motion))
         }
 
         let shapes = map.collisionShapes()
@@ -148,6 +156,21 @@ public struct TilemapImporter: AssetImporter {
 }
 
 extension Tilemap {
+    /// How far forward (z) a placed map's layer sits: 0.01 units apart by draw order. In an isometric
+    /// map, or one with `ySort` layers, those are at 0 with the scene's sprites, the layers before
+    /// them behind and the layers after them in front (with no such layer, all are behind).
+    func depth(ofLayer index: Int) -> Float {
+        let order = self.order(ofLayer: index)
+        let sorted = layers.indices.filter { layers[$0].ySort }.map { self.order(ofLayer: $0) }.min()
+        guard isIsometric || sorted != nil else { return order * 0.01 }
+        guard !layers[index].ySort else { return 0 }
+        let middle = sorted ?? (layers.indices.map { self.order(ofLayer: $0) }.max() ?? 0) + 1
+        return (order == middle ? 0.5 : order - middle) * Self.layerGap
+    }
+
+    /// Between an isometric map's layers; its rows of tiles are spread over most of it, lower ones in front.
+    private static let layerGap: Float = 0.1
+
     /// The quads of layer `layer`'s chunk (`cx`, `cy`) in map space (bottom-left corner at the
     /// origin, facing +z), textured from the tile set; nil when it has no tiles. Tiles in
     /// `skipping` are left out (the importer gives animated tiles meshes of their own).
@@ -169,20 +192,24 @@ extension Tilemap {
     private func cellsMesh(layer: Int, xs: Range<Int>, ys: Range<Int>, layout: TilesetLayout, picture: (Int) -> Int?) -> MeshGeometry? {
         var vertices: [MeshVertex] = []
         var indices: [UInt32] = []
-        let size = cellSize
+        let size = pictureRect(x: 0, y: 0).size
+        let skirt = pictureSkirt * unitsPerPixel, skirtUV = pictureSkirt / Float(max(layout.imageHeight, 1))
+        let rowDepth = isIsometric ? Self.layerGap * 0.8 / Float(cols + rowCount) : 0
         let corners = [Vec2(0, 0), Vec2(1, 0), Vec2(1, 1), Vec2(0, 1)]
         for y in ys {
             for x in xs {
-                let cell = self.cell(layer: layer, x: x, y: y)
+                let cell = drawn(self.cell(layer: layer, x: x, y: y))
                 guard !cell.isEmpty, let tile = picture(cell.tile), layout.contains(tile) else { continue }
                 let uv = layout.uv(tile, inset: 0.01)
-                let origin = cellRect(x: x, y: y).min
+                let origin = pictureRect(x: x, y: y).min, z = Float(x + y) * rowDepth
                 let base = UInt32(vertices.count)
                 for c in corners {
                     // The tile's corner c (y up) lands at place(c) in the cell; v grows downward in the image.
                     let p = cell.place(c)
-                    let texcoord = Vec2(c.x == 0 ? uv.min.x : uv.max.x, c.y == 0 ? uv.max.y : uv.min.y)
-                    vertices.append(MeshVertex(position: Vec3(origin.x + p.x * size.x, origin.y + p.y * size.y, 0), normal: Vec3(0, 0, 1),
+                    let below = p.y == 0
+                    let texcoord = Vec2(c.x == 0 ? uv.min.x : uv.max.x,
+                                        c.y == 0 ? uv.max.y + (below ? skirtUV : 0) : uv.min.y - (below ? skirtUV : 0))
+                    vertices.append(MeshVertex(position: Vec3(origin.x + p.x * size.x, origin.y + p.y * size.y - (below ? skirt : 0), z), normal: Vec3(0, 0, 1),
                                                uv: texcoord, tangent: Vec4(1, 0, 0, 1)))
                 }
                 // Mirroring reverses the winding; keep the front facing +z.

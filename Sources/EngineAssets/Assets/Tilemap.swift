@@ -18,6 +18,12 @@ import EngineScene
 // image a map is painted as. In the world the map lies in the XY plane with its bottom-left
 // corner at the origin and y up: a tile is `tileSize / pixelsPerUnit` units big.
 //
+// With `"layout": "isometric"` the cells are diamonds instead, as wide as a tile and `cellHeight`
+// pixels tall (0: half as tall as wide). x then goes down to the right and y down to the left, and
+// the center of cell (0, 0), the top one, is at the origin (so maps line up with the grid of a 2D
+// isometric scene whatever their size). A tile's picture stands on its diamond: it can be taller,
+// for walls and trees. Quarter turns are ignored there.
+//
 // ```json
 // {
 //   "tileSize": [16, 16], "size": [40, 22], "pixelsPerUnit": 16,
@@ -355,16 +361,21 @@ public struct TilemapLayer: Codable, Equatable, Sendable {
     public var visible: Bool
     /// Tiles of this layer make collision shapes.
     public var collision: Bool
+    /// The layer's tiles are drawn one by one among the scene's sprites, those lower down in front,
+    /// so a character walks behind and in front of its walls and trees. Layers before it lie
+    /// under the sprites, layers after it over them. In a placed map, `order` doesn't apply to it.
+    public var ySort: Bool
 
     public static var fieldHints: [String: FieldHints] {
         ["data": FieldHints(hidden: true), "opacity": FieldHints(range: 0...1, step: 0.05),
          "parallax": FieldHints(range: 0...2, step: 0.05, tooltip: "1 moves with the world, 0 stays with the camera"),
          "collision": FieldHints(tooltip: "Tiles with a collision shape on this layer collide"),
+         "ySort": FieldHints(tooltip: "Tiles are drawn among the sprites, lower ones in front: walls and trees characters walk around"),
          "order": FieldHints(tooltip: "Draw order: larger is in front (blank: the list order)")]
     }
 
     public init(name: String = "Layer", data: [Int] = [], order: Float? = nil, parallax: Vec2 = Vec2(1, 1), opacity: Float = 1,
-                visible: Bool = true, collision: Bool = true) {
+                visible: Bool = true, collision: Bool = true, ySort: Bool = false) {
         self.name = name
         self.data = data
         self.order = order
@@ -372,10 +383,11 @@ public struct TilemapLayer: Codable, Equatable, Sendable {
         self.opacity = opacity
         self.visible = visible
         self.collision = collision
+        self.ySort = ySort
     }
 
     /// `cells` holds the rows (top first); a flat `data` array is read too.
-    private enum CodingKeys: String, CodingKey { case name, cells, data, order, parallax, opacity, visible, collision }
+    private enum CodingKeys: String, CodingKey { case name, cells, data, order, parallax, opacity, visible, collision, ySort }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -387,7 +399,8 @@ public struct TilemapLayer: Codable, Equatable, Sendable {
                   parallax: try c.decodeIfPresent(Vec2.self, forKey: .parallax) ?? Vec2(1, 1),
                   opacity: try c.decodeIfPresent(Float.self, forKey: .opacity) ?? 1,
                   visible: try c.decodeIfPresent(Bool.self, forKey: .visible) ?? true,
-                  collision: try c.decodeIfPresent(Bool.self, forKey: .collision) ?? true)
+                  collision: try c.decodeIfPresent(Bool.self, forKey: .collision) ?? true,
+                  ySort: try c.decodeIfPresent(Bool.self, forKey: .ySort) ?? false)
     }
 
     /// Writes `data` as rows of `columns` (call through `Tilemap`, which knows the width).
@@ -401,6 +414,7 @@ public struct TilemapLayer: Codable, Equatable, Sendable {
         if opacity != 1 { try c.encode(opacity, forKey: .opacity) }
         if !visible { try c.encode(visible, forKey: .visible) }
         try c.encode(collision, forKey: .collision)
+        if ySort { try c.encode(ySort, forKey: .ySort) }
     }
 
     public func encode(to encoder: any Encoder) throws { try encode(to: encoder, columns: data.count) }
@@ -538,6 +552,14 @@ public struct TilemapObject: Codable, Equatable, Sendable {
 
 // MARK: - The map
 
+/// How a map's cells are laid out.
+public enum TilemapLayout: String, Codable, CaseIterable, Sendable {
+    /// Rectangles in rows and columns.
+    case square
+    /// Diamonds: x down to the right, y down to the left.
+    case isometric
+}
+
 /// The contents of a `.tilemap` file. See the notes at the top of this file.
 public struct Tilemap: Codable, Equatable, Sendable {
     public static let maxSide = 1024
@@ -558,10 +580,14 @@ public struct Tilemap: Codable, Equatable, Sendable {
     public var objects: [TilemapObject]
     /// sRGB color shown behind the map in the editor (and by games that read it); nil: none.
     public var background: Vec4?
+    public var layout: TilemapLayout
+    /// An isometric cell's height in pixels (0: half the tile width).
+    public var cellHeight: Int
 
     public init(tileWidth: Int = 16, tileHeight: Int = 16, columns: Int = 32, rows: Int = 18, pixelsPerUnit: Float = 0,
                 chunkSize: Int = 16, tileset: TilemapTileset = TilemapTileset(), layers: [TilemapLayer] = [],
-                terrains: [TilemapTerrainSet] = [], objects: [TilemapObject] = [], background: Vec4? = nil) {
+                terrains: [TilemapTerrainSet] = [], objects: [TilemapObject] = [], background: Vec4? = nil,
+                layout: TilemapLayout = .square, cellHeight: Int = 0) {
         self.tileWidth = tileWidth
         self.tileHeight = tileHeight
         self.columns = columns
@@ -573,10 +599,12 @@ public struct Tilemap: Codable, Equatable, Sendable {
         self.terrains = terrains
         self.objects = objects
         self.background = background
+        self.layout = layout
+        self.cellHeight = cellHeight
     }
 
     private enum CodingKeys: String, CodingKey {
-        case tileSize, size, pixelsPerUnit, chunkSize, tileset, layers, terrains, objects, background
+        case tileSize, size, pixelsPerUnit, chunkSize, tileset, layers, terrains, objects, background, layout, cellHeight
     }
 
     private struct LayerList: Encodable {
@@ -607,13 +635,17 @@ public struct Tilemap: Codable, Equatable, Sendable {
                   layers: try c.decodeIfPresent([TilemapLayer].self, forKey: .layers) ?? [],
                   terrains: try c.decodeIfPresent([TilemapTerrainSet].self, forKey: .terrains) ?? [],
                   objects: try c.decodeIfPresent([TilemapObject].self, forKey: .objects) ?? [],
-                  background: try c.decodeIfPresent(Vec4.self, forKey: .background))
+                  background: try c.decodeIfPresent(Vec4.self, forKey: .background),
+                  layout: try c.decodeIfPresent(TilemapLayout.self, forKey: .layout) ?? .square,
+                  cellHeight: try c.decodeIfPresent(Int.self, forKey: .cellHeight) ?? 0)
     }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode([tileWidth, tileHeight], forKey: .tileSize)
         try c.encode([columns, rows], forKey: .size)
+        if layout != .square { try c.encode(layout, forKey: .layout) }
+        if cellHeight != 0 { try c.encode(cellHeight, forKey: .cellHeight) }
         try c.encode(pixelsPerUnit, forKey: .pixelsPerUnit)
         try c.encode(chunkSize, forKey: .chunkSize)
         try c.encode(tileset, forKey: .tileset)
@@ -638,10 +670,19 @@ public struct Tilemap: Codable, Equatable, Sendable {
     public var tileH: Int { min(max(tileHeight, 1), 1024) }
     /// Pixels per world unit in effect.
     public var unitsPerPixel: Float { 1 / (pixelsPerUnit > 0 ? pixelsPerUnit : Float(tileW)) }
-    /// One cell's size in world units.
-    public var cellSize: Vec2 { Vec2(Float(tileW), Float(tileH)) * unitsPerPixel }
+    public var isIsometric: Bool { layout == .isometric }
+    /// A cell's height in pixels: the tile height, or an isometric diamond's.
+    public var cellH: Int { isIsometric ? (cellHeight > 0 ? min(cellHeight, 1024) : max(tileW / 2, 1)) : tileH }
+    /// One cell's size in world units (an isometric cell's diamond, across and down).
+    public var cellSize: Vec2 { Vec2(Float(tileW), Float(cellH)) * unitsPerPixel }
     /// The whole map's size in world units.
-    public var worldSize: Vec2 { Vec2(Float(cols), Float(rowCount)) * cellSize }
+    public var worldSize: Vec2 {
+        isIsometric ? cellSize * (Float(cols + rowCount) / 2) : Vec2(Float(cols), Float(rowCount)) * cellSize
+    }
+    /// The bottom-left corner of the rectangle the map's cells fill, from the map's origin.
+    public var worldMin: Vec2 {
+        isIsometric ? Vec2(-Float(rowCount) * cellSize.x / 2, cellSize.y / 2 - worldSize.y) : .zero
+    }
     public var chunk: Int { min(max(chunkSize, 1), 256) }
     /// Chunks across and down.
     public var chunkCounts: (x: Int, y: Int) { ((cols + chunk - 1) / chunk, (rowCount + chunk - 1) / chunk) }
@@ -652,6 +693,7 @@ public struct Tilemap: Codable, Equatable, Sendable {
         rows = rowCount
         tileWidth = tileW
         tileHeight = tileH
+        cellHeight = min(max(cellHeight, 0), 1024)
         let n = cols * rowCount
         for i in layers.indices where layers[i].data.count != n {
             layers[i].data = Array(layers[i].data.prefix(n)) + [Int](repeating: -1, count: max(n - layers[i].data.count, 0))
@@ -700,9 +742,49 @@ public struct Tilemap: Codable, Equatable, Sendable {
     /// The draw order of layer `index`.
     public func order(ofLayer index: Int) -> Float { layers[index].order ?? Float(index) }
 
-    /// The world rectangle (min corner, size) of cell (x, y), from the map's bottom-left corner.
+    /// Where the corner point (x, y) of the cell grid is in the world: cell (x, y) lies between
+    /// (x, y) and (x + 1, y + 1); fractions are inside it.
+    public func gridPoint(_ x: Float, _ y: Float) -> Vec2 {
+        let s = cellSize
+        return isIsometric ? Vec2((x - y) * s.x / 2, (1 - x - y) * s.y / 2) : Vec2(x * s.x, (Float(rowCount) - y) * s.y)
+    }
+
+    /// The four corners of the block of cells (x0, y0)...(x1, y1), clockwise from the top (left) one.
+    public func outline(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int) -> [Vec2] {
+        let l = Float(x0), r = Float(x1 + 1), t = Float(y0), b = Float(y1 + 1)
+        return [gridPoint(l, t), gridPoint(r, t), gridPoint(r, b), gridPoint(l, b)]
+    }
+
+    /// Where the picture of the tile in cell (x, y) is drawn: the cell, or standing on an isometric
+    /// cell's diamond (its bottom edge at the diamond's bottom corner).
+    public func pictureRect(x: Int, y: Int) -> (min: Vec2, size: Vec2) {
+        (cellRect(x: x, y: y).min, Vec2(Float(tileW), Float(tileH)) * unitsPerPixel)
+    }
+
+    /// How far down, in tile set pixels, an isometric tile's picture is stretched past its bottom
+    /// edge (repeating its last row, see `padded`), under the tiles in front of it: without it the
+    /// background shows as hairlines below the diamonds' tips where edges are antialiased.
+    public var pictureSkirt: Float { isIsometric ? 0.5 : 0 }
+
+    /// The world height `ySort` draws the tile in cell (x, y) at: the middle of its diamond, or the
+    /// foot of a square cell.
+    public func sortHeight(x: Int, y: Int) -> Float {
+        let r = cellRect(x: x, y: y)
+        return isIsometric ? r.min.y + r.size.y / 2 : r.min.y
+    }
+
+    /// `cell` as it is drawn: isometric tiles don't turn.
+    public func drawn(_ cell: TileCell) -> TileCell {
+        var cell = cell
+        if isIsometric { cell.rotation = 0 }
+        return cell
+    }
+
+    /// The world rectangle (min corner, size) of cell (x, y), from the map's origin (around the
+    /// diamond of an isometric cell).
     public func cellRect(x: Int, y: Int) -> (min: Vec2, size: Vec2) {
         let s = cellSize
+        if isIsometric { return (Vec2(Float(x - y - 1) * s.x / 2, Float(-x - y - 1) * s.y / 2), s) }
         return (Vec2(Float(x) * s.x, Float(rowCount - 1 - y) * s.y), s)
     }
 
@@ -712,12 +794,20 @@ public struct Tilemap: Codable, Equatable, Sendable {
         return r.min + r.size / 2
     }
 
-    /// The cell under a world position (relative to the map's bottom-left corner), or nil outside the map.
+    /// The cell under a world position (relative to the map's origin), or nil outside the map.
     public func cell(atWorld p: Vec2) -> (x: Int, y: Int)? {
+        let c = unboundedCell(atWorld: p)
+        return contains(x: c.x, y: c.y) ? c : nil
+    }
+
+    /// The cell a world position would be in if the map went on forever.
+    public func unboundedCell(atWorld p: Vec2) -> (x: Int, y: Int) {
         let s = cellSize
-        let x = Int((p.x / s.x).rounded(.down)), yUp = Int((p.y / s.y).rounded(.down))
-        let y = rowCount - 1 - yUp
-        return contains(x: x, y: y) ? (x, y) : nil
+        if isIsometric {
+            let across = p.x / s.x, down = 0.5 - p.y / s.y
+            return (Int((down + across).rounded(.down)), Int((down - across).rounded(.down)))
+        }
+        return (Int((p.x / s.x).rounded(.down)), rowCount - 1 - Int((p.y / s.y).rounded(.down)))
     }
 
     /// The tile data for a tile index (nil for a plain tile).
@@ -941,6 +1031,11 @@ extension Tilemap {
     /// The layout of the tile set texture of `width` x `height` pixels this map's source produces.
     /// `tileCount` caps the number of tiles (a sprite's frame count: its grid's last row may be part empty).
     public func tilesetLayout(imageWidth width: Int, imageHeight height: Int, tileCount: Int? = nil) -> TilesetLayout {
+        if isIsometric, tileset.source.kind == "image" || tileset.source.kind == "images" {
+            // Repacked with padding (see `padded`).
+            return TilesetLayout(imageWidth: width, imageHeight: height, tileWidth: tileW, tileHeight: tileH, margin: 1, spacing: 2,
+                                 count: tileCount)
+        }
         switch tileset.source {
         case .sprite:
             // Frames in tileSize cells, each padded by one pixel repeating its edge (see `spriteTileset`).
@@ -955,6 +1050,28 @@ extension Tilemap {
         }
     }
 
+    /// `image` with every tile surrounded by one pixel repeating its edge (as `spriteTileset`), so
+    /// antialiased tile edges never show a neighbor: diamonds touch at their tips, where it is seen.
+    private func padded(_ image: Image, _ layout: TilesetLayout) -> (image: Image, layout: TilesetLayout) {
+        let tw = tileW, th = tileH, columns = layout.columns, rows = layout.rows
+        guard layout.count > 0 else { return (image, layout) }
+        let width = columns * (tw + 2), height = rows * (th + 2)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        for tile in 0..<layout.count {
+            let from = layout.rect(tile)
+            let left = tile % columns * (tw + 2) + 1, top = tile / columns * (th + 2) + 1
+            for y in -1...th {
+                for x in -1...tw {
+                    let s = ((from.y + min(max(y, 0), th - 1)) * image.width + from.x + min(max(x, 0), tw - 1)) * 4
+                    let d = ((top + y) * width + left + x) * 4
+                    for k in 0..<4 { pixels[d + k] = image.pixels[s + k] }
+                }
+            }
+        }
+        return (Image(width: width, height: height, pixels: pixels),
+                tilesetLayout(imageWidth: width, imageHeight: height, tileCount: layout.count))
+    }
+
     /// The tile set texture and its layout. `load` returns the image at an asset path (nil if it can't).
     /// Problems (missing images, tiles of another size, an unsupported source) go to `warnings`.
     /// `loadSprite` reads a `.sprite` source.
@@ -966,7 +1083,7 @@ extension Tilemap {
             return (image, TilesetLayout(imageWidth: tw, imageHeight: th, tileWidth: tw, tileHeight: th, count: 0))
         }
         switch tileset.source {
-        case .image(let path, _, _):
+        case .image(let path, let margin, let spacing):
             guard !path.isEmpty else {
                 warnings.append("the tile set has no image")
                 return placeholder()
@@ -975,9 +1092,9 @@ extension Tilemap {
                 warnings.append("tile set: can't read the image '\(path)'")
                 return placeholder()
             }
-            let layout = tilesetLayout(imageWidth: image.width, imageHeight: image.height)
+            let layout = TilesetLayout(imageWidth: image.width, imageHeight: image.height, tileWidth: tw, tileHeight: th, margin: margin, spacing: spacing)
             if layout.count == 0 { warnings.append("tile set: '\(path)' (\(image.width) x \(image.height)) is smaller than one \(tw) x \(th) tile") }
-            return (image, layout)
+            return isIsometric ? padded(image, layout) : (image, layout)
         case .images(let paths):
             guard !paths.isEmpty else {
                 warnings.append("the tile set has no images")
@@ -1003,8 +1120,9 @@ extension Tilemap {
                     }
                 }
             }
-            return (Image(width: width, height: height, pixels: pixels),
-                    TilesetLayout(imageWidth: width, imageHeight: height, tileWidth: tw, tileHeight: th, count: paths.count))
+            let image = Image(width: width, height: height, pixels: pixels)
+            let layout = TilesetLayout(imageWidth: width, imageHeight: height, tileWidth: tw, tileHeight: th, count: paths.count)
+            return isIsometric ? padded(image, layout) : (image, layout)
         case .sprite(let path):
             guard !path.isEmpty else {
                 warnings.append("the tile set has no sprite")
@@ -1098,6 +1216,7 @@ extension Tilemap {
         for tile in tileset.tiles where tile.collision == .polygon && tile.points.count < 3 {
             problems.append("tile \(tile.index): a polygon collision needs at least 3 points")
         }
+        if isIsometric, tileH < cellH { problems.append("tiles are \(tileH) px tall, less than an isometric cell (\(cellH) px); set cellHeight") }
         for terrain in terrains where terrain.table.isEmpty && terrain.fill == nil {
             problems.append("terrain '\(terrain.name)' has no tiles (set first or tiles)")
         }
