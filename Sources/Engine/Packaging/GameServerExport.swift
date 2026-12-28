@@ -34,7 +34,7 @@ public enum GameServerExport {
                                game: GameModuleSettings? = nil, gameBase: URL? = nil) throws -> GameExportOptions {
         let build = project.settings.build ?? GameBuildSettings()
         let folder = GameExporter.outputFolderName(platform: request.platform, architecture: architecture, configuration: request.configuration) + "-server"
-        let output = (request.output ?? URL(fileURLWithPath: build.output ?? "Build", relativeTo: project.root).standardizedFileURL)
+        let output = (request.output ?? project.resolve(build.output ?? "Build"))
             .appendingPathComponent(folder, isDirectory: true)
         let target = CookTarget(platform: request.platform, textureFamily: build.textureFamily)
         var options = try GameExporter.options(for: project, game: game, gameBase: gameBase, scenes: request.scenes, output: output,

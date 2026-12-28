@@ -112,6 +112,10 @@ public struct GameExportOptions: Equatable, Sendable, Codable {
     public var gamePackage: URL
     /// The engine's package (with the `Engine` library product).
     public var enginePackage: URL
+    /// `enginePackage` isn't known yet: `GameExporter.run` finds it first, among the game package's
+    /// dependencies. That runs `swift package`, which waits while another build of the package
+    /// runs, so `options(for:)`, on the main thread, leaves it to the export.
+    var findsEnginePackage = false
     /// The folder the app (macOS) or the game folder (Linux) goes in.
     public var output: URL
     public var cook: CookOptions
@@ -287,7 +291,7 @@ public enum GameExportError: Error, Equatable, CustomStringConvertible {
 
 /// Exports a game (see the notes above). `prepare` on the main actor, `run` on any thread.
 public struct GameExporter: Sendable {
-    public let options: GameExportOptions
+    public private(set) var options: GameExportOptions
     let cookPlan: CookPlan
     /// Web with more than one texture family: a plan per family (`options.textureFamilies`, in
     /// that order; `cookPlan` is the first's). Empty: `cookPlan` alone.
@@ -403,13 +407,8 @@ public struct GameExporter: Sendable {
             guard let found = GameModuleBuilder.findPackage(from: base) else { throw GameExportError.noEnginePackage(base.path) }
             gamePackage = found
         }
-        let engine: URL
-        if let path = build.enginePackage {
-            engine = URL(fileURLWithPath: path, relativeTo: project.root).standardizedFileURL
-        } else {
-            guard let found = findEnginePackage(from: gamePackage) else { throw GameExportError.noEnginePackage(gamePackage.path) }
-            engine = found
-        }
+        // Else the game package itself when it holds the engine, or `run` looks it up.
+        let engine = build.enginePackage.map { project.resolve($0) }
         let out = output ?? defaultOutput(for: project, build: build, platform: target?.platform ?? .current,
                                           configuration: configuration, architecture: architecture, iosTarget: iosTarget)
         var cook = CookOptions(scenes: scenes ?? build.scenes ?? [], include: build.include ?? [],
@@ -418,8 +417,9 @@ public struct GameExporter: Sendable {
         let name = build.name ?? project.name
         cook.packName = name
         cook.runtime = project.settings.runtime
-        var options = GameExportOptions(name: name, gameTarget: gameTarget, gamePackage: gamePackage, enginePackage: engine, output: out, cook: cook,
+        var options = GameExportOptions(name: name, gameTarget: gameTarget, gamePackage: gamePackage, enginePackage: engine ?? gamePackage, output: out, cook: cook,
                                         configuration: configuration, architecture: architecture)
+        options.findsEnginePackage = engine == nil && !isEngine(gamePackage)
         try applyMobileSettings(to: &options, project: project, build: build, iosTarget: iosTarget)
         applyWebSettings(to: &options, build: build)
         return options
@@ -447,7 +447,7 @@ public struct GameExporter: Sendable {
             var signing = build.ios ?? IOSBuildSettings()
             if let path = signing.provisioningProfile, !path.isEmpty {
                 let expanded = NSString(string: path).expandingTildeInPath
-                signing.provisioningProfile = URL(fileURLWithPath: expanded, relativeTo: project.root).standardizedFileURL.path
+                signing.provisioningProfile = project.resolve(expanded).path
             }
             options.ios = IOSExportOptions(target: iosTarget, signing: signing)
         }
@@ -477,7 +477,7 @@ public struct GameExporter: Sendable {
                                  iosTarget: IOSExportTarget = .simulator, engineSearchStarts: [URL]? = nil) throws -> GameExportOptions {
         let engine: URL
         if let path = build.enginePackage {
-            engine = URL(fileURLWithPath: path, relativeTo: project.root).standardizedFileURL
+            engine = project.resolve(path)
         } else {
             let starts = engineSearchStarts ?? [URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
                                                  URL(fileURLWithPath: CommandLine.arguments.first ?? "").deletingLastPathComponent()]
@@ -509,7 +509,7 @@ public struct GameExporter: Sendable {
                                      configuration: BuildConfiguration = .release, architecture: BuildArchitecture = .current,
                                      iosTarget: IOSExportTarget = .simulator) -> URL {
         let build = build ?? project.settings.build ?? GameBuildSettings()
-        return URL(fileURLWithPath: build.output ?? "Build", relativeTo: project.root).standardizedFileURL
+        return project.resolve(build.output ?? "Build")
             .appendingPathComponent(outputFolderName(platform: platform, architecture: architecture, configuration: configuration,
                                                      iosTarget: iosTarget), isDirectory: true)
     }
@@ -963,6 +963,7 @@ public struct GameExporter: Sendable {
             progress?("Engine: cached (\(key.title), Acro \(key.engineVersion)): compiling only \(options.gameTarget) and the player "
                       + "(\(lease.entry.path))")
         case .building:
+            BuildOutput.report(.kind("engine"))
             progress?("Building engine (first time for \(key.title), Acro \(key.engineVersion): minutes; later exports of any "
                       + "project reuse it from \(lease.entry.path))")
         case .updating:
@@ -997,6 +998,18 @@ public struct GameExporter: Sendable {
     /// is built for the target, on this machine: EngineBuildCache); run it off the main thread.
     public func run(progress: (@Sendable (String) -> Void)? = nil) throws -> GameExportReport {
         let start = Date()
+        if options.findsEnginePackage {
+            progress?("Finding the engine's package")
+            guard let engine = Self.findEnginePackage(from: options.gamePackage) else { throw GameExportError.noEnginePackage(options.gamePackage.path) }
+            var found = self
+            found.options.enginePackage = engine
+            found.options.findsEnginePackage = false
+            return try found.run(progress: progress, start: start)
+        }
+        return try run(progress: progress, start: start)
+    }
+
+    private func run(progress: (@Sendable (String) -> Void)?, start: Date) throws -> GameExportReport {
         let fm = FileManager.default
         let staging = options.output.appendingPathComponent(".\(options.name)-export", isDirectory: true)
         try? fm.removeItem(at: staging)

@@ -133,6 +133,12 @@ public struct Project: Sendable {
     public var assetsURL: URL { root.appendingPathComponent(Self.assetsFolder, isDirectory: true) }
     public var libraryURL: URL { root.appendingPathComponent(Self.libraryFolder, isDirectory: true) }
     public var settingsURL: URL { root.appendingPathComponent(Self.fileName) }
+    /// A path of the project's settings or a tool call: absolute, or relative to the project folder.
+    /// (`URL(fileURLWithPath:relativeTo: root)` would start from the folder's parent when `root` was
+    /// made before the folder existed, as a new project's is: it has no trailing slash.)
+    public func resolve(_ path: String) -> URL {
+        URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: root.path, isDirectory: true)).standardizedFileURL
+    }
     public var name: String { settings.name.isEmpty ? root.lastPathComponent : settings.name }
 
     /// Makes a new project at `url` (created if needed; it may already hold files, but not a

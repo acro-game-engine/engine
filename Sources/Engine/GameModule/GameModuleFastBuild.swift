@@ -940,6 +940,7 @@ extension GameModuleBuilder {
     private func fullBuild(to output: URL, fallbackReason: String?) -> GameModuleBuildOutcome {
         let start = Date()
         let verbose = buildCommand == nil
+        BuildOutput.report(.kind("swiftBuild"))
         let build = Self.run(verbose ? command + ["-v"] : command, in: packageURL)
         guard build.succeeded else {
             return GameModuleBuildOutcome(mode: .swiftBuild, build: build, link: nil, fallbackReason: fallbackReason,
