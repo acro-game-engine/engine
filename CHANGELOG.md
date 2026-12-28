@@ -4,6 +4,24 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.37.0] - 2026-12-28
+
+### Added
+
+- **Live build output**: `BuildOutput.$observer.withValue` gets every line of the build commands game module builds
+  and exports run, as they are printed, and which way the build goes. `BuildCount` reads `swift build`'s
+  "[312 / 1132] EngineRendering" lines.
+
+### Changed
+
+- `GameExporter.options(for:)` no longer runs `swift package` (which waits while another build runs): unless the
+  settings name the engine's package, `GameExporter.run` finds it first.
+
+### Fixed
+
+- **A project's relative paths** (`build.output`, `build.enginePackage`, …) started in the folder beside a project that
+  was just created, so its exports went there. `Project.resolve(_:)` resolves them.
+
 ## [1.36.0] - 2026-12-25
 
 ### Added

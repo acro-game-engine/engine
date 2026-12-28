@@ -363,7 +363,8 @@ public struct GameModuleBuilder: Sendable {
     }
     #endif
 
-    /// Runs `arguments` (looked up in PATH) in `folder`, collecting its output. Blocks.
+    /// Runs `arguments` (looked up in PATH) in `folder`, collecting its output (also reported live,
+    /// see `BuildOutput`). Blocks.
     public static func run(_ arguments: [String], in folder: URL) -> StepResult {
         let start = Date()
         #if os(macOS) || os(Linux) || os(Windows)
@@ -379,7 +380,7 @@ public struct GameModuleBuilder: Sendable {
             return StepResult(succeeded: false, output: "Couldn't run \(arguments.joined(separator: " ")): \(error)",
                               seconds: Date().timeIntervalSince(start))
         }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        let data = BuildOutput.readToEnd(of: pipe.fileHandleForReading)
         process.waitUntilExit()
         let output = String(decoding: data, as: UTF8.self)
         return StepResult(succeeded: process.terminationStatus == 0, output: output, seconds: Date().timeIntervalSince(start))
