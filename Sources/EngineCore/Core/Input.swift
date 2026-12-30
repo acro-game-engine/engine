@@ -308,8 +308,10 @@ public final class Input {
     }
 
     /// Platforms report the state of every connected gamepad once per frame. Pads are matched by
-    /// `id`: new ones connect, missing ones disconnect, the rest get their edges derived.
-    package func updateGamepads(_ snapshots: [GamepadSnapshot]) {
+    /// `id`: new ones connect, missing ones disconnect, the rest get their edges derived. Hosts
+    /// that fill an `Input` of their own (the editor, for the game it plays) call it too, after
+    /// `beginFrame()`.
+    public func updateGamepads(_ snapshots: [GamepadSnapshot]) {
         for pad in gamepads where !snapshots.contains(where: { $0.id == pad.id }) {
             pad.disconnect()
             gamepadEvents.append(.disconnected(pad))

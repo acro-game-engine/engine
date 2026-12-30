@@ -28,7 +28,7 @@ public enum GamepadEvent {
 
 /// A gamepad's motion sensors (DualSense, DualShock 4, Switch Pro, Joy-Con), in the pad's own
 /// frame held level in both hands: +x right, +y up, +z toward the player.
-public struct GamepadMotion: Equatable, Sendable {
+public struct GamepadMotion: Codable, Equatable, Sendable {
     /// Radians per second around each axis.
     public var rotationRate: Vec3
     /// Gravity's direction in g (about (0, -1, 0) held level), zero when the pad doesn't report it.
@@ -44,7 +44,7 @@ public struct GamepadMotion: Equatable, Sendable {
 }
 
 /// One pad's raw state as a platform reads it, before deadzones: sticks with y up, triggers 0 to 1.
-public struct GamepadSnapshot: Sendable {
+public struct GamepadSnapshot: Codable, Equatable, Sendable {
     public var id: Int
     public var name: String
     public var buttons: Set<GamepadButton>
@@ -147,6 +147,13 @@ public final class Gamepad {
         let magnitude = abs(x)
         guard magnitude > dz else { return 0 }
         return (x < 0 ? -1 : 1) * min((magnitude - dz) / (1 - dz), 1)
+    }
+
+    /// The pad's state now, as `apply(_:)` takes it: for hosts that pass their window's pads on to
+    /// another `Input` (`Input.updateGamepads`), such as the editor's to the game it plays.
+    public var snapshot: GamepadSnapshot {
+        GamepadSnapshot(id: id, name: name, buttons: down, leftStick: rawLeftStick, rightStick: rawRightStick,
+                        leftTrigger: rawLeftTrigger, rightTrigger: rawRightTrigger, motion: motion)
     }
 
     /// Takes a new reading of the device, deriving this frame's button edges from the last one.

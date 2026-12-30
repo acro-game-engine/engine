@@ -4,6 +4,14 @@ Notable changes to Acro are listed here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [1.37.1] - 2026-12-29
+
+### Added
+
+- **Gamepads for hosts**: `Input.updateGamepads(_:)` is public, `Gamepad.snapshot` reads a pad's raw state, and
+  `GamepadSnapshot` / `GamepadMotion` are `Codable` and `Equatable`, so a host can pass its window's pads on to a
+  game that has an `Input` of its own (the editor does).
+
 ## [1.37.0] - 2026-12-28
 
 ### Added

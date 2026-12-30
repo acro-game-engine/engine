@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Engine
 @testable import EngineCore
@@ -64,6 +65,23 @@ import Testing
     #expect(!pad.isDown(.south) && pad.wasReleased(.south))
     pad.beginFrame()
     #expect(!pad.wasReleased(.south))
+}
+
+@MainActor @Test func snapshotCarriesAPadToAnotherInput() throws {
+    let reading = GamepadSnapshot(id: 7, name: "DUALSHOCK 4 Wireless Controller", buttons: [.south, .leftShoulder],
+                                  leftStick: Vec2(0.1, -0.8), rightStick: Vec2(1, 0), leftTrigger: 0.02, rightTrigger: 0.9,
+                                  motion: GamepadMotion(rotationRate: Vec3(0, 1, 0)))
+    let window = Input()
+    window.updateGamepads([reading])
+    // Raw values (no deadzone applied twice), and unchanged through JSON.
+    let snapshot = try #require(window.gamepad?.snapshot)
+    #expect(snapshot == reading)
+    let sent = try JSONDecoder().decode(GamepadSnapshot.self, from: JSONEncoder().encode(snapshot))
+    #expect(sent == reading)
+    let game = Input()
+    game.updateGamepads([sent])
+    #expect(game.gamepad?.name == reading.name && game.gamepad?.wasPressed(.south) == true)
+    #expect(game.gamepad?.leftStick == window.gamepad?.leftStick)
 }
 
 @MainActor @Test func inputTracksConnectionsAndDisconnections() {
